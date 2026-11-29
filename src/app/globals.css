@@ -71,3 +71,88 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* MYLA mobile system: scoped tokens keep desktop, public pages and PDFs unchanged.
+   Navy/orange values match tailwind.config.ts and the supplied brand assets. */
+:where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) {
+  --mobile-canvas: #F5F7FA;
+  --mobile-surface: #FFFFFF;
+  --mobile-line: #D3DDE8;
+  --mobile-text: #03203F;
+  --mobile-accent: #F58712;
+  --mobile-accent-soft: #FFF7ED;
+  --mobile-accent-text: #8F4A0A;
+  --mobile-radius: 8px;
+  --mobile-control-radius: 6px;
+  --mobile-elevation: 0 2px 8px rgba(3,32,63,.035);
+}
+.dark :where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) {
+  --mobile-canvas: #01172D;
+  --mobile-surface: #03203F;
+  --mobile-line: #2C445C;
+  --mobile-text: #E9EEF4;
+  --mobile-accent-soft: #34291D;
+  --mobile-accent-text: #FDBA74;
+  --mobile-elevation: none;
+}
+/* Shared surface geometry at every viewport; mobile-only rules below change density, not identity. */
+:where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) :is(.card, .panel) {
+  border-radius: var(--mobile-radius); box-shadow: var(--mobile-elevation);
+}
+:where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) :is(.btn, .input) {
+  border-radius: var(--mobile-control-radius);
+}
+.dashboard-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.dashboard-brand-label { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--mobile-accent-text); }
+.mobile-brand-panel {
+  position: relative; overflow: hidden; border-radius: var(--mobile-radius); padding: 24px;
+  background: linear-gradient(125deg, #03203F, #1A3048); color: #fff;
+  border: 1px solid #2C445C;
+}
+.mobile-brand-rule { width: 32px; height: 3px; margin: 24px 0 16px; background: #F58712; border-radius: 2px; }
+.mobile-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #FDBA74; }
+.mobile-action-tile {
+  display: flex; align-items: center; gap: 16px; width: 100%; padding: 18px;
+  min-height: 88px; text-align: left; font-size: 15px;
+  border: 1px solid var(--mobile-line); border-radius: var(--mobile-radius);
+  color: var(--mobile-text); background: var(--mobile-surface); box-shadow: var(--mobile-elevation);
+}
+.mobile-action-tile-compact { flex-direction: column; align-items: flex-start; min-height: 112px; gap: 12px; }
+.mobile-action-icon { display: inline-flex; flex-shrink: 0; padding: 10px; border-radius: var(--mobile-control-radius); background: var(--mobile-accent-soft); color: var(--mobile-accent-text); }
+.mobile-action-tile:active { border-color: var(--mobile-accent); }
+@media (hover: hover) { .mobile-action-tile:hover { border-color: var(--mobile-accent); } }
+@media (max-width: 1023px) {
+  .mobile-workspace { background: var(--mobile-canvas); }
+  .mobile-workspace .mobile-main { padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .mobile-bottom-nav { min-height: 76px; padding-bottom: env(safe-area-inset-bottom, 0px); backdrop-filter: blur(16px); box-shadow: 0 -4px 20px rgba(3,32,63,.04); }
+  :where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) .btn { min-height: 48px; border-radius: var(--mobile-control-radius); }
+  .mobile-workspace .btn-icon { min-width: 44px; }
+  :where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) .input { min-height: 48px; font-size: 16px; border-radius: var(--mobile-control-radius); }
+  :where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) .label { font-size: 14px; }
+  .mobile-workspace .card, .mobile-onboarding .card { border-radius: var(--mobile-radius); box-shadow: var(--mobile-elevation); }
+  .mobile-workspace .nav-item { min-height: 44px; font-size: 14px; }
+  .mobile-auth .auth-content { align-items: flex-start; padding: 28px 24px max(28px, env(safe-area-inset-bottom)); }
+  .mobile-auth button:not(.btn), .mobile-onboarding button, .mobile-form-surface button { min-height: 44px; }
+  .mobile-auth h2 { font-size: 26px; }
+  .mobile-form-surface .section-title { font-size: 20px; }
+  .mobile-form-surface .drawer-panel { height: 100dvh; }
+  .mobile-form-surface .confirmation-panel { border-radius: var(--mobile-radius); }
+  .mobile-form-surface [aria-label="Close drawer"] { min-width: 44px; }
+  .mobile-form-surface .drawer-footer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .mobile-record-card { border-radius: var(--mobile-radius); box-shadow: var(--mobile-elevation); }
+  .mobile-record-reference { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--mobile-accent-text); }
+  .mobile-record-facts { background: var(--mobile-canvas); padding: 14px; border-radius: var(--mobile-control-radius); }
+  .mobile-record-facts dd { overflow-wrap: anywhere; }
+}
+@media (max-width: 639px) {
+  .mobile-workspace .workspace-header { gap: 4px; padding-left: 12px; padding-right: 12px; }
+  .mobile-workspace .heading { font-size: 24px; }
+  .mobile-workspace .caption { font-size: 13px; }
+  .mobile-form-surface .record-form-footer { flex-wrap: wrap; gap: 12px; }
+  .mobile-form-surface .record-form-actions { width: 100%; }
+  .mobile-form-surface .record-form-actions .btn { flex: 1; white-space: normal; }
+  .mobile-workspace .mobile-section-tabs { flex-wrap: wrap; gap: 8px; border-bottom: 0; padding-bottom: 8px; }
+  .mobile-workspace .mobile-section-tabs > button { min-height: 44px; border-radius: var(--mobile-control-radius); background: var(--mobile-surface); border: 1px solid var(--mobile-line); }
+  .mobile-workspace .mobile-section-tabs > button[aria-pressed="true"] { background: var(--mobile-accent-soft); border-color: var(--mobile-accent); }
+  .mobile-workspace .mobile-section-tabs > button > span.absolute { display: none; }
+}

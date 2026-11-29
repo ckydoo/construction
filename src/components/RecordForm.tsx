@@ -101,7 +101,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     }
   }
   return <Drawer open={open} onClose={onClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
-    footer={<div className="flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="flex gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{initial?'Save changes':`Create ${def.singular}`}</Button></div></div>}>
+    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{initial?'Save changes':`Create ${def.singular}`}</Button></div></div>}>
     <form onSubmit={submit} className="grid gap-4 px-4 py-4 sm:grid-cols-2">
       {errors._&&<p role="alert" className="text-sm text-red-600 sm:col-span-2">{errors._}</p>}
       {grouped.main.map(renderField)}

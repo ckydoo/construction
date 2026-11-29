@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
 import Link from 'next/link';
+import {mobileSummaryColumns} from '@/lib/mobile-record-summary';
 import { RESOURCE_MAP, type ResourceDef, toneFor } from '@/lib/resources';
 import { canWrite, canDelete } from '@/lib/catalog';
 import { resourceFullyEnabled, visibleRefTargets, visibleColumns, visibleFields } from '@/lib/module-visibility';
@@ -68,6 +69,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const [confirm,setConfirm]=useState<{ids:string[];label:string}|null>(null);
   const [convertRow,setConvertRow]=useState<any>(null);
   const [receiptOpen,setReceiptOpen]=useState(false);
+  const [mobileTable,setMobileTable]=useState(false);
   const [serverErrors,setServerErrors]=useState<Record<string,string>|undefined>();
 
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
@@ -206,8 +208,8 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
 
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b divider p-2.5">
-        <div className="relative min-w-[200px] flex-1"><Lucide.Search size={15} className="absolute left-3 top-2.5 text-slate-400"/><input className="input pl-9" value={qInput} onChange={e=>setQInput(e.target.value)} placeholder={`Search ${def.label.toLowerCase()}…`}/></div>
-        {def.statusOptions&&<select className="select w-auto min-w-[140px]" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="ALL">All statuses</option>{def.statusOptions.map(s=><option key={s} value={s}>{s.replace(/_/g,' ')}</option>)}</select>}
+        <div className="relative min-w-[200px] flex-1"><Lucide.Search size={15} className="absolute left-3 top-2.5 text-slate-400"/><input aria-label={`Search ${def.label.toLowerCase()}`} className="input pl-9" value={qInput} onChange={e=>setQInput(e.target.value)} placeholder={`Search ${def.label.toLowerCase()}…`}/></div>
+        {def.statusOptions&&<select aria-label="Filter by status" className="select w-auto min-w-[140px]" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="ALL">All statuses</option>{def.statusOptions.map(s=><option key={s} value={s}>{s.replace(/_/g,' ')}</option>)}</select>}
         {def.projectScoped&&!fixedProjectId&&<div className="w-[210px] min-w-[180px]"><SearchSelect org={org} resource="projects" label="Filter by project"
           value={projectFilter==='ALL'?'':projectFilter} onChange={v=>{setProjectFilter(v||'ALL');setPage(1);}}
           placeholder="Search all projects…" pageSize={25}
@@ -227,7 +229,33 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
         {canRemove&&<Button variant="ghost" size="sm" icon="Trash2" className="text-red-600" onClick={()=>setConfirm({ids:[...selected],label:`${selected.size} ${def.label.toLowerCase()}`})}>Delete selected</Button>}
         <Button variant="ghost" size="sm" onClick={()=>setSelected(new Set())}>Clear selection</Button>
       </div>}
-      <div className="overflow-x-auto">
+      <div className="flex items-center justify-between border-b divider px-3 py-2 md:hidden">
+        <span className="text-xs muted">{data?.total??0} records</span>
+        <button className="btn-ghost btn-sm" aria-pressed={mobileTable} onClick={()=>setMobileTable(v=>!v)}><Icon name={mobileTable?'LayoutList':'Table'} size={16}/>{mobileTable?'Card view':'Full table'}</button>
+      </div>
+      {!mobileTable&&<div className="space-y-3 bg-slate-50 p-3 dark:bg-ink-950/40 md:hidden" data-testid="mobile-record-cards">
+        {isLoading&&!data?Array.from({length:4},(_,i)=><Skeleton key={i} className="h-36"/>):rows.length===0?<EmptyState compact icon={def.icon} title={q||status!=='ALL'?'No matching records':`No ${def.label.toLowerCase()} yet`} description="Use the filters above or add a record to get started."/>:rows.map(r=><article key={r.id} className={`mobile-record-card rounded-2xl border divider bg-white p-4 dark:bg-ink-900 ${r._optimistic?'opacity-60':''}`}>
+          <div className="flex items-start gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><Icon name={def.icon} size={22}/></span>
+            <button className="min-w-0 flex-1 text-left" onClick={()=>openRow(r)}>
+              <span className="mobile-record-reference">{r.number||def.singular}</span>
+              <span className="mt-1 block break-words text-base font-semibold">{r[def.titleKey]||r.title||'Untitled'}</span>
+            </button>
+            <Icon name="ChevronRight" size={18} className="mt-3 shrink-0 muted"/>
+          </div>
+          {r.status&&<div className="mt-3"><StatusPill status={r.status}/></div>}
+          <dl className="mobile-record-facts mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            {mobileSummaryColumns(resource,cols,def.titleKey).map(c=><div key={c} className="min-w-0 break-words"><dt className="mb-1 text-xs muted">{def.fields.find(f=>f.key===c)?.label||c}</dt><dd><Cell def={def} col={c} row={r} refs={mergedRefs} org={org} refsLoading={refsLoading}/></dd></div>)}
+          </dl>
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t divider pt-3">
+            <Button size="sm" variant="outline" onClick={()=>openRow(r)}>View details<Icon name="ArrowRight" size={15}/></Button>
+            {canEdit&&<Button size="sm" variant="ghost" icon="Pencil" onClick={()=>openEditRecord(r)}>Edit</Button>}
+            {canEdit&&CONVERTIBLE_RESOURCE_IDS.has(resource)&&<Button size="sm" variant="ghost" onClick={()=>setConvertRow(r)}>Convert</Button>}
+            {canRemove&&<label className="ml-auto flex min-h-11 items-center gap-2 text-xs muted"><input type="checkbox" checked={selected.has(r.id)} onChange={()=>toggleOne(r.id)}/>Select</label>}
+          </div>
+        </article>)}
+      </div>}
+      <div className={`${mobileTable?'':'hidden md:block'} overflow-x-auto`}>
         <table className="w-full min-w-[760px] border-collapse">
           <thead className="bg-slate-50/80 dark:bg-ink-950/40"><tr>
             {canRemove&&<th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allSelected} onChange={toggleAll} className="h-3.5 w-3.5 accent-brand-500"/></th>}

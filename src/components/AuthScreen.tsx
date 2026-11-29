@@ -5,6 +5,7 @@ import { apiSend } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { Button, Icon, Field } from './ui';
 import Logo from './Logo';
+
 import { BRAND } from '@/lib/brand';
 import TurnstileChallenge from './TurnstileChallenge';
 
@@ -60,7 +61,7 @@ export default function AuthScreen({configured=true,demo=false}:{configured?:boo
 
   async function submit(e:React.FormEvent){
     e.preventDefault(); setError(''); setNotice('');
-    if (TURNSTILE_SITE_KEY && !captchaToken) { setError('Please complete the security check before continuing.'); return; }
+    if (TURNSTILE_SITE_KEY && !captchaToken) { setError('The connection check is not ready yet. Wait for it to finish, or use Try again below.'); return; }
     setBusy(true);
     try{
       if(view==='register'){
@@ -86,48 +87,58 @@ export default function AuthScreen({configured=true,demo=false}:{configured?:boo
   }
 
   const authTab = view==='login'||view==='register';
-  return <div className="flex min-h-screen bg-white dark:bg-ink-950">
+  return <div className="mobile-auth flex min-h-screen bg-white dark:bg-ink-950">
     <BrandPanel demo={demo}/>
-    <div className="flex flex-1 items-center justify-center px-5 py-10">
+    <div className="auth-content flex flex-1 items-center justify-center px-5 py-10">
       <div className="w-full max-w-[400px]">
-        <div className="mb-8 flex items-center gap-3 lg:hidden"><Logo variant="lockup" autoDark className="h-7 w-auto" title={BRAND.name}/></div>
-        {authTab&&<div className="mb-7 flex rounded-md bg-slate-100 p-0.5 dark:bg-ink-900">
-          {(['login','register'] as const).map(m=><button key={m} onClick={()=>switchView(m)} className={`flex-1 rounded py-2 text-[13px] font-medium transition ${view===m?'bg-white text-ink-900 dark:bg-ink-800 dark:text-white':'muted'}`}>{m==='login'?'Sign in':'Create account'}</button>)}
+        <header className="auth-mobile-brand mb-7 lg:hidden"><Logo variant="lockup" autoDark className="h-9 w-auto max-w-full"/><p className="mt-3 text-xs font-medium tracking-wide muted">{BRAND.motto}</p></header>
+        {authTab&&<div className="auth-switch mb-7 flex rounded-md bg-slate-100 p-1 dark:bg-ink-900">
+          {(['login','register'] as const).map(m=><button key={m} type="button" aria-pressed={view===m} disabled={busy} onClick={()=>switchView(m)} className={`flex-1 rounded py-2 text-[13px] font-medium transition ${view===m?'bg-white text-ink-900 dark:bg-ink-800 dark:text-white':'muted'}`}>{m==='login'?'Sign in':'Create account'}</button>)}
         </div>}
         {!configured&&<div className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"><p className="font-semibold">Sign-in is temporarily unavailable</p><p className="mt-1">Please try again shortly. If you need access now, contact your workspace administrator.</p></div>}
-        {notice&&<div className="mb-5 flex gap-2.5 rounded-md border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-relaxed text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200"><Lucide.CheckCircle2 size={16} className="mt-0.5 shrink-0"/><p>{notice}</p></div>}
+        {notice&&<div role="status" className="mb-5 flex gap-2.5 rounded-md border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-relaxed text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200"><Lucide.CheckCircle2 size={16} className="mt-0.5 shrink-0"/><p>{notice}</p></div>}
         <h2 className="text-[22px] font-semibold tracking-tight text-ink-900 dark:text-white">
           {view==='login'&&'Welcome back'}
           {view==='register'&&'Start your workspace'}
           {view==='forgot'&&'Reset your password'}
         </h2>
         <p className="mt-1.5 text-[13px] muted">
-          {view==='login'&&'Sign in to your construction workspace.'}
+          {view==='login'&&'Sign in to your workspace to continue.'}
           {view==='register'&&'Create an account, then tell us about your company.'}
           {view==='forgot'&&'Enter your email and we’ll send reset instructions if your account is eligible.'}
         </p>
-        <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-brand-700 dark:text-brand-300">{BRAND.motto}</p>
+        <p className="mt-2 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-brand-700 dark:text-brand-300 lg:block">{BRAND.motto}</p>
 
         {authTab&&<form onSubmit={submit} className="mt-6 space-y-4">
-          {view==='register'&&<><Field label="Your full name" required><input className="input" value={name} onChange={e=>setName(e.target.value)} placeholder="Tendai Muchengeti" required/></Field>
-          <Field label="Company name" required><input className="input" value={company} onChange={e=>setCompany(e.target.value)} placeholder="e.g. Ridgeway Constructors" required/></Field></>}
-          <Field label="Work email" required><div className="relative"><Lucide.Mail size={16} className="absolute left-3 top-2.5 text-slate-400"/><input className="input pl-9" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.co.zw" required/></div></Field>
-          <Field label="Password" required><div className="relative"><Lucide.Lock size={16} className="absolute left-3 top-2.5 text-slate-400"/><input className="input pl-9 pr-10" type={showPw?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required minLength={view==='register'?8:1}/><button type="button" onClick={()=>setShowPw(!showPw)} aria-label={showPw?'Hide password':'Show password'} className="absolute right-3 top-2.5 text-slate-400 hover:text-ink-600"><Icon name={showPw?'EyeOff':'Eye'} size={16}/></button></div></Field>
-          {TURNSTILE_SITE_KEY&&<TurnstileChallenge key={`${view}-${captchaAttempt}`} siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} onError={()=>setError('Security check could not load. Please refresh and try again.')} />}
-          {error&&<div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"><Lucide.AlertCircle size={15} className="mt-0.5 shrink-0"/>{error}</div>}
+          {view==='register'&&<><Field label="Your full name" required><input aria-label="Your full name" autoComplete="name" className="input" value={name} onChange={e=>setName(e.target.value)} placeholder="Tendai Muchengeti" required/></Field>
+          <Field label="Company name" required><input aria-label="Company name" autoComplete="organization" className="input" value={company} onChange={e=>setCompany(e.target.value)} placeholder="e.g. Ridgeway Constructors" required/></Field></>}
+          <Field label="Work email" required><div className="relative"><Lucide.Mail size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input className="input pl-9" aria-label="Work email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.co.zw" required/></div></Field>
+          <Field label="Password" required hint={view==='register'?'Use at least 8 characters. Choose a password you do not use elsewhere.':undefined}><div className="relative"><Lucide.Lock size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input className="input pl-9 pr-10" aria-label="Password" placeholder={view==='register'?'Create a password':'Enter your password'} type={showPw?'text':'password'} autoComplete={view==='register'?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)} required minLength={view==='register'?8:1}/><button type="button" onClick={()=>setShowPw(!showPw)} aria-label={showPw?'Hide password':'Show password'} className="absolute inset-y-0 right-1 flex w-11 items-center justify-center text-slate-400 hover:text-ink-600"><Icon name={showPw?'EyeOff':'Eye'} size={16}/></button></div></Field>
+          {TURNSTILE_SITE_KEY&&<TurnstileChallenge key={`${view}-${captchaAttempt}`} siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} onError={()=>{}} />}
+          {error&&<div role="alert" className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"><Lucide.AlertCircle size={15} className="mt-0.5 shrink-0"/>{error}</div>}
           <Button type="submit" variant="primary" className="w-full" loading={busy}>{view==='login'?'Sign in':'Create account & continue'}<Lucide.ArrowRight size={15}/></Button>
         </form>}
 
         {view==='forgot'&&<div className="mt-6 space-y-4">
           <form onSubmit={forgot} className="space-y-3">
-            <Field label="Work email" required><div className="relative"><Lucide.Mail size={16} className="absolute left-3 top-2.5 text-slate-400"/><input className="input pl-9" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.co.zw" required/></div></Field>
+            <Field label="Work email" required><div className="relative"><Lucide.Mail size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input className="input pl-9" aria-label="Work email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.co.zw" required/></div></Field>
             <Button type="submit" variant="primary" className="w-full" loading={busy}>Request password reset</Button>
           </form>
-          {error&&<div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"><Lucide.AlertCircle size={15} className="mt-0.5 shrink-0"/>{error}</div>}
+          {error&&<div role="alert" className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"><Lucide.AlertCircle size={15} className="mt-0.5 shrink-0"/>{error}</div>}
         </div>}
 
         {view==='login'&&<div className="mt-4 flex items-center justify-between text-xs"><button type="button" onClick={()=>switchView('forgot')} className="font-medium text-brand-700 hover:underline dark:text-brand-300">Forgot password?</button></div>}
         {!authTab&&<button type="button" onClick={()=>switchView('login')} className="mt-5 flex items-center gap-1.5 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"><Lucide.ArrowLeft size={14}/>Back to sign in</button>}
+
+        <footer className="auth-legal mt-7 border-t divider pt-4">
+          {view==='register'&&<p className="mb-2 text-xs leading-relaxed muted">Read the legal information before creating your workspace. </p>}
+          <nav aria-label="Legal information" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium">
+            <a href="/legal/terms" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-brand-800 underline underline-offset-4 dark:text-brand-300">Terms of use <span className="sr-only">(opens in a new tab)</span></a>
+            <a href="/legal/privacy" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-brand-800 underline underline-offset-4 dark:text-brand-300">Privacy notice <span className="sr-only">(opens in a new tab)</span></a>
+            <a href={`mailto:${BRAND.contactEmail}`} className="inline-flex min-h-11 items-center muted">Contact us</a>
+          </nav>
+          <p className="mt-1 text-[11px] leading-relaxed muted">Legal links open in a new tab so your entered details stay here.</p>
+        </footer>
 
         {demo&&view==='login'&&<div className="mt-8">
           <div className="mb-3 flex items-center gap-3"><span className="h-px flex-1 bg-slate-200 dark:bg-ink-800"/><span className="text-[10px] font-semibold uppercase tracking-wider muted">Demo accounts · one-click access</span><span className="h-px flex-1 bg-slate-200 dark:bg-ink-800"/></div>

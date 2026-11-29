@@ -80,8 +80,8 @@ export function Toggle({checked,onChange,label}:{checked:boolean;onChange:(v:boo
   </button>;
 }
 export function Tabs({tabs,active,onChange,className=''}:{tabs:{id:string;label:string;count?:number}[];active:string;onChange:(id:string)=>void;className?:string}){
-  return <div className={`flex gap-1 overflow-x-auto border-b divider ${className}`}>
-    {tabs.map(t=><button key={t.id} onClick={()=>onChange(t.id)} className={`relative whitespace-nowrap px-3.5 py-2.5 text-[13px] font-medium transition ${active===t.id?'text-brand-700 dark:text-brand-300':'muted hover:text-ink-800 dark:hover:text-white'}`}>
+  return <div aria-label="Page sections" className={`mobile-section-tabs flex gap-1 overflow-x-auto border-b divider ${className}`}>
+    {tabs.map(t=><button key={t.id} aria-pressed={active===t.id} onClick={()=>onChange(t.id)} className={`relative whitespace-nowrap px-3.5 py-2.5 text-[13px] font-medium transition ${active===t.id?'text-brand-700 dark:text-brand-300':'muted hover:text-ink-800 dark:hover:text-white'}`}>
       {t.label}{t.count!==undefined&&<span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-ink-800">{t.count}</span>}
       {active===t.id&&<span className="absolute inset-x-2 -bottom-px h-0.5 rounded-t bg-brand-500"/>}
     </button>)}
@@ -90,23 +90,23 @@ export function Tabs({tabs,active,onChange,className=''}:{tabs:{id:string;label:
 export function Drawer({open,onClose,title,subtitle,children,footer,width='max-w-xl'}:{open:boolean;onClose:()=>void;title:React.ReactNode;subtitle?:string;children:React.ReactNode;footer?:React.ReactNode;width?:string}){
   useEffect(()=>{ if(!open)return; const h=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();}; document.addEventListener('keydown',h); document.body.style.overflow='hidden'; return ()=>{document.removeEventListener('keydown',h);document.body.style.overflow='';}; },[open,onClose]);
   if(!open) return null;
-  return <Overlay kind="drawer" className="z-50 flex justify-end">
+  return <Overlay kind="drawer" className="mobile-form-surface z-50 flex justify-end">
     <div className="absolute inset-0 bg-ink-950/45" onClick={onClose}/>
-    <div className={`relative flex h-full w-full ${width} animate-fadein flex-col border-l divider bg-white shadow-panel dark:bg-ink-900`}>
+    <div className={`drawer-panel relative flex h-full w-full ${width} animate-fadein flex-col border-l divider bg-white shadow-panel dark:bg-ink-900`}>
       <div className="flex shrink-0 items-start justify-between gap-4 border-b divider px-4 py-3">
         <div><h2 className="section-title">{title}</h2>{subtitle&&<p className="caption mt-0.5">{subtitle}</p>}</div>
         <button onClick={onClose} aria-label="Close drawer" className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-ink-700 dark:hover:bg-ink-800 dark:hover:text-white"><Lucide.X size={18}/></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
-      {footer&&<div className="shrink-0 border-t divider bg-white px-4 py-3 dark:bg-ink-900">{footer}</div>}
+      {footer&&<div className="drawer-footer shrink-0 border-t divider bg-white px-4 py-3 dark:bg-ink-900">{footer}</div>}
     </div>
   </Overlay>;
 }
 export function ConfirmDialog({open,onClose,onConfirm,title,description,confirmLabel='Delete',loading}:{open:boolean;onClose:()=>void;onConfirm:()=>void;title:string;description?:string;confirmLabel?:string;loading?:boolean}){
   if(!open)return null;
-  return <Overlay kind="confirm-dialog" className="z-[60] flex items-center justify-center p-4">
+  return <Overlay kind="confirm-dialog" className="mobile-form-surface z-[60] flex items-center justify-center p-4">
     <div className="absolute inset-0 bg-ink-950/50" onClick={onClose}/>
-    <div className="card relative w-full max-w-md animate-fadein rounded-xl p-5 shadow-panel">
+    <div className="confirmation-panel card relative w-full max-w-md animate-fadein rounded-xl p-5 shadow-panel">
       <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 dark:border-red-500/20 dark:bg-red-500/10"><Lucide.TriangleAlert size={18}/></div>
       <h3 className="section-title">{title}</h3>
       {description&&<p className="caption mt-1.5">{description}</p>}

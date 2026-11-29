@@ -12,6 +12,7 @@ import { planModuleIds, isPlanId } from '@/lib/billing-plans';
 import { usePlatformPublic } from '@/lib/use-platform-public';
 import { Card, CardHead, Button, Icon, Badge, Field, Tabs, Toggle, Skeleton, ConfirmDialog, EmptyState } from '@/components/ui';
 import { useToast } from '@/components/Providers';
+import {MobileActionTile} from '@/components/MobileDesign';
 import NotificationSettings from '@/components/NotificationSettings';
 import { date, num, money } from '@/lib/format';
 
@@ -29,6 +30,7 @@ const SECTION_GROUP_ORDER=['Overview','Clients & quotes','Jobs & sites','Materia
 export default function SettingsPage(){
   const {org}=useParams<{org:string}>(); const qc=useQueryClient(); const toast=useToast();
   const [tab,setTab]=useState('general');
+  const [mobileSection,setMobileSection]=useState(false);
   const {demo}=usePlatformPublic();
   const {data:meta,isLoading}:any=useQuery({queryKey:['meta-settings',org],queryFn:()=>apiGet(orgApi(org,'meta?scope=settings'))});
   const [form,setForm]=useState<any>({}); const [companyForm,setCompanyForm]=useState<any>({}); const [saving,setSaving]=useState(false);
@@ -44,7 +46,7 @@ export default function SettingsPage(){
   const [fxExample,setFxExample]=useState('1000');
   useEffect(()=>{
     const requested = new URLSearchParams(window.location.search).get('tab');
-    if (requested && TABS.some(t => t.id === requested)) setTab(requested);
+    if (requested && TABS.some(t => t.id === requested)) {setTab(requested);setMobileSection(true);}
   },[]);
   useEffect(()=>{ if(meta){
     const first=(meta.resources||[]).find((r:any)=>resourceFullyEnabled(meta.config,r.id));
@@ -91,7 +93,16 @@ export default function SettingsPage(){
   if(!caps.includes('settings.view')) return <Card><EmptyState icon="ShieldCheck" title="Settings are restricted" description={`Your role (${ROLES.find(r=>r.id===meta?.role)?.label || (meta?.role||'').replace(/_/g,' ')}) can use the everyday sections but cannot change settings. Ask an owner or administrator if you need a different role.`}/></Card>;
   return <div className="space-y-4">
     <div><h1 className="heading">Settings</h1><p className="caption mt-1">Company details, which sections are on, who can use them, and your data.</p></div>
-    <Tabs tabs={TABS} active={tab} onChange={setTab}/>
+    <div className="hidden lg:block"><Tabs tabs={TABS} active={tab} onChange={setTab}/></div>
+    {!mobileSection&&<nav aria-label="Settings sections" className="grid gap-3 lg:hidden">
+      {TABS.map(t=>{
+        const info:Record<string,[string,string]>={general:['Building2','Company details and tax defaults'],branding:['FileText','Logo and wording on your documents'],currency:['Banknote','Currencies and exchange rates'],modules:['LayoutGrid','Choose the sections your team uses'],users:['Users','Invite people and manage access'],setup:['Briefcase','Business type and size'],data:['Database','Import, export and manage records'],notifications:['Bell','Choose which updates you receive'],system:['ShieldCheck','Plan details and recent activity']};
+        return <MobileActionTile key={t.id} onClick={()=>{setTab(t.id);setMobileSection(true);}} icon={info[t.id][0]} label={t.label} description={info[t.id][1]}/>;
+      })}
+    </nav>}
+    {mobileSection&&<div className="flex items-center gap-3 lg:hidden"><Button variant="outline" icon="ArrowLeft" onClick={()=>setMobileSection(false)}>All settings</Button><h2 className="font-semibold">{TABS.find(t=>t.id===tab)?.label}</h2></div>}
+    <div className={`${mobileSection?'':'hidden lg:block'} space-y-4`}>
+
 
     {tab==='general'&&<div className="space-y-4"><Card><CardHead title="Tax defaults" subtitle="When off, tax fields and document details are hidden. Saved values are preserved. When on, the default rate applies to new invoices and purchase orders."/>
       <form className="flex flex-col items-start gap-4 p-4" onSubmit={e=>{e.preventDefault(); const rate=Number(taxForm.rate); if(taxForm.enabled&&(!Number.isFinite(rate)||rate<=0||rate>100)){toast.push({tone:'error',title:'Enter a tax rate between 0 and 100%'});return;} send('updateTax',{enabled:taxForm.enabled,rate:taxForm.rate===''?0:rate});}}>
@@ -273,6 +284,7 @@ export default function SettingsPage(){
         <div className="flex flex-wrap gap-2 p-5">{Object.entries(meta.config.flags).map(([k,v])=><Badge key={k} tone={v?'green':'slate'}>{k.replace(/([A-Z])/g,' $1').trim()}</Badge>)}</div></Card>
       <Card className="overflow-hidden"><CardHead title="Audit log" subtitle="Most recent workspace actions"/>
         <div className="divide-y divider">{meta.audit.slice(0,12).map((a:any)=><div key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5"><span className="text-xs font-medium">{a.actor}</span><span className="min-w-0 flex-1 truncate text-xs muted">{a.detail}</span><Badge tone={a.action==='DELETE'?'red':'slate'}>{a.action}</Badge><span className="text-[11px] muted">{date(a.createdAt)}</span></div>)}</div></Card></div>}
+    </div>
     <ConfirmDialog open={!!confirm} onClose={()=>setConfirm(null)} loading={busy} title={confirm?.title||''} description={confirm?.desc}
       onConfirm={()=>{if(!confirm)return;send(confirm.action,confirm.body||{},confirm.method||'POST');}}/>
   </div>;
