@@ -126,6 +126,11 @@ async function main(){
  assert.equal((await edge(env,'Bearer server-test',askFetcher,{...body,task:'ask',prompt:'jobs'})).status,200);
  assert.equal((await edge(env,'Bearer user-test',denyFetch,{...body,task:'ask'})).status,401);
  assert.equal((await edge(env,'Bearer server-test',limited,{...body,task:'ask'})).status,429);
+ const catalogue=[{id:'clients',label:'Clients',description:'Customer register'},{id:'inventory',label:'Stock',description:'Stock records'}];
+ const catalogueFetch=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);const sent=JSON.parse(init.body);assert.match(sent.messages[0].content,/Customer register/);assert.match(sent.messages[0].content,/Stock records/);assert.match(sent.messages[0].content,/Never guess a register/);return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({resource:'inventory',filter:'count',query:''})}}]});}) as typeof fetch;
+ assert.equal((await edge(env,'Bearer server-test',catalogueFetch,{...body,task:'ask',catalogue})).status,200);
+ const actionFetch=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);const sent=JSON.parse(init.body);assert.match(sent.messages[0].content,/explicitly supplied scalar/);assert.match(sent.messages[0].content,/evidence/);assert.match(sent.messages[0].content,/No database records/);assert.deepEqual(JSON.parse(sent.messages[1].content),{request:'Create client Example'});return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({targetQuery:'',changes:[{field:'name',value:'Example',evidence:'Example'}],questions:[]})}}]});}) as typeof fetch;
+ assert.equal((await edge(env,'Bearer server-test',actionFetch,{...body,task:'action-draft',prompt:'Create client Example',action:{operation:'create',resource:'clients',fields:[{key:'name',type:'text',label:'Company name'}]}})).status,200);
  console.log('AI quotation and writing modes QA passed: permissions, untrusted output, price provenance, draft-only handoff, proxy authentication, configuration and quota enforcement.');
 }
 main().catch(e=>{console.error(e);process.exit(1);});

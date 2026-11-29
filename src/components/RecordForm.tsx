@@ -28,9 +28,9 @@ export function initialValues(def:ResourceDef, row?:any, defaultProjectId?:strin
   return v;
 }
 
-export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defaultProjectId,submitting,serverErrors,org}:{
+export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defaultProjectId,submitting,serverErrors,org,reviewOnly=false,prefill}:{
   def:ResourceDef; open:boolean; onClose:()=>void; onSubmit:(v:Record<string,any>)=>void;
-  initial?:any; refs:RefOptions; defaultProjectId?:string; submitting?:boolean; serverErrors?:Record<string,string>; org:string;
+  initial?:any; refs:RefOptions; defaultProjectId?:string; submitting?:boolean; serverErrors?:Record<string,string>; org:string; reviewOnly?:boolean; prefill?:Record<string,unknown>;
 }){
   const [values,setValues]=useState<Record<string,any>>({});
   const [errors,setErrors]=useState<Record<string,string>>({});
@@ -45,7 +45,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     if(!open){ formSession.current.open=false; return; }
     if(!formSession.current.open){
       formSession.current={open:true,waitingForTax:!initial && meta?.config?.tax===undefined,taxEdited:false};
-      setValues(initialValues(def,initial,defaultProjectId,meta?.config?.tax));
+      setValues({...initialValues(def,initial,defaultProjectId,meta?.config?.tax),...prefill});
       setMoreOpen(!!initial);
       setErrors({});
     } else if(formSession.current.waitingForTax && meta?.config?.tax!==undefined){
@@ -53,7 +53,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
       if(!formSession.current.taxEdited && def.fields.some(f=>f.key==='vatPct'))
         setValues(v=>({...v,vatPct:taxDefault(meta.config.tax)}));
     }
-  },[open,initial,def,defaultProjectId,meta?.config?.tax]);
+  },[open,initial,def,defaultProjectId,meta?.config?.tax,prefill]);
   useEffect(()=>{ if(serverErrors) setErrors(serverErrors); },[serverErrors]);
   const set=(k:string,v:any)=>{ if(k==='vatPct') formSession.current.taxEdited=true; setValues(s=>{
     const next={...s,[k]:v};
@@ -100,8 +100,8 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
       default: return <input className={common} type={f.type==='email'?'email':f.type==='phone'?'tel':'text'} value={v??''} onChange={e=>set(f.key,e.target.value)} placeholder={f.placeholder||`Enter ${f.label.toLowerCase()}`}/>;
     }
   }
-  return <Drawer open={open} onClose={onClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
-    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{initial?'Save changes':`Create ${def.singular}`}</Button></div></div>}>
+  return <Drawer open={open} onClose={onClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={reviewOnly?'Prepare fields for review. This step does not save the record.':initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
+    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{reviewOnly?'Review proposal':initial?'Save changes':`Create ${def.singular}`} </Button></div></div>}>
     <form onSubmit={submit} className="grid gap-4 px-4 py-4 sm:grid-cols-2">
       {errors._&&<p role="alert" className="text-sm text-red-600 sm:col-span-2">{errors._}</p>}
       {grouped.main.map(renderField)}
