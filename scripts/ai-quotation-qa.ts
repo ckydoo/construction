@@ -67,6 +67,10 @@ async function main(){
  assert.equal((await edge({...env,SUPABASE_SECRET_KEYS:'not-json'},'Bearer sb_secret_test-backend',denyFetch,body)).status,401);
  assert.equal((await edge({...env,SUPABASE_SECRET_KEYS:JSON.stringify({default:'sb_publishable_test'})},'Bearer sb_publishable_test',denyFetch,body)).status,401);
  const response=await edge(env,'Bearer server-test',successful,body);assert.equal(response.status,200);assert.deepEqual((await response.json()).suggestion,suggestion);
+ for(const status of [400,401,402,403,404,408,429,500]){
+  const failed=await edge(env,'Bearer server-test',(async(url:any)=>String(url).includes('/rpc/')?Response.json(true):Response.json({error:'secret upstream body'},{status})) as typeof fetch,body);
+  const result=await failed.json();assert.equal(failed.status,502);assert.match(result.code,/^MYLA_PROVIDER_/);assert.doesNotMatch(JSON.stringify(result),/secret upstream/);
+ }
  // Failure sweep: no raw upstream bodies or credentials may reach the app.
  for(const task of ['quotation','ask','project-plan','site-report','customer-message']){
   for(const failure of ['quota-unavailable','provider-denied','provider-throws','truncated','bad-json','missing-content']){

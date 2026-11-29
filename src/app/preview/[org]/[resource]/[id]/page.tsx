@@ -1,3 +1,4 @@
+import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
 import { taxEnabled } from '@/lib/tax-settings';
 import { notFound } from 'next/navigation';
 import { requirePageModule } from '@/lib/page-modules';
@@ -115,7 +116,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const docCurrency = totals.currency;
   const status = String(row.status || 'DRAFT').replace(/_/g, ' ');
   const docNo = String(row.number || (showTax && row.taxInvoiceNo) || row.tenderNo || row.certificateNo || row.vendorInvoiceNo || row.reference || '—');
-  const docDate = docCfg.dateKey && row[docCfg.dateKey] ? date(row[docCfg.dateKey]) : date(row.createdAt);
+  const docDate = docCfg.dateKey && row[docCfg.dateKey] ? date(row[docCfg.dateKey]) : resource==='estimates'?'Not set':date(row.createdAt);
   const dueDate = row.dueDate ? date(row.dueDate) : '';
   const periodEnd = row.periodEnd ? date(row.periodEnd) : '';
   const reference = String(row.reference || (showTax && row.taxInvoiceNo) || row.tenderNo || row.certificateNo || row.vendorInvoiceNo || row.deliveryNote || '');
@@ -150,7 +151,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const projectId = row.projectId ? String(row.projectId) : null;
   const project: any = projectId && resourceFullyEnabled(a.config, 'projects')
     ? await getRecord(a.orgId, 'projects', projectId, scope) : null;
-  const partyName = String(party?.name || party?.title || (partyId ? String(partyId).slice(-8) : 'Valued client'));
+  const partyName = String(party?.name || party?.title || (resource==='apBills'?(row.supplierName||'Supplier missing — update this bill'):null) || (partyId ? String(partyId).slice(-8) : 'Valued client'));
   const organisation = String(party?.name || party?.title || company.displayName);
   const partyAddress = [party?.address, party?.city].filter(Boolean).join(', ') || project?.location || company.address;
   const projectName = String(project?.name || project?.title || (projectId ? String(projectId).slice(-8) : '—'));
@@ -161,7 +162,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
 
   const skip = new Set<string>([
     'items', 'status', 'currency', 'number', 'projectId', 'clientId', 'vendorId', 'requestedBy', 'preparedBy',
-    'date', 'periodEnd', 'dueDate', 'invoiceDate', 'billDate', 'paymentDate', 'orderDate', 'submittedDate',
+    'date', 'periodEnd', 'dueDate', 'invoiceDate', 'billDate', 'paymentDate', 'orderDate', 'submittedDate', 'validUntil',
     'closingDate', 'signedDate', 'requiredDate', 'receivedDate', 'expenseDate', 'periodStart', 'deliveryDate',
     'reference', 'taxInvoiceNo', 'tenderNo', 'certificateNo', 'vendorInvoiceNo', 'deliveryNote', 'bankAccount',
     docCfg.dateKey || '', docCfg.amountKey || '', docCfg.netKey || '', docCfg.vatKey || '', docCfg.paidKey || '',
@@ -179,7 +180,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const metadata: [string, string][] = [
     [docCfg.numberLabel, docNo], ['Date', docDate], [docCfg.partyLabel, partyName],
     ['Organisation', organisation], ['Address', String(partyAddress)], ['Project', projectName],
-    ['Project code', projectCode], ['Site / location', projectSite], ['Due date', dueDate],
+    ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.validUntil?date(row.validUntil):'Not set'):dueDate],
     ['Period ending', periodEnd], ['Reference', reference], ['Status', status],
     ['Currency', docCurrency], ['Email', String(party?.email || company.email)], ['Phone', String(party?.phone || company.phone)],
   ].filter(([, v]) => !!v) as [string, string][];
@@ -212,7 +213,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
     : '';
 
   const sections: [string, string][] = [
-    ['Payment terms', company.paymentTerms || 'Payment is due by the date shown above. Please quote the document number on all remittances.'],
+    ['Payment terms', documentPaymentTerms(resource,dueDate,company.paymentTerms||'')],
     ['Materials / client responsibilities', company.clientMaterials || 'Unless otherwise stated, materials, access and approvals are to be provided as agreed in writing.'],
     ...(docCfg.showBank ? [['Banking details', company.bankDetails || 'Please contact our finance department for current banking details.']] as [string, string][] : []),
     ...(docCfg.showWarranty ? [['Warranty & delivery', company.warrantyDelivery || 'Workmanship is warranted as agreed in the contract. Delivery dates are subject to site access and timely approvals.']] as [string, string][] : []),
@@ -257,7 +258,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
         </div>)}
       </div>
 
-      <p className="fp-intro">Dear {partyName}, {resource === 'arInvoices' ? (showTax ? 'Please find your tax invoice below.' : 'Please find your invoice below.') : company.quoteIntro}</p>
+      <p className="fp-intro">Dear {partyName}, {documentIntro(resource,row.status,company.quoteIntro,showTax)}</p>
 
       {isFinancial && <div className="fp-notice">
         <div className="fp-notice-label">Payment notice</div>

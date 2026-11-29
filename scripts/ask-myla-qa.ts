@@ -56,6 +56,8 @@ async function main(){
  assert.equal(ask.mylaServiceFailure(400,{error:'Invalid workspace'}).code,'MYLA_WORKSPACE');
  assert.equal(ask.mylaServiceFailure(503,{error:'AI usage controls are not ready.'}).code,'MYLA_USAGE_SETUP');
  assert.equal(ask.mylaServiceFailure(502,{error:'AI provider is unavailable.'}).code,'MYLA_GENERATION');
+ assert.equal(ask.mylaServiceFailure(502,{code:'MYLA_PROVIDER_LIMIT'}).code,'MYLA_PROVIDER_LIMIT');
+ assert.equal(ask.mylaServiceFailure(502,{code:'untrusted-secret'}).code,'MYLA_SERVICE');
  assert.doesNotMatch(ask.mylaServiceFailure(502,{error:'secret-private-body'}).error,/secret-private-body/);
  auth.billing.access=false;assert.equal((await post()).status,402);
  console.log('Ask Myla QA passed: read permissions, disabled modules, consent, billing, temporary password, tenant filter, row scope, safe links, constrained plans and read-only responses. No live records or provider calls.');

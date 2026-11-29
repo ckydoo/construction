@@ -1,3 +1,5 @@
+import {computeJobProfitability} from '@/lib/profitability';
+import {payableSummary} from '@/lib/payables';
 import { normaliseLines } from '@/lib/financial';
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
@@ -88,17 +90,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   };
   const originalCurrency = String(project.currency || cfg.base).toUpperCase();
   const contract = toBase(project.contractValue || project.budget || 0, originalCurrency, cfg);
-  // Same cost basis as job profitability: the project's manual cost-to-date if
-  // set, else approved budget lines, else posted supplier bills, reimbursed
-  // expenses and approved timesheet labour.
-  const postedBills = (grouped.apBills || []).filter(b => !['DRAFT', 'VOID'].includes(String(b.status || '').toUpperCase()));
-  const postedExpenses = (grouped.expenses || []).filter(e => ['APPROVED', 'REIMBURSED'].includes(String(e.status || '').toUpperCase()));
-  const postedTimesheets = (grouped.timesheets || []).filter(t => ['APPROVED', 'POSTED'].includes(String(t.status || '').toUpperCase()));
-  const actualFromProject = toBase(project.costToDate || 0, originalCurrency, cfg);
-  const actualFromLines = sum(budgets, 'actualToDate');
-  const actualFromTransactions = sum(postedBills, 'total') + sum(postedExpenses, 'amount') + sum(postedTimesheets, 'labourCost');
-  const cost = actualFromProject || actualFromLines || actualFromTransactions;
+  // Use the exact same approved-budget/transaction policy as Reports.
+  const cost = computeJobProfitability({org,project,cfg,budgets:grouped.budgets||[],apBills:grouped.apBills||[],expenses:grouped.expenses||[],timesheets:grouped.timesheets||[]}).actualCost;
   return NextResponse.json({
+    supplierPayables:payableSummary(grouped.apBills||[],cfg),
     sourceDocument: source ? {title:source.name||source.title||source.number,number:source.number,resource:sourceResource,href:`/${encodeURIComponent(org)}/m/${sourceResource}?open=${encodeURIComponent(source.id)}`,items:normaliseLines(source.items).slice(0,100).map(line=>({description:line.description,unit:line.unit,qty:line.qty,unitPrice:line.unitPrice,total:line.total}))} : null,
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,
     display: {

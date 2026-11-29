@@ -28,7 +28,7 @@ export default function DashboardPage(){
   const formatMoney=useDisplayMoney(); const display=useDisplayCurrency();
   const {org}=useParams<{org:string}>(); const {demo}=usePlatformPublic();
   const [period,setPeriod]=useState<'3'|'6'>('6');
-  const {data,isLoading,isFetching,refetch}=useQuery<OV>({queryKey:['overview',org],queryFn:()=>apiGet(orgApi(org,'overview')),staleTime:30_000});
+  const {data,isLoading,isFetching,refetch}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview'))});
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta')),staleTime:30_000});
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
@@ -98,8 +98,8 @@ export default function DashboardPage(){
     <div className="grid gap-4 lg:grid-cols-3">
       {mod('finance')&&<Card className="lg:col-span-2 overflow-hidden"><CardHead title="Money billed" subtitle="Last 6 months · issued invoices (excludes drafts)" action={<Badge tone="green">{formatMoney(k?.billed,base,true)} total</Badge>}/>
         <div className="p-4 text-ink-500 dark:text-slate-400">{isLoading?<Skeleton className="h-[180px]"/>:series.length?<BarChart data={series} height={180} currency={base} personal/>:<EmptyState compact icon="BarChart3" title="No invoices yet"/>}</div></Card>}
-      {on('budgets')&&<Card className="overflow-hidden"><CardHead title="Where the money went" subtitle="From your job budgets"/>
-        <div className="p-4">{isLoading?<div className="space-y-3">{Array.from({length:5}).map((_,i)=><Skeleton key={i} className="h-5"/>)}</div>:data?.costBreakdown?.length?<DonutChart data={data.costBreakdown} size={148} currency={base} personal/>:<EmptyState compact icon="PieChart" title="No budget lines"/>}</div></Card>}
+      {on('projects')&&<Card className="overflow-hidden"><CardHead title="Where the money went" subtitle="Job actual cost · same basis as Job profitability"/>
+        <div className="p-4">{isLoading?<div className="space-y-3">{Array.from({length:5}).map((_,i)=><Skeleton key={i} className="h-5"/>)}</div>:data?.costBreakdown?.length?<DonutChart data={data.costBreakdown} size={148} currency={base} personal/>:<EmptyState compact icon="PieChart" title="No recognised job costs"/>}</div></Card>}
     </div>
     <div className="grid gap-4 lg:grid-cols-3">
       {on('projects')&&<Card className="lg:col-span-2 overflow-hidden"><CardHead title="How your jobs are doing" subtitle={`${projects.length} jobs running · ${pct(k?.progress)} average progress`} action={<Link href={`/${org}/m/projects`} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">View all →</Link>}/>

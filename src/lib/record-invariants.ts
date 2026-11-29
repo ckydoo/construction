@@ -92,6 +92,20 @@ export function recordInvariantErrors(resource: string, row: Record<string, any>
       errors.status = 'Use “Record and allocate receipt” on this invoice to settle it. Paid-to-date updates automatically when receipts are allocated — it cannot be set by hand.';
     }
   }
+  if (resource === 'estimates') {
+    const valid=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+    for(const key of ['submittedDate','validUntil'])if(row[key]&&!valid(row[key]))errors[key]='Enter a valid date.';
+    if(!errors.submittedDate&&!errors.validUntil&&row.submittedDate&&row.validUntil&&row.validUntil<row.submittedDate)errors.validUntil='Validity cannot end before the quotation date.';
+  }
+  if (resource === 'apBills') {
+    if(!String(row.vendorId||'').trim()&&!String(row.supplierName||'').trim())errors.supplierName='Select a supplier or enter a supplier name. Existing bills must be completed before saving changes.';
+    const total=Number(row.total||0),paid=Number(row.amountPaid||0);
+    if(!Number.isFinite(total)||total<0)errors.total='Bill total must be zero or greater; credit notes are not supported here.';
+    if(!Number.isFinite(paid)||paid<0||paid>total)errors.amountPaid='Paid amount must be between zero and the bill total.';
+    if(status==='PAID'&&paid!==total)errors.amountPaid='A paid bill must have its full total recorded as paid.';
+    if(status==='PARTIALLY_PAID'&&!(paid>0&&paid<total))errors.amountPaid='A partially paid bill needs a positive payment below its total.';
+    if(['DRAFT','ISSUED','OVERDUE'].includes(status)&&paid>0)errors.status='Use Partially paid or Paid when a payment has been recorded.';
+  }
   if (resource === 'payments') {
     if (status === 'REVERSED' && oldStatus !== 'REVERSED') {
       errors.status = 'A receipt can only be reversed with the “Reverse receipt” action on its detail view.';

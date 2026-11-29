@@ -1,3 +1,4 @@
+import {recognisedBill} from './payables';
 /* Phase 2 job profitability cockpit — pure derivation helpers.
  *
  * Everything is calculated from records that already exist. No profitability
@@ -190,9 +191,9 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
   const pendingCo = statusSet(changeOrders, ['SUBMITTED', 'UNDER_REVIEW']);
   const budgetLines = statusSet(budgets, ['APPROVED', 'REVISED', 'CLOSED']);
   const committedPos = statusSet(purchaseOrders, ['APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED']);
-  const postedBills = apBills.filter(b => !['DRAFT', 'VOID'].includes(str(b.status).toUpperCase()));
+  const postedBills = apBills.filter(recognisedBill);
   const postedExpenses = statusSet(expenses, ['APPROVED', 'REIMBURSED']);
-  const postedTimesheets = statusSet(timesheets, ['APPROVED', 'POSTED']);
+  const postedTimesheets = statusSet(timesheets, ['POSTED']);
   const issuedInvoices = arInvoices.filter(i => !['DRAFT', 'VOID'].includes(str(i.status).toUpperCase()));
   const certifiedApps = statusSet(paymentApps, ['CERTIFIED', 'PARTIALLY_PAID', 'PAID']);
   const clearedReceipts = payments.filter(x =>
@@ -285,12 +286,12 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
   const marginPct = forecastAvailable && revisedContract ? (forecastMargin / revisedContract) * 100 : 0;
 
   const categoryTotals = new Map<string, number>();
-  for (const line of budgetLines) {
+  for (const line of costSource==='budget lines'?budgetLines:[]) {
     const label = str(line.category || 'Other');
     const value = inBase(line.actualToDate, line);
     if (value > 0) categoryTotals.set(label, (categoryTotals.get(label) || 0) + value);
   }
-  if (!categoryTotals.size && actualFromTransactions > 0) {
+  if (costSource==='transactions' && actualFromTransactions > 0) {
     const labour = sumRows(postedTimesheets, 'labourCost');
     const supplierBills = sumRows(postedBills, 'total');
     const materialExpenses = sumRows(postedExpenses.filter(e => str(e.category).toLowerCase() === 'materials'), 'amount');
@@ -304,7 +305,7 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
     .map(([label, value]) => ({ label, value: round2(value) }))
     .sort((a, b) => b.value - a.value);
   const allocated = categories.reduce((t, c) => t + c.value, 0);
-  if (actualCost - allocated > 1) categories.push({ label: 'Unallocated', value: round2(actualCost - allocated) });
+  if (actualCost - allocated > 0.005) categories.push({ label: 'Unallocated', value: round2(actualCost - allocated) });
 
   const flags: string[] = [];
   if (budget <= 0) flags.push('No approved budget');
@@ -408,6 +409,5 @@ export function profitabilityCostBreakdown(jobs: ProfitabilityJob[]): Profitabil
   }
   return Array.from(map.entries())
     .map(([label, value]) => ({ label, value: round2(value) }))
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 6);
+    .sort((a, b) => b.value - a.value);
 }

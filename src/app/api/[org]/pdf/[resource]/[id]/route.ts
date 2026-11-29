@@ -1,3 +1,4 @@
+import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
 import { taxEnabled } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
@@ -50,7 +51,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const docCurrency = totals.currency;
   const status = String(row.status || 'DRAFT').replace(/_/g, ' ');
   const docNo = String(row.number || (showTax && row.taxInvoiceNo) || row.tenderNo || row.certificateNo || row.vendorInvoiceNo || row.reference || '—');
-  const docDate = docCfg.dateKey && row[docCfg.dateKey] ? date(row[docCfg.dateKey]) : date(row.createdAt);
+  const docDate = docCfg.dateKey && row[docCfg.dateKey] ? date(row[docCfg.dateKey]) : resource==='estimates'?'Not set':date(row.createdAt);
   const dueDate = row.dueDate ? date(row.dueDate) : '';
   const periodEnd = row.periodEnd ? date(row.periodEnd) : '';
   const reference = String(row.reference || (showTax && row.taxInvoiceNo) || row.tenderNo || row.certificateNo || row.vendorInvoiceNo || row.deliveryNote || '');
@@ -63,7 +64,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const party = partyId && getResource(partyResource) ? await getRecord(auth.orgId, partyResource, String(partyId), scope) : null;
   const projectId = row.projectId ? String(row.projectId) : null;
   const project = projectId && resourceFullyEnabled(auth.config, 'projects') ? await getRecord(auth.orgId, 'projects', projectId, scope) : null;
-  const partyName = String(party?.name || party?.title || (partyId ? String(partyId).slice(-8) : 'Valued client'));
+  const partyName = String(party?.name || party?.title || (resource==='apBills'?(row.supplierName||'Supplier missing — update this bill'):null) || (partyId ? String(partyId).slice(-8) : 'Valued client'));
   const organisation = String(party?.name || party?.title || company.displayName);
   const partyAddress = [party?.address, party?.city].filter(Boolean).join(', ') || project?.location || company.address;
   const projectName = String(project?.name || project?.title || (projectId ? String(projectId).slice(-8) : '—'));
@@ -94,7 +95,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   }
   const skip = new Set<string>([
     'items', 'status', 'currency', 'number', 'projectId', 'clientId', 'vendorId', 'requestedBy', 'preparedBy',
-    'date', 'periodEnd', 'dueDate', 'invoiceDate', 'billDate', 'paymentDate', 'orderDate', 'submittedDate',
+    'date', 'periodEnd', 'dueDate', 'invoiceDate', 'billDate', 'paymentDate', 'orderDate', 'submittedDate', 'validUntil',
     'closingDate', 'signedDate', 'requiredDate', 'receivedDate', 'expenseDate', 'periodStart', 'deliveryDate',
     'reference', 'taxInvoiceNo', 'tenderNo', 'certificateNo', 'vendorInvoiceNo', 'deliveryNote', 'bankAccount',
     docCfg.dateKey || '', docCfg.amountKey || '', docCfg.netKey || '', docCfg.vatKey || '', docCfg.paidKey || '',
@@ -111,7 +112,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const metadata: [string, string][] = [
     [docCfg.numberLabel, docNo], ['Date', docDate], [docCfg.partyLabel, partyName],
     ['Organisation', organisation], ['Address', String(partyAddress)], ['Project', projectName],
-    ['Project code', projectCode], ['Site / location', projectSite], ['Due date', dueDate],
+    ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.validUntil?date(row.validUntil):'Not set'):dueDate],
     ['Period ending', periodEnd], ['Reference', reference], ['Status', status],
     ['Currency', docCurrency], ['Email', String(party?.email || company.email)], ['Phone', String(party?.phone || company.phone)],
   ].filter(([, v]) => !!v) as [string, string][];
@@ -250,7 +251,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     page.drawLine({ start: { x: M, y }, end: { x: A4W - M, y }, thickness: 0.8, color: LINE }); y -= 18;
   }
   function drawIntro() {
-    y = drawWrapped(`Dear ${partyName},\n\n${resource === 'arInvoices' ? (showTax ? 'Please find your tax invoice below.' : 'Please find your invoice below.') : company.quoteIntro}`, M, TABLE_W, 9.5, font, INK, 14);
+    y = drawWrapped(`Dear ${partyName},\n\n${documentIntro(resource,row.status,company.quoteIntro,showTax)}`, M, TABLE_W, 9.5, font, INK, 14);
     y -= 8;
   }
   function drawPaymentNotice() {
@@ -364,7 +365,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   drawPaymentNotice();
   drawItemsTable();
   drawTotals();
-  drawSection('Payment terms', company.paymentTerms || 'Payment is due by the date shown above. Please quote the document number on all remittances.');
+  drawSection('Payment terms', documentPaymentTerms(resource,dueDate,company.paymentTerms||''));
   drawSection('Materials / client responsibilities', company.clientMaterials || 'Unless otherwise stated, materials, access and approvals are to be provided as agreed in writing.');
   if (docCfg.showBank) drawSection('Banking details', company.bankDetails || 'Please contact our finance department for current banking details.');
   if (docCfg.showWarranty) drawSection('Warranty & delivery', company.warrantyDelivery || 'Workmanship is warranted as agreed in the contract. Delivery dates are subject to site access and timely approvals.');

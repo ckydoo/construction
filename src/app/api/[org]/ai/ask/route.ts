@@ -3,7 +3,7 @@ import {apiAuth} from '@/lib/auth';
 import {billingGuard} from '@/lib/guard';
 import {supabase,supabaseEnv} from '@/lib/supabase';
 import {buildScope,rowAllowed} from '@/lib/access';
-import {mylaResources,builtInMylaPlan,mylaServiceFailure,parseMylaPlan,matchesMylaPlan,mylaRecordLink,MYLA_LABELS} from '@/lib/ask-myla';
+import {mylaFinancialSummaryUnavailable,mylaResources,builtInMylaPlan,mylaServiceFailure,parseMylaPlan,matchesMylaPlan,mylaRecordLink,MYLA_LABELS} from '@/lib/ask-myla';
 export const runtime='nodejs';
 export const maxDuration=60;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -16,6 +16,8 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
   let b:any;try{b=JSON.parse(raw);}catch{return reply({error:'Invalid request'},400);}
   const question=typeof b?.question==='string'?b.question.trim():'';
   if(question.length<3||question.length>2000||b?.consent!==true)return reply({error:'Enter a question and allow Myla to interpret it.'},400);
+  const unavailable=mylaFinancialSummaryUnavailable(question);
+  if(unavailable)return reply({answer:unavailable,checkedAt:new Date().toISOString(),records:[],note:'No financial data checked. No provider call was made.'});
   try{
     let plan=builtInMylaPlan(question);
     if(!plan){

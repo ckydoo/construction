@@ -81,7 +81,8 @@ export default function QuoteStudio({
   };
   const setStatus = (status: string) => setDraft(d=>({
     ...d, status,
-    submittedDate: status === 'SUBMITTED' && !d.submittedDate ? new Date().toISOString().slice(0,10) : d.submittedDate,
+    // Dates remain explicit: review and saved documents must agree.
+    submittedDate: d.submittedDate,
   }));
   const addScope = (text: string) => setField('scope', draft.scope.trim() ? `${draft.scope.trim()}\n${text}` : text);
   const goStep = (i: number) => setStep(Math.max(0, Math.min(QUOTE_STEPS.length - 1, i)));
@@ -283,6 +284,7 @@ export default function QuoteStudio({
             <Field label="Work type"><select className="select" value={draft.workType} onChange={e=>setField('workType',e.target.value)}>{PROJECT_TYPES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
             <Field label="Currency"><select className="select" value={draft.currency} onChange={e=>setField('currency',e.target.value)}>{CURRENCIES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
             <Field label="Quotation date"><input className="input" type="date" value={draft.submittedDate} onChange={e=>setField('submittedDate',e.target.value)}/></Field>
+            <Field label="Valid until (not a payment due date)"><input className="input" type="date" value={draft.validUntil||''} onChange={e=>setField('validUntil',e.target.value)}/></Field>
             <Field label="Revision"><input className="input" type="number" min="0" step="1" value={draft.revision} onChange={e=>setField('revision',Math.max(0,Number(e.target.value)||0))}/></Field>
             {leadsEnabled&&<div className="sm:col-span-2"><Field label="Linked enquiry" hint="Optional — keeps the quote connected to the original opportunity."><SearchSelect org={org} resource="leads" value={draft.leadId} onChange={v=>setField('leadId',v)} label="Linked enquiry" placeholder="Search enquiries…"/></Field></div>}
           </div>

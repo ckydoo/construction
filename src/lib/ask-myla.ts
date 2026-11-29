@@ -34,6 +34,18 @@ export function mylaServiceFailure(status:number,body?:unknown){
   else if(detail.startsWith('AI is configured for free models only.'))code='MYLA_MODEL_SETUP';
   else if(detail.startsWith('AI provider is unavailable.'))code='MYLA_GENERATION';
   else if(detail.startsWith('AI returned an incomplete response.'))code='MYLA_INCOMPLETE';
+  const providerCode=body&&typeof body==='object'?(body as any).code:null;
+  const providerMessages:Record<string,string>={
+    MYLA_PROVIDER_REQUEST:'The AI service rejected the request format. Administrator attention is needed.',
+    MYLA_PROVIDER_AUTH:'The AI service rejected its configured credential. Administrator attention is needed.',
+    MYLA_PROVIDER_ACCOUNT:'The AI service reported an account restriction. No paid fallback was attempted.',
+    MYLA_PROVIDER_POLICY:'The AI service blocked this request under its access policy.',
+    MYLA_PROVIDER_ROUTING:'No AI endpoint matched the configured model and privacy requirements.',
+    MYLA_PROVIDER_TIMEOUT:'The AI service timed out. Try again later.',
+    MYLA_PROVIDER_LIMIT:'The free AI service is rate-limited. This is separate from your workspace daily allowance; try again later.',
+    MYLA_PROVIDER_UNAVAILABLE:'The AI service is temporarily unavailable.'
+  };
+  if(typeof providerCode==='string'&&Object.hasOwn(providerMessages,providerCode)){code=providerCode;message=providerMessages[providerCode];}
   return {code,error:`${message} Support code: ${code}. Nothing was saved or sent.`};
 }
 export function parseMylaPlan(raw:unknown):MylaPlan{
@@ -61,3 +73,11 @@ export function mylaRecordLink(org:string,resource:MylaResource,id:string){
   return resource==='projects'?`/${encodeURIComponent(org)}/projects/${encodeURIComponent(id)}`:`/${encodeURIComponent(org)}/m/${resource}?open=${encodeURIComponent(id)}`;
 }
 export type MylaAnswer={answer:string;note?:string;checkedAt:string;records:{id:string;title:string;number:string;status:string;href:string;date?:string}[];register?:{label:string;href:string}};
+
+/** Fail explicitly before inference: this lookup tool has no reconciled multi-register totals. */
+export function mylaFinancialSummaryUnavailable(question:string):string|null{
+ const q=question.toLowerCase();
+ const metrics=[/\b(invoiced|billed)\b/,/\bpaid\b/,/\boutstanding\b/,/\bactual cost\b/].filter(re=>re.test(q)).length;
+ if(!/\b(job|project)\b/.test(q)||metrics<2)return null;
+ return 'I cannot calculate a reconciled job financial summary in Ask Myla yet. This tool searches individual registers; it does not combine invoices, cleared receipts and actual-cost sources. No job records were read and no amounts were calculated for this request. Open the job and Job profitability to review billed, paid, outstanding and actual cost with your current access. This message does not confirm that the named job exists.';
+}

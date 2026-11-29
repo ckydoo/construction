@@ -16,6 +16,7 @@ export type QuoteDraft = {
   workType: string;
   currency: string;
   submittedDate: string;
+  validUntil?: string;
   status: string;
   markup: number;
   revision: number;
@@ -84,7 +85,7 @@ const line = (
 export function blankQuoteDraft(): QuoteDraft {
   return {
     name:'', clientId:'', leadId:'', workType:'Commercial building', currency:'USD',
-    submittedDate:'', status:'DRAFT', markup:15, revision:0, scope:'',
+    submittedDate:'', validUntil:'', status:'DRAFT', markup:15, revision:0, scope:'',
     items:[emptyQuoteLine('labour')],
   };
 }
@@ -199,6 +200,7 @@ export function quoteDraftFromRow(row: any): QuoteDraft {
     workType: PROJECT_TYPES.includes(text(row?.workType)) ? text(row?.workType) : PROJECT_TYPES[0],
     currency: CURRENCIES.includes(text(row?.currency)) ? text(row?.currency) : 'USD',
     submittedDate: text(row?.submittedDate, 20),
+    validUntil: text(row?.validUntil, 20),
     status: text(row?.status, 40) || 'DRAFT',
     markup,
     revision: Math.max(0, Math.round(n(row?.revision))),
@@ -268,6 +270,7 @@ export function toRecordPayload(draft: QuoteDraft, status?: string): Record<stri
     total: totals.total,
     revision: Math.max(0, Math.round(n(draft.revision))),
     submittedDate: text(draft.submittedDate, 20) || null,
+    validUntil: text(draft.validUntil, 20) || null,
     currency: CURRENCIES.includes(draft.currency) ? draft.currency : 'USD',
     scope: text(draft.scope) || null,
     items,
