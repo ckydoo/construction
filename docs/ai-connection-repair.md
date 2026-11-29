@@ -23,3 +23,17 @@ Deployed backend ACTIVE version 7. Added regression coverage for different runti
 The user's MYLA_GENERATION evidence corresponds to a non-success HTTP response from OpenRouter, not the earlier backend authentication failure. Previous code discarded upstream status. Version 8 returns only fixed MYLA_PROVIDER_* labels for HTTP 400/401/402/403/404/408/429 and a generic unavailable label otherwise. The web proxy maps these labels to fixed messages, ignoring arbitrary upstream body/code content. No provider body, prompt or credential is logged or exposed. Provider key, model, free-only cap, privacy policy and retry behaviour are unchanged.
 
 Mocked Edge failure sweeps, including each HTTP category, pass. This is not a verified provider repair. Available connectors do not provide function invocation or runtime log tools; the sandbox does not have outbound access to Supabase/OpenRouter. A signed-in custom lookup (e.g. “Find quotation EST-0001”) is required to obtain the actual safe failure code. The financial-summary limitation and built-in presets deliberately do not invoke the model and cannot prove inference. Do not change credentials, paid-model settings or privacy policy solely from a successful deployment.
+
+## Approved paid-primary routing (Edge v9)
+
+User explicitly replaced the free-only requirement with paid primary/free fallback, then approved the recommended GPT-4.1 Mini model and price ceilings. Deployed `ai-quotation` version 9, confirmed ACTIVE by Supabase.
+
+- Primary `openai/gpt-4.1-mini`: endpoint caps USD 0.40 per million input tokens and USD 1.60 per million output tokens.
+- Fallback `nvidia/nemotron-3.5-super-vl:free`: prompt/completion price caps zero.
+- Approved model pair is explicit in code. Legacy `OPENROUTER_MODEL` is ignored so an existing free-model secret cannot override paid-first selection. No keys or secrets were retrieved or changed.
+- One quota reservation per user request, retaining 20 requests/workspace/UTC day and 2,500 maximum output tokens. This is not a monthly dollar budget.
+- At most one primary call (25s timeout), then one free fallback (20s timeout) on transport errors or HTTP 402/404/408/429/500/502/503/504. No fallback for 400/401/403, invalid JSON, truncated content or schema failure. No repeated paid calls. A timed-out paid request may still incur provider usage.
+- Both attempts preserve data_collection=deny, require_parameters=true, allow_fallbacks=false; automatic provider retries are disabled. Explicit application fallback changes the model, not the privacy rules.
+- Paid endpoint metadata advertised JSON support and the approved prices at inspection. Account-specific privacy/guardrail compatibility is not proved by public metadata; the free endpoint may remain unavailable under the account policy.
+
+Verification: actual Edge handler executed with mocked fetch for paid success, eligible/ineligible fallback statuses, bounded failure, quota once, privacy/price caps, backend credentials and safe errors. AI quotation, diagnostics, Ask Myla suites and TypeScript passed. Deployment ACTIVE is not successful inference evidence. No live model call or authenticated browser retest was possible through the available tools. Retest with a custom lookup, not a built-in preset or intentionally refused financial-summary request.
