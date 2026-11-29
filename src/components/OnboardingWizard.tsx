@@ -85,7 +85,7 @@ export default function OnboardingWizard({initialName,userName}:{initialName:str
     }catch(e:any){ setError(userMessage(e, 'We couldn’t create your workspace. Please try again.')); setLoading(false); }
   }
 
-  return <div className="min-h-screen bg-slate-50 dark:bg-ink-950">
+  return <div className="mobile-onboarding min-h-screen bg-slate-50 dark:bg-ink-950">
     <header className="border-b divider bg-white dark:bg-ink-900">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5">
         <Logo variant="lockup" autoDark className="h-7 w-auto" title={`${BRAND.name} · ${BRAND.motto}`}/>

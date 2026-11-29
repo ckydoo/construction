@@ -1,3 +1,4 @@
+import { recordInvariantErrors } from '@/lib/record-invariants';
 import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
 import { taxEnabled } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
@@ -40,6 +41,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const scope = await buildScope(a);
   const row: any = await getRecord(auth.orgId, resource, id, scope);
   if (!row) return NextResponse.json({ error: 'Record not found' }, { status: 404 });
+
+  if (resource === 'estimates' && ['SUBMITTED','AWARDED'].includes(row.status)) {
+    const errors = recordInvariantErrors(resource, row);
+    if (Object.keys(errors).length) return NextResponse.json({ error: 'Complete quotation submission details before generating this document.', errors }, { status: 422 });
+  }
 
   const company = normaliseCompanyProfile(auth.config.company, auth.org);
   const cfg = normaliseCurrencyConfig(auth.config.currency, auth.org.baseCurrency);
@@ -112,7 +118,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const metadata: [string, string][] = [
     [docCfg.numberLabel, docNo], ['Date', docDate], [docCfg.partyLabel, partyName],
     ['Organisation', organisation], ['Address', String(partyAddress)], ['Project', projectName],
-    ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.validUntil?date(row.validUntil):'Not set'):dueDate],
+    ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.noExpiry === true ? 'No expiry' : row.validUntil?date(row.validUntil):'Not set'):dueDate],
     ['Period ending', periodEnd], ['Reference', reference], ['Status', status],
     ['Currency', docCurrency], ['Email', String(party?.email || company.email)], ['Phone', String(party?.phone || company.phone)],
   ].filter(([, v]) => !!v) as [string, string][];

@@ -1,3 +1,4 @@
+import { recordInvariantErrors } from './record-invariants';
 /* Quote Studio: one plain-language draft object shared by the full-page
  * builder, reusable templates and the quote-template API. The final payload is
  * still a normal `estimates` record, so PDFs, conversions, RBAC, reporting and
@@ -17,6 +18,8 @@ export type QuoteDraft = {
   currency: string;
   submittedDate: string;
   validUntil?: string;
+  noExpiry?: boolean;
+  submissionReviewed?: boolean;
   status: string;
   markup: number;
   revision: number;
@@ -201,6 +204,8 @@ export function quoteDraftFromRow(row: any): QuoteDraft {
     currency: CURRENCIES.includes(text(row?.currency)) ? text(row?.currency) : 'USD',
     submittedDate: text(row?.submittedDate, 20),
     validUntil: text(row?.validUntil, 20),
+    noExpiry: row?.noExpiry === true,
+    submissionReviewed: row?.submissionReviewed === true,
     status: text(row?.status, 40) || 'DRAFT',
     markup,
     revision: Math.max(0, Math.round(n(row?.revision))),
@@ -271,6 +276,8 @@ export function toRecordPayload(draft: QuoteDraft, status?: string): Record<stri
     revision: Math.max(0, Math.round(n(draft.revision))),
     submittedDate: text(draft.submittedDate, 20) || null,
     validUntil: text(draft.validUntil, 20) || null,
+    noExpiry: draft.noExpiry === true,
+    submissionReviewed: draft.submissionReviewed === true,
     currency: CURRENCIES.includes(draft.currency) ? draft.currency : 'USD',
     scope: text(draft.scope) || null,
     items,
@@ -280,6 +287,7 @@ export function toRecordPayload(draft: QuoteDraft, status?: string): Record<stri
 
 export function validateQuoteDraft(draft: QuoteDraft, requireClient = false): Record<string, string> {
   const errors: Record<string, string> = {};
+  Object.assign(errors, recordInvariantErrors('estimates', toRecordPayload(draft)));
   if (!text(draft.name)) errors.name = 'Give the quotation a short, recognisable title';
   if (requireClient && !text(draft.clientId)) errors.clientId = 'Choose a client before marking this quote ready to send';
   if (!validQuoteLines(draft).length) errors.items = 'Add at least one priced line with a description, quantity and rate';

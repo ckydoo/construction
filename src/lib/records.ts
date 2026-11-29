@@ -251,6 +251,7 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
     id: creationId || randomUUID(), organization_id: orgId, resource: def.id, number, title,
     status, project_id: projectId, data: clean, created_by_id: userId || null,
   }).select('*').single();
+  if (error?.code === '23514' && def.id === 'estimates') return { ok:false as const, errors:{ _: error.message }, status:422 as const };
   if (error) dbError(error);
   await logActivity(orgId, userId, actor, 'CREATE', def.id, `Created ${def.singular.toLowerCase()} “${title}” (${number})`);
   return { ok:true as const, row:toRow(rec) };
@@ -268,7 +269,12 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   if (expected && String(existing.status || '') !== expected) {
     return { ok:false as const, errors:{ _:'This record has already been actioned. Refresh My work.' }, status:409 as const };
   }
-  const prior: Record<string,any> = (existing.data && typeof existing.data === 'object') ? existing.data : {};
+  // The indexed status is authoritative. Legacy JSON may omit it or contain
+  // a stale value; an unrelated PATCH must not reset a submitted row to draft.
+  const prior: Record<string,any> = {
+    ...((existing.data && typeof existing.data === 'object') ? existing.data : {}),
+    status: existing.status,
+  };
   if (def.id === 'arInvoices' && Object.prototype.hasOwnProperty.call(input,'amountPaid') && input.amountPaid != null && input.amountPaid !== '' && (!Number.isFinite(Number(input.amountPaid)) || Number(input.amountPaid) !== Number(prior.amountPaid || 0))) return { ok:false as const, errors:{ amountPaid:'Paid amount cannot be changed without payment reconciliation.' } };
   // PATCH semantics: only supplied keys change; all other fields are preserved.
   // When the structured line editor is used, derive net/VAT/total from its rows;
@@ -295,6 +301,8 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
     // The database trigger is the authority for approval locks and workflow
     // order. Its messages are safe, deliberate business text — surface them
     // as a 409 conflict instead of a generic 500.
+    if (error.code === '23514' && def.id === 'estimates')
+      return { ok:false as const, errors:{ _: error.message }, status:422 as const };
     if (error.code === 'P0001' && ['timesheets','changeOrders'].includes(def.id))
       return { ok:false as const, errors:{ _: error.message || 'This approval action is not allowed right now.' }, status:409 as const };
     dbError(error);

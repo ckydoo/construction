@@ -1,3 +1,4 @@
+import { recordInvariantErrors } from '@/lib/record-invariants';
 import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
 import { taxEnabled } from '@/lib/tax-settings';
 import { notFound } from 'next/navigation';
@@ -106,6 +107,10 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const row: any = await getRecord(a.orgId, resource, id, scope);
   if (!row) notFound();
 
+  if (resource === 'estimates' && ['SUBMITTED','AWARDED'].includes(row.status)) {
+    const errors = recordInvariantErrors(resource, row);
+    if (Object.keys(errors).length) return <main className="p-6"><h1>Quotation needs review</h1><p>Complete these details before previewing or downloading a submitted quotation:</p><ul>{Object.entries(errors).map(([key,message])=><li key={key}>{message}</li>)}</ul></main>;
+  }
   const company = normaliseCompanyProfile(a.config.company, a.org);
   const currencyConfig = normaliseCurrencyConfig(a.config.currency, a.org.baseCurrency);
   const showTax = taxEnabled(a.config.tax);
@@ -180,7 +185,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const metadata: [string, string][] = [
     [docCfg.numberLabel, docNo], ['Date', docDate], [docCfg.partyLabel, partyName],
     ['Organisation', organisation], ['Address', String(partyAddress)], ['Project', projectName],
-    ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.validUntil?date(row.validUntil):'Not set'):dueDate],
+    ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.noExpiry === true ? 'No expiry' : row.validUntil?date(row.validUntil):'Not set'):dueDate],
     ['Period ending', periodEnd], ['Reference', reference], ['Status', status],
     ['Currency', docCurrency], ['Email', String(party?.email || company.email)], ['Phone', String(party?.phone || company.phone)],
   ].filter(([, v]) => !!v) as [string, string][];

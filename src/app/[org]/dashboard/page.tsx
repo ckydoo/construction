@@ -3,6 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { canRead } from '@/lib/catalog';
 import { apiGet, orgApi } from '@/lib/client';
 import { num, ago, pct, money } from '@/lib/format';
 import { resourceFullyEnabled, moduleEnabled, hrefVisible, auditResourceVisible } from '@/lib/module-visibility';
@@ -11,6 +12,9 @@ import { BarChart, DonutChart } from '@/components/Charts';
 import EmailVerificationReminder from '@/components/EmailVerificationReminder';
 import QuickstartCard from '@/components/QuickstartCard';
 import { useDisplayCurrency, useDisplayMoney } from '@/components/DisplayCurrencyProvider';
+import Logo from '@/components/Logo';
+import {BRAND} from '@/lib/brand';
+import {MobileActionTile} from '@/components/MobileDesign';
 import { usePlatformPublic } from '@/lib/use-platform-public';
 
 type OV = { kpis:Record<string,number>; wallets:{clientId:string;clientName:string;balance:number;currency:string}[]; projects:any[]; revenueSeries:{label:string;value:number}[]; costBreakdown:{label:string;value:number}[]; attention:any[]; notifications:any[]; audit:any[]; counts:Record<string,number>; currency:string };
@@ -56,11 +60,14 @@ export default function DashboardPage(){
     <EmailVerificationReminder userId={meta?.user?.id} email={meta?.user?.email} emailVerified={meta?.user?.emailVerified}/>
     {meta?.user?.temporaryPassword&&<Card className="p-4"><p className="text-sm font-semibold">Change your temporary password</p><p className="mt-1 text-xs muted">Choose a private password when you can.</p><Link className="mt-2 inline-block text-sm text-brand-700 underline" href={`/accept-invite/password?next=${encodeURIComponent(`/${org}/dashboard`)}`}>Change password</Link></Card>}
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h1 className="heading">Your business today</h1><p className="caption mt-1">Jobs, money and things needing attention · {today}{display.preference&&<> · viewing money in <span className="font-semibold text-brand-600 dark:text-brand-300">{display.currency}</span>; reports stay in {base}</>}</p></div>
+      <div><div className="dashboard-brand"><Logo variant="mark" autoDark className="h-7 w-auto"/><span className="dashboard-brand-label">{BRAND.name} · {BRAND.motto}</span></div><p className="mb-1 text-sm muted">{meta?.user?.name?`Hello, ${String(meta.user.name).split(' ')[0]}`:'Welcome to MYLA'}</p><h1 className="heading">Your business today</h1><p className="caption mt-1">Jobs, money and things needing attention · {today}{display.preference&&<> · viewing money in <span className="font-semibold text-brand-600 dark:text-brand-300">{display.currency}</span>; reports stay in {base}</>}</p></div>
       <div className="flex items-center gap-2"><div className="flex rounded-md border divider bg-white p-0.5 dark:bg-ink-900">{(['3','6'] as const).map(p=><button key={p} onClick={()=>setPeriod(p)} className={`rounded px-2.5 py-1 text-xs font-medium ${period===p?'bg-slate-100 text-ink-900 dark:bg-ink-800 dark:text-white':'muted'}`}>{p}M</button>)}</div>
         <Button variant="ghost" size="icon" onClick={()=>refetch()}><Icon name="RefreshCw" size={16} className={isFetching?'animate-spin':''}/></Button>
         {on('projects')&&<Link href={`/${org}/m/projects?new=1`}><Button variant="primary" size="sm" icon="Plus">New job</Button></Link>}</div>
     </div>
+    <nav aria-label="Everyday work" className="grid grid-cols-3 gap-3 lg:hidden">
+      {[{id:'projects',label:'Your jobs',icon:'HardHat'},{id:'estimates',label:'Quotations',icon:'FileText'},{id:'timesheets',label:'Log time',icon:'Clock'}].filter(item=>on(item.id)&&!!meta?.role&&canRead(meta.role,item.id)).map(item=><MobileActionTile key={item.id} href={`/${org}/m/${item.id}`} label={item.label} icon={item.icon} compact/>)}
+    </nav>
     <QuickstartCard org={org} counts={data?.counts||null} config={config}/>
     {workQueue&&<Card className="flex flex-wrap items-center gap-3 border-brand-200 bg-brand-50/60 p-3.5 dark:border-brand-500/20 dark:bg-brand-500/5">
       <span data-testid="dashboard-my-work" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-brand-700 shadow-sm dark:bg-ink-900 dark:text-brand-300"><Icon name="Inbox" size={18}/></span>
@@ -80,6 +87,7 @@ export default function DashboardPage(){
         <p className="mt-0.5 text-xs muted">{num(threeWay.summary.matched)} matched · {num(threeWay.summary.orphanBills)} bills without a PO · {num(threeWay.summary.orphanReceipts)} deliveries without a PO · workspace base {threeWay.base}</p></div>
       <Link href={`/${org}/three-way-match`} className="btn-outline btn-sm inline-flex items-center gap-1.5"><Icon name="ClipboardCheck" size={15}/>Open three-way match</Link>
     </Card>}
+    {showJobs&&<p className="text-xs muted">Open pipeline counts unconverted open enquiries and open quotations. Linked quotations replace their enquiry; alternatives for one enquiry use the largest open value in the workspace currency, not their sum.</p>}
     {!isLoading&&totalRecords===0&&<Card><EmptyState icon="Database" title="Nothing here yet" description={demo?'Load demo data to look around, or start by adding your first client and job.':'Start by adding your first client and job.'} action={demo?<Link href={`/${org}/settings?tab=data`}><Button variant="primary" icon="Database">Load demo data</Button></Link>:<Link href={`/${org}/clients`}><Button variant="primary" icon="Plus">Add your first client</Button></Link>}/></Card>}
     <Card className="overflow-hidden">
       <div className="grid grid-cols-2 gap-px bg-slate-200 sm:grid-cols-3 xl:grid-cols-5 dark:bg-ink-800">

@@ -374,10 +374,10 @@ function Login() {
         options: { captchaToken },
       });
       if (error) throw error;
+      setPassword("");
     } catch (e) {
       setError(describe(e));
     } finally {
-      setPassword("");
       loginInFlight.current = false;
       setBusy(false);
     }

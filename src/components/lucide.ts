@@ -18,5 +18,5 @@ export {
   Route, Save, Search, Send, Settings, Shield, ShieldCheck, ShoppingCart, SlidersHorizontal,
   Sparkles, Stamp, Star, Store, Sun, Table2, Target, Trash2, TrendingUp, TriangleAlert, Truck,
   Upload, User, UserPlus, Users, UsersRound, Wallet, Wand2, Warehouse, Wrench, X, XCircle, Zap,
-  LayoutDashboard, GitPullRequest, FileSpreadsheet, ArrowUp, Percent, DollarSign, Hash as HashIcon,
+  LayoutGrid, LayoutList, Table, LayoutDashboard, GitPullRequest, FileSpreadsheet, ArrowUp, Percent, DollarSign, Hash as HashIcon,
 } from 'lucide-react';

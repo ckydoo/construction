@@ -12,6 +12,7 @@ import { visibleAIModes } from '@/lib/ai-assistant';
 import { BRAND } from '@/lib/brand';
 import { Icon, Button, Badge, Skeleton, Spinner } from './ui';
 import Overlay from './Overlay';
+import MobileWorkspaceMenu from './MobileWorkspaceMenu';
 import Logo from './Logo';
 import { useToast } from './Providers';
 import { useDisplayCurrency } from './DisplayCurrencyProvider';
@@ -47,6 +48,7 @@ const HIDDEN_RESOURCE_NAV = new Set(['documents']);
 export default function AppShell({children,orgSlug,userName,userEmail,role}:{children:React.ReactNode;orgSlug:string;userName:string;userEmail:string;role:string}){
   const pathname=usePathname(); const router=useRouter(); const qc=useQueryClient(); const toast=useToast();
   const [mobileOpen,setMobileOpen]=useState(false);
+  const closeMobile=useCallback(()=>setMobileOpen(false),[]);
   const [palette,setPalette]=useState(false);
   const [pq,setPq]=useState('');
   const [notifOpen,setNotifOpen]=useState(false);
@@ -103,6 +105,11 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
     const order=['Overview','Clients & quotes','Jobs & sites','Materials & suppliers','Staff & wages','Safety & quality','Money & invoices','Reports & extras','Specialist modules','Settings'];
     return order.filter(g=>groups[g]?.length).map(g=>({group:g,items:groups[g]}));
   },[meta]);
+  // Reuse the already permission-filtered navigation; never advertise hidden modules.
+  const mobileTabs=['dashboard','projects','tasks','reports'].flatMap(id=>{
+    const item=navGroups.flatMap(g=>g.items).find(it=>it.id===id);
+    return item?[{...item,label:id==='dashboard'?'Home':id==='projects'?'Jobs':id==='tasks'?'Tasks':'Reports'}]:[];
+  });
   const { data:search } = useQuery<any>({ queryKey:['search',orgSlug,pq], queryFn:()=>apiGet(orgApi(orgSlug,`search?q=${encodeURIComponent(pq)}`)), enabled:palette&&pq.trim().length>=2 });
   const searchResults=((search?.results||[]) as any[]).filter(r=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},r.resource)&&hrefVisible(r.href,meta?.config||{modules:[],resources:[]}));
   const unread=(meta?.notifications||[]).filter(n=>!n.read&&hrefVisible(n.href,meta?.config||{modules:[],resources:[]})).length;
@@ -121,7 +128,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
   const sidebar=<div className="flex h-full flex-col">
     <div className="flex h-14 shrink-0 items-center gap-2 border-b divider px-3">
       <Logo variant="lockup" autoDark className="h-6 w-auto max-w-[190px]" title={`${BRAND.name} · ${BRAND.motto}`}/>
-      <button aria-label="Close navigation" className="rounded-md p-1 text-slate-400 lg:hidden" onClick={()=>setMobileOpen(false)}><Lucide.X size={18}/></button>
+      <button aria-label="Close navigation" className="min-h-11 min-w-11 rounded-md p-1 text-slate-400 lg:hidden" onClick={()=>setMobileOpen(false)}><Lucide.X size={18}/></button>
     </div>
     {meta?.config?.plan&&<div className="mx-3 mt-3 flex items-center rounded-md border divider bg-slate-50 px-2.5 py-1.5 text-[11px] dark:bg-ink-950/40"><span className="font-medium text-ink-800 dark:text-slate-200">{meta.billing?.enabled ? meta.billing.plan : meta.config.plan} plan</span>{meta.billing?.comped&&<span className="ml-auto text-[10px] muted">No payment due</span>}</div>}
     <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
@@ -144,17 +151,18 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
     </div>
   </div>;
 
-  return <div className="min-h-screen bg-slate-50 dark:bg-ink-950">
+  return <div className="mobile-workspace min-h-screen bg-slate-50 dark:bg-ink-950">
     {/* Sidebar desktop */}
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r divider bg-white dark:bg-ink-900 lg:block">{sidebar}</aside>
     {/* Sidebar mobile */}
-    {mobileOpen&&<Overlay kind="mobile-nav" className="z-50 lg:hidden"><div className="absolute inset-0 bg-ink-950/50" onClick={()=>setMobileOpen(false)}/><div className="relative h-full w-64 border-r divider bg-white dark:bg-ink-900">{sidebar}</div></Overlay>}
+    {mobileOpen&&<MobileWorkspaceMenu groups={navGroups} org={orgSlug} name={meta?.user?.name||userName} onClose={closeMobile} onSignOut={signOut}/>}
     <div className="lg:pl-60">
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b divider bg-white px-4 dark:bg-ink-900 sm:px-6">
-        <button aria-label="Open navigation" className="btn-ghost btn-icon lg:hidden" onClick={()=>setMobileOpen(true)}><Icon name="Menu" size={19}/></button>
-        <div className="min-w-0 flex-1"><h1 className="truncate text-[13px] font-semibold text-ink-900 dark:text-white sm:text-sm">{pageTitle}</h1><p className="hidden truncate text-[11px] muted sm:block">{meta?.org?.name} · {meta?.org?.country||'ZW'} · {meta?.org?.baseCurrency||'USD'}{display.preference&&<span className="font-medium text-brand-600 dark:text-brand-300"> · {display.currency} view</span>}</p></div>
+      <header className="workspace-header sticky top-0 z-20 flex h-14 items-center gap-3 border-b divider bg-white px-4 dark:bg-ink-900 sm:px-6">
+        <button aria-label="Open navigation" className="btn-ghost btn-icon hidden sm:inline-flex lg:hidden" onClick={()=>setMobileOpen(true)}><Icon name="Menu" size={19}/></button>
+        <div className="min-w-0 flex-1"><h1 className="truncate text-[13px] font-semibold text-ink-900 dark:text-white sm:text-sm">{pageTitle}</h1><p className="truncate text-[11px] muted">{meta?.org?.name} · {meta?.org?.country||'ZW'} · {meta?.org?.baseCurrency||'USD'}{display.preference&&<span className="font-medium text-brand-600 dark:text-brand-300"> · {display.currency} view</span>}</p></div>
         <button onClick={()=>setPalette(true)} className="hidden items-center gap-2 rounded-md border divider bg-white px-3 py-1.5 text-xs muted transition hover:bg-slate-50 dark:bg-ink-900 md:flex"><Lucide.Search size={14}/><span>Search anything…</span><kbd className="ml-6 rounded border divider px-1 py-0.5 font-mono text-[10px]">⌘K</kbd></button>
-        <div className="relative" ref={quickRef}>
+        <button aria-label="Search your workspace" onClick={()=>setPalette(true)} className="btn-ghost btn-icon md:hidden"><Lucide.Search size={19}/></button>
+        <div className="relative hidden sm:block" ref={quickRef}>
           <button aria-label="Quick create" aria-haspopup="menu" aria-expanded={quickOpen} className="btn-ghost btn-icon" onClick={()=>{setQuickOpen(v=>!v);setNotifOpen(false);setUserOpen(false);setCurrencyOpen(false);}} title="Quick create"><Lucide.Plus size={19}/></button>
           {quickOpen&&<div data-testid="topbar-quick-panel" className="panel fixed left-1/2 top-14 z-30 w-[min(240px,calc(100vw-2rem))] -translate-x-1/2 p-2 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:w-60 sm:translate-x-0"><p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider muted">Quick create</p>
             {QUICK_CREATE.filter(id=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},id)&&canWrite(meta?.role||'ADMIN',id)&&new Set(navGroupsFor(meta?.role||'ADMIN')).has(resourceNavGroup(id)||'')).map(id=>{const r=meta?.resources.find(x=>x.id===id); if(!r)return null; return <Link key={id} href={`/${orgSlug}/m/${id}?new=1`} onClick={()=>setQuickOpen(false)} className="flex items-center gap-2.5 rounded-md px-2 py-2 text-xs font-medium text-ink-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-ink-800"><Icon name={r.icon} size={15}/>{r.singular}</Link>;})}
@@ -198,7 +206,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
             <button onClick={signOut} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"><Icon name="LogOut" size={14}/>Sign out</button></div>}
         </div>
       </header>
-      <main className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6">
+      <main className="mobile-main mx-auto max-w-[1600px] px-4 py-5 sm:px-6">
         {meta?.billing?.enabled && pathname!==`/${orgSlug}/billing` && (meta.billing.needsPayment||meta.billing.readOnly||meta.billing.status==='trialing')&&
           <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs ${meta.billing.needsPayment?'border-red-200 bg-red-50 text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200':meta.billing.readOnly?'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200':'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-200'}`}>
             <span className="font-medium">{meta.billing.needsPayment?'Payment needed — your data is safe, but editing is paused.':meta.billing.readOnly?'Payment overdue — editing is paused until your account is up to date.':`Free trial active — no charge until ${meta.billing.trialEndsAt?new Date(meta.billing.trialEndsAt).toLocaleDateString('en-GB'):'trial end'}.`}</span>
@@ -206,11 +214,15 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
           </div>}
         {children}
       </main>
-      {/* Mobile bottom nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-20 flex h-12 items-center justify-around border-t divider bg-white dark:bg-ink-900 lg:hidden">
-        {[{h:'/dashboard',i:'LayoutDashboard',l:'Home',m:'dashboard',g:'Overview'},{h:'/m/projects',i:'HardHat',l:'Projects',r:'projects',g:'Jobs & sites'},{h:'/m/timesheets',i:'Clock',l:'Time',r:'timesheets',g:'Staff & wages'},{h:'/wallets',i:'CreditCard',l:'Wallets',m:'wallets',c:'wallet.read',g:'Money & invoices'},{h:'/settings',i:'Settings',l:'Settings',c:'settings.view',g:'Settings'}].filter(x=>new Set(navGroupsFor(meta?.role||'ADMIN')).has((x as any).g)).filter(x=>!(x as any).m||moduleEnabled(meta?.config||{modules:[],resources:[]},(x as any).m)).filter(x=>!(x as any).r||(resourceFullyEnabled(meta?.config||{modules:[],resources:[]},(x as any).r)&&canRead(meta?.role||'ADMIN',(x as any).r))).filter(x=>!(x as any).c||canCapability(meta?.role||'ADMIN',(x as any).c)).map(x=><Link key={x.h} href={`/${orgSlug}${x.h}`} className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] ${pathname===`/${orgSlug}${x.h}`?'text-brand-600 dark:text-brand-300':'muted'}`}><Icon name={x.i} size={18}/>{x.l}</Link>)}
+      {/* Thumb-friendly destinations, with every other enabled section under More. */}
+      <nav aria-label="Mobile navigation" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex items-stretch justify-around border-t divider bg-white/95 dark:bg-ink-900/95 lg:hidden">
+        {mobileTabs.map(x=>{
+          const href=`/${orgSlug}${x.href}`;
+          const active=pathname===href||pathname.startsWith(href+'/')||(x.id==='projects'&&pathname.startsWith(`/${orgSlug}/projects/`));
+          return <Link key={x.id} href={href} aria-current={active?'page':undefined} className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-semibold ${active?'text-brand-700 dark:text-brand-300':'muted'}`}><span className={`rounded-xl px-4 py-1 ${active?'bg-brand-50 dark:bg-brand-500/10':''}`}><Icon name={x.icon} size={21}/></span>{x.label}</Link>;
+        })}
+        <button aria-label="More sections" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)} className="flex flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold muted"><span className="px-4 py-1"><Icon name="Menu" size={21}/></span>More</button>
       </nav>
-      <div className="h-12 lg:hidden"/>
     </div>
     {/* Command palette */}
     {palette&&<Overlay kind="command-palette" className="z-[70] flex items-start justify-center p-4 pt-[12vh]">

@@ -42,3 +42,6 @@ apps/native/dist/
 
 # EAS CI result metadata (may include temporary artifact URLs)
 apps/native/build-result.json
+
+# Disposable design/browser fixtures and screenshots
+.arena/

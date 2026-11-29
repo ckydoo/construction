@@ -16,6 +16,13 @@ export function useCaptcha() {
   const [browserBusy,setBrowserBusy]=useState(false);
   const [loading,setLoading]=useState(true);
   const web=useRef<WebView>(null);
+  const autoRetried=useRef(false);
+  function loadFailed(expectedState:string){
+    if(!active.current||active.current.browser||active.current.state!==expectedState)return;
+    web.current?.stopLoading();
+    if(!autoRetried.current){autoRetried.current=true;retry(false);}
+    else {setLoading(false);setError('The connection check didn’t finish. Your details are still here. Try again or continue in browser.');}
+  }
   function cancel(){
     const attempt=active.current;active.current=null;
     setState(null);setBrowserBusy(false);
@@ -30,16 +37,17 @@ export function useCaptcha() {
     attempt?.reject(new Error('Sign-in closed. Please try again.'));
   },[]);
   useEffect(()=>{
-    if(!state || browserBusy)return;
+    if(!state || browserBusy || error)return;
     const timer=setTimeout(()=>{
       if(active.current?.state===state && !active.current.browser){
-        web.current?.stopLoading();setError('The security check is taking too long. Retry here or use the browser.');
+        loadFailed(state);
       }
     },120000);
     return()=>clearTimeout(timer);
-  },[state,browserBusy]);
-  function retry(){
+  },[state,browserBusy,error]);
+  function retry(resetBudget=true){
     if(!active.current||active.current.browser)return;
+    if(resetBudget)autoRetried.current=false;
     active.current.state=Crypto.randomUUID();setError('');setLoading(true);setState(active.current.state);
   }
   async function browserFallback(){
@@ -56,6 +64,7 @@ export function useCaptcha() {
   function completeCaptcha():Promise<string>{
     if(active.current)return Promise.reject(new Error('A security check is already open.'));
     return new Promise((resolve,reject)=>{
+      autoRetried.current=false;
       const nonce=Crypto.randomUUID();active.current={state:nonce,browser:false,resolve,reject};
       setState(nonce);setLoading(true);setError('');setBrowserBusy(false);
     });
@@ -81,9 +90,9 @@ export function useCaptcha() {
             if(!isCaptchaPage(navigation.url,origin,state)){web.current?.stopLoading();setError('Verification navigated away from MYLA. Retry or use the browser.');}
           }}
           onLoadEnd={()=>setLoading(false)}
-          onError={()=>{setLoading(false);setError('Verification could not load. Check your connection, then retry or use the browser.');}}
-          onHttpError={()=>{setLoading(false);setError('The verification service returned an error. Retry or use the browser.');}}
-          onContentProcessDidTerminate={retry}
+          onError={()=>loadFailed(state)}
+          onHttpError={()=>loadFailed(state)}
+          onContentProcessDidTerminate={()=>loadFailed(state)}
           onMessage={event=>{
             const attempt=active.current;if(!attempt||attempt.browser||attempt.state!==state)return;
             try{
@@ -95,8 +104,8 @@ export function useCaptcha() {
       </>}
       <View style={{padding:16,borderTopWidth:1,borderColor:colors.border}}>
         {!!error&&<Text accessibilityRole="alert" style={{color:colors.red,marginBottom:8}}>{error}</Text>}
-        {!!error&&<Button title="Retry in app" secondary disabled={browserBusy} onPress={retry}/>}
-        <Button title="Use browser instead" secondary disabled={browserBusy} onPress={browserFallback}/>
+        {!!error&&<Button title="Retry in app" secondary disabled={browserBusy} onPress={()=>retry()}/>}
+        <Button title="Continue in browser" secondary disabled={browserBusy} onPress={browserFallback}/>
         <Button title="Cancel sign-in" secondary onPress={cancel}/>
       </View>
     </SafeAreaView>

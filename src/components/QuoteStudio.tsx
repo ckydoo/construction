@@ -283,8 +283,10 @@ export default function QuoteStudio({
             </div>
             <Field label="Work type"><select className="select" value={draft.workType} onChange={e=>setField('workType',e.target.value)}>{PROJECT_TYPES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
             <Field label="Currency"><select className="select" value={draft.currency} onChange={e=>setField('currency',e.target.value)}>{CURRENCIES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
-            <Field label="Quotation date"><input className="input" type="date" value={draft.submittedDate} onChange={e=>setField('submittedDate',e.target.value)}/></Field>
-            <Field label="Valid until (not a payment due date)"><input className="input" type="date" value={draft.validUntil||''} onChange={e=>setField('validUntil',e.target.value)}/></Field>
+            <label className="text-sm"><input type="checkbox" checked={draft.noExpiry === true} onChange={e=>{setField('noExpiry',e.target.checked);if(e.target.checked)setField('validUntil','');}}/> No expiry — explicitly agreed</label>
+            <label className="text-sm"><input type="checkbox" checked={draft.submissionReviewed === true} onChange={e=>setField('submissionReviewed',e.target.checked)}/> I have reviewed the scope and quotation amount{errors.submissionReviewed&&<p className="text-red-600">{errors.submissionReviewed}</p>}{errors.scope&&<p className="text-red-600">{errors.scope}</p>}</label>
+            <Field label="Quotation date" error={errors.submittedDate}><input className="input" type="date" value={draft.submittedDate} onChange={e=>setField('submittedDate',e.target.value)}/></Field>
+            <Field label="Valid until (not a payment due date)" error={errors.validUntil}><input className="input" type="date" value={draft.validUntil||''} onChange={e=>setField('validUntil',e.target.value)}/></Field>
             <Field label="Revision"><input className="input" type="number" min="0" step="1" value={draft.revision} onChange={e=>setField('revision',Math.max(0,Number(e.target.value)||0))}/></Field>
             {leadsEnabled&&<div className="sm:col-span-2"><Field label="Linked enquiry" hint="Optional — keeps the quote connected to the original opportunity."><SearchSelect org={org} resource="leads" value={draft.leadId} onChange={v=>setField('leadId',v)} label="Linked enquiry" placeholder="Search enquiries…"/></Field></div>}
           </div>

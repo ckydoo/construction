@@ -12,7 +12,7 @@ const READ_ONLY_STATUSES = new Set(['past_due','grace','switch_pending']);
 const RESERVED = new Set([
   'api','auth','onboarding','login','register','setup','_next','favicon.ico',
   'webhooks','cron','qa','billing','invite','accept-invite','platform','maintenance',
-  'solutions','preview','reset-password','verify-email',
+  'solutions','preview','reset-password','verify-email','legal',
 ]);
 const SAFE_METHODS = new Set(['GET','HEAD','OPTIONS']);
 
