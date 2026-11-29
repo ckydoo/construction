@@ -161,7 +161,8 @@ check('summary and cost breakdown reconcile with job rows', () => {
   assert.equal(summary.watch, 2);
   assert.equal(summary.missingRates, 1);
   assert.ok(breakdown.every(c => c.value > 0), 'cost breakdown must not contain negative slices');
-  assert.equal(breakdown[0].label, 'Materials');
+  assert.equal(breakdown[0].label, 'Unallocated'); // Manual project actuals do not inherit unrelated budget categories.
+  near(breakdown.reduce((n,c)=>n+c.value,0),jobs.reduce((n,j)=>n+j.actualCost,0),'category reconciliation');
   return `${breakdown.length} cost categories · ${summary.atRisk} at risk`;
 });
 

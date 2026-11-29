@@ -1,5 +1,6 @@
+import {payableSummary} from '@/lib/payables';
+import {computeJobProfitability,profitabilityCostBreakdown} from '@/lib/profitability';
 import { NextResponse } from 'next/server';
-import { createHash } from 'node:crypto';
 import { apiAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { countsByResource } from '@/lib/queries';
@@ -9,44 +10,6 @@ import { auditView, notificationView } from '@/lib/views';
 import { isExternal } from '@/lib/catalog';
 import { normaliseCurrencyConfig, sumInBase, currencyBreakdown, toBase, hasRate } from '@/lib/currency';
 import { moduleEnabled, hrefVisible, auditResourceVisible } from '@/lib/module-visibility';
-
-const OVERVIEW_TTL_MS = 30_000;
-const OVERVIEW_CACHE_MAX = 100;
-const overviewCache = new Map<string, { expires: number; body: Record<string, any> }>();
-
-/** 30 second private cache for an otherwise expensive aggregation endpoint.
- * Keyed by workspace, caller and effective scope/config so one user never sees
- * another role's tenant boundary. */
-function overviewCacheKey(a: any, scope: any) {
-  return createHash('sha256').update(JSON.stringify({
-    orgId: a.orgId,
-    userId: a.userId,
-    role: a.role,
-    scope,
-    baseCurrency: a.org.baseCurrency,
-    config: a.config,
-  })).digest('hex');
-}
-
-function overviewCacheRead(key: string) {
-  const cached = overviewCache.get(key);
-  if (!cached) return null;
-  if (cached.expires <= Date.now()) { overviewCache.delete(key); return null; }
-  return cached.body;
-}
-
-function overviewCacheWrite(key: string, body: Record<string, any>) {
-  const now = Date.now();
-  for (const [entryKey, value] of overviewCache) {
-    if (value.expires <= now) overviewCache.delete(entryKey);
-  }
-  while (overviewCache.size >= OVERVIEW_CACHE_MAX) {
-    const oldestKey = overviewCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    overviewCache.delete(oldestKey);
-  }
-  overviewCache.set(key, { expires: now + OVERVIEW_TTL_MS, body });
-}
 
 /** Rolling six-month chart window, derived from today so the bars never go stale. */
 function lastSixMonths() {
@@ -68,17 +31,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const a = await apiAuth(org); if (!a) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const scope = await buildScope(a);
   const visible = visibleResources(a);
-  const cacheKey = overviewCacheKey(a, scope);
-  const cached = overviewCacheRead(cacheKey);
-  if (cached) {
-    return NextResponse.json(cached, {
-      headers: { 'Cache-Control': 'private, max-age=30', 'X-Overview-Cache': 'HIT' },
-    });
-  }
   const cfg = normaliseCurrencyConfig(a.config.currency, a.org.baseCurrency);
   const modOn = (id: string) => moduleEnabled(a.config, id);
   const walletsOn = modOn('wallets');
-  const ids = ['projects', 'clients', 'employees', 'equipment', 'rfis', 'changeOrders', 'incidents', 'certifications', 'inventory', 'timesheets', 'arInvoices', 'apBills', 'payments', 'paymentApps', 'budgets', 'purchaseOrders', 'leads', 'tasks', 'punchLists', 'toolboxTalks', 'inspections', 'estimates', 'bids'].filter(r => visible.includes(r));
+  const ids = ['projects', 'clients', 'employees', 'equipment', 'rfis', 'changeOrders', 'incidents', 'certifications', 'inventory', 'timesheets', 'expenses', 'arInvoices', 'apBills', 'payments', 'paymentApps', 'budgets', 'purchaseOrders', 'leads', 'tasks', 'punchLists', 'toolboxTalks', 'inspections', 'estimates', 'bids'].filter(r => visible.includes(r));
   const data: Record<string, any[]> = {};
   await Promise.all(ids.map(async r => { data[r] = await rowsForScoped(a, scope, r); }));
   const sb = await supabase();
@@ -136,8 +92,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       .filter(v => { const d = new Date(v.invoiceDate || ''); return !Number.isNaN(d.getTime()) && d.getUTCFullYear() === m.year && d.getUTCMonth() + 1 === m.month; })
       .reduce((t, v) => t + toBase(v.total, v.currency || cfg.base, cfg), 0),
   }));
-  const budgetCats: Record<string, number> = {};
-  for (const b of data.budgets || []) budgetCats[b.category || 'Other'] = (budgetCats[b.category || 'Other'] || 0) + toBase(b.actualToDate, b.currency || cfg.base, cfg);
+  const costBreakdown=profitabilityCostBreakdown(projects.filter(p=>['ACTIVE','ON_HOLD','COMPLETED','CLOSED','PLANNING','BID'].includes(String(p.status))).map(project=>{
+    const pick=(r:string)=>(data[r]||[]).filter(row=>row.projectId===project.id);
+    return computeJobProfitability({org,project,cfg,budgets:pick('budgets'),apBills:pick('apBills'),expenses:pick('expenses'),timesheets:pick('timesheets')});
+  }));
+  const payables=payableSummary(bills,cfg);
   const attention: any[] = [];
   const push = (kind: string, title: string, detail: string, href: string, tone: string) => attention.push({ kind, title, detail, href, tone });
   const sumBase = (rows: any[], key: string) => sumInBase(rows, key, cfg);
@@ -154,7 +113,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const openInc = (data.incidents || []).filter(i => i.status !== 'CLOSED');
   if (openInc.length) push('HSE', `${openInc.length} open safety actions`, 'Investigations and CAPA close-out', '/m/incidents', 'red');
   const pendingTs = (data.timesheets || []).filter(t => t.status === 'SUBMITTED');
-  if (pendingTs.length) push('Timesheets', `${pendingTs.length} timesheets awaiting approval`, 'Approve to post labour costs', '/m/timesheets', 'blue');
+  if (pendingTs.length) push('Timesheets', `${pendingTs.length} timesheets awaiting approval`, 'Approve, then post to recognise labour costs', '/m/timesheets', 'blue');
   const overdueInv = issuedInvoices.filter(i => i.status === 'OVERDUE');
   if (overdueInv.length) push('Receivables', `${overdueInv.length} overdue client invoices`, 'Follow up with client accounts', '/m/arInvoices', 'red');
   const lowWallets = walletCards.filter(w => w.balance > 0 && w.balance < 250000);
@@ -180,7 +139,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     kpis: {
       activeProjects: activeProjects.length, pipelineProjects: projects.filter(p => ['BID', 'PLANNING'].includes(p.status)).length,
       contractValue, costToDate, billed, outstanding: Math.max(0, billed - received), received,
-      payables: sumBase(bills, 'total'), progress, employees: counts.employees || 0, equipment: counts.equipment || 0,
+      payables: payables.outstanding, draftSupplierBills: payables.draftTotal, progress, employees: counts.employees || 0, equipment: counts.equipment || 0,
       clients: counts.clients || 0, openRfis: (data.rfis || []).filter(r => ['OPEN', 'OVERDUE', 'ANSWERED'].includes(r.status)).length,
       openChangeOrders: pendingCo.length, openIncidents: openInc.length, openPunch: (data.punchLists || []).filter(p => p.status !== 'CLOSED').length,
       safetyScore: (data.inspections || []).length ? Math.round(plainSum(data.inspections || [], 'score') / (data.inspections || []).length) : 0,
@@ -200,7 +159,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       contractValue: toBase(p.contractValue, p.currency || cfg.base, cfg), currency: p.currency || cfg.base,
       costToDate: toBase(p.costToDate, p.currency || cfg.base, cfg), endDate: p.endDate, location: p.location,
       fundedAmount: Number(p.fundedAmount) || 0 })),
-    revenueSeries, costBreakdown: Object.entries(budgetCats).map(([label, value]) => ({ label, value })).sort((x, y) => y.value - x.value).slice(0, 6),
+    revenueSeries, costBreakdown: costBreakdown,
     attention,
     notifications: (notifications.data || [])
       .filter((n: any) => (!scope.kind || !n.user_id || n.user_id === a.userId) && hrefVisible(n.href, a.config))
@@ -210,8 +169,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       .map(auditView),
     counts, currency: cfg.base, fx,
   };
-  overviewCacheWrite(cacheKey, responseBody);
   return NextResponse.json(responseBody, {
-    headers: { 'Cache-Control': 'private, max-age=30', 'X-Overview-Cache': 'MISS' },
+    headers: { 'Cache-Control': 'no-store' },
   });
 }

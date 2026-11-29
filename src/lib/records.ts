@@ -1,3 +1,4 @@
+import {billOutstanding} from './payables';
 /* Typed CRUD service over Supabase Postgres.
  * All queries use the caller's cookie-bound client, so RLS (0003_rbac.sql)
  * enforces org membership, enabled module, role, capability and portal scope.
@@ -55,17 +56,22 @@ export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<s
   const refs = def.fields.filter(f => f.type==='ref' && f.ref && clean[f.key] !== null && clean[f.key] !== undefined && clean[f.key] !== '');
   const sb = await supabase();
   await Promise.all(refs.map(async f => {
-    const { data } = await sb.from('records').select('id')
+    const { data } = await sb.from('records').select('id,project_id,data')
       .eq('organization_id', orgId).eq('resource', f.ref!)
       .eq('id', String(clean[f.key])).is('deleted_at', null).maybeSingle();
     if (!data) errors[f.key] = `${f.label} must link to an existing ${f.ref} record`;
+    else if(def.id==='apBills'&&['purchaseOrderId','goodsReceiptId'].includes(f.key)){
+      if(clean.projectId&&data.project_id&&clean.projectId!==data.project_id)errors[f.key]='The linked record belongs to another job.';
+      if(clean.vendorId&&data.data?.vendorId&&clean.vendorId!==data.data.vendorId)errors[f.key]='The linked record uses another supplier.';
+      if(f.key==='goodsReceiptId'&&clean.purchaseOrderId&&data.data?.purchaseOrderId&&clean.purchaseOrderId!==data.data.purchaseOrderId)errors[f.key]='The delivery note belongs to another purchase order.';
+    }
   }));
   return errors;
 }
 
 export function toRow(rec: any): Row {
   const data: Record<string,any> = (rec.data && typeof rec.data === 'object') ? rec.data : {};
-  return { ...data, id:rec.id, number:rec.number || undefined, title:rec.title || undefined,
+  return { ...data, ...(rec.resource==='apBills'?{outstanding:billOutstanding({...data,status:rec.status})}:{}), id:rec.id, number:rec.number || undefined, title:rec.title || undefined,
     status:rec.status || undefined, projectId:rec.project_id || undefined,
     createdAt:rec.created_at, updatedAt:rec.updated_at };
 }

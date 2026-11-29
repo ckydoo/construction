@@ -52,7 +52,43 @@ async function main(){
    const sent=JSON.parse(init.body);assert.equal(sent.model,'test/model:free');assert.deepEqual(sent.provider.max_price,{prompt:0,completion:0});assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.max_tokens,2500);assert.equal(sent.tools,undefined);
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});
  }) as typeof fetch;
+ const explicit={...env,SUPABASE_SERVICE_ROLE_KEY:'different-runtime-key',MYLA_BACKEND_KEY:'configured-project-key'};
+ let rpcChecked=false;
+ const explicitFetcher=(async(url:any,init:any)=>{
+  if(String(url).includes('/rpc/')){assert.equal(init.headers.apikey,'configured-project-key');assert.equal(init.headers.Authorization,'Bearer configured-project-key');rpcChecked=true;}
+  return successful(url,init);
+ }) as typeof fetch;
+ assert.equal((await edge(explicit,'Bearer configured-project-key',explicitFetcher,body)).status,200);assert.equal(rpcChecked,true);
+ assert.equal((await edge(explicit,'Bearer unrelated-project-key',denyFetch,body)).status,401);
+ assert.equal((await edge({...env,SUPABASE_SERVICE_ROLE_KEY:'',MYLA_BACKEND_KEY:''},'Bearer ',denyFetch,body)).status,401);
+ const modern={...env,SUPABASE_SECRET_KEYS:JSON.stringify({default:'sb_secret_test-backend'})};
+ assert.equal((await edge(modern,'Bearer sb_secret_test-backend',successful,body)).status,200);
+ assert.equal((await edge(modern,'Bearer sb_secret_other-project',denyFetch,body)).status,401);
+ assert.equal((await edge({...env,SUPABASE_SECRET_KEYS:'not-json'},'Bearer sb_secret_test-backend',denyFetch,body)).status,401);
+ assert.equal((await edge({...env,SUPABASE_SECRET_KEYS:JSON.stringify({default:'sb_publishable_test'})},'Bearer sb_publishable_test',denyFetch,body)).status,401);
  const response=await edge(env,'Bearer server-test',successful,body);assert.equal(response.status,200);assert.deepEqual((await response.json()).suggestion,suggestion);
+ for(const status of [400,401,402,403,404,408,429,500]){
+  const failed=await edge(env,'Bearer server-test',(async(url:any)=>String(url).includes('/rpc/')?Response.json(true):Response.json({error:'secret upstream body'},{status})) as typeof fetch,body);
+  const result=await failed.json();assert.equal(failed.status,502);assert.match(result.code,/^MYLA_PROVIDER_/);assert.doesNotMatch(JSON.stringify(result),/secret upstream/);
+ }
+ // Failure sweep: no raw upstream bodies or credentials may reach the app.
+ for(const task of ['quotation','ask','project-plan','site-report','customer-message']){
+  for(const failure of ['quota-unavailable','provider-denied','provider-throws','truncated','bad-json','missing-content']){
+   let providerCalls=0;
+   const fetcher=(async(url:any)=>{
+    if(String(url).includes('/rpc/'))return failure==='quota-unavailable'?Response.json({error:'private db detail'},{status:500}):Response.json(true);
+    providerCalls++;
+    if(failure==='provider-denied')return Response.json({error:'private upstream detail'},{status:401});
+    if(failure==='provider-throws')throw new Error('private transport detail');
+    const content=failure==='bad-json'?'not json':failure==='missing-content'?null:JSON.stringify(suggestion);
+    return Response.json({choices:[{finish_reason:failure==='truncated'?'length':'stop',message:{content}}]});
+   }) as typeof fetch;
+   const failed=await edge(env,'Bearer server-test',fetcher,{...body,task});
+   assert.equal(failed.status,failure==='quota-unavailable'?503:502);
+   assert.doesNotMatch(await failed.text(),/private|server-test|provider-test/);
+   assert.equal(providerCalls,failure==='quota-unavailable'?0:1);
+  }
+ }
  let defaultModel='';
  const defaultFetch=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);defaultModel=JSON.parse(init.body).model;return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});}) as typeof fetch;
  assert.equal((await edge({...env,OPENROUTER_MODEL:''},'Bearer server-test',defaultFetch,body)).status,200);assert.equal(defaultModel,'nvidia/nemotron-3.5-super-vl:free');
@@ -67,6 +103,10 @@ async function main(){
   const res=await edge(env,'Bearer server-test',writer,{...body,task});assert.equal(res.status,200);assert.deepEqual(parseWritingDraft((await res.json()).suggestion),writing);assert.equal(reservations,1);
   assert.equal((await edge(env,'Bearer server-test',limited,{...body,task})).status,429);
  }
+ const askFetcher=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);const sent=JSON.parse(init.body);assert.match(sent.messages[0].content,/READ-ONLY record lookup/);assert.match(sent.messages[0].content,/No database records are provided/);assert.deepEqual(JSON.parse(sent.messages[1].content),{request:'jobs'});return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({resource:'projects',filter:'recent',query:''})}}]});}) as typeof fetch;
+ assert.equal((await edge(env,'Bearer server-test',askFetcher,{...body,task:'ask',prompt:'jobs'})).status,200);
+ assert.equal((await edge(env,'Bearer user-test',denyFetch,{...body,task:'ask'})).status,401);
+ assert.equal((await edge(env,'Bearer server-test',limited,{...body,task:'ask'})).status,429);
  console.log('AI quotation and writing modes QA passed: permissions, untrusted output, price provenance, draft-only handoff, proxy authentication, configuration and quota enforcement.');
 }
 main().catch(e=>{console.error(e);process.exit(1);});

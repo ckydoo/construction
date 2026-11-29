@@ -19,7 +19,7 @@ const REPORTS = [
   ]},
   { group:'Money', items:[
     {title:'Who owes you money',desc:'Client invoices, due dates, what is paid and what is late',resource:'arInvoices',icon:'Receipt'},
-    {title:'Who you owe',desc:'Supplier bills and orders you have placed',resource:'apBills',icon:'FileInput'},
+    {title:'Who you owe',desc:'Issued supplier bill balances; drafts and orders are not amounts owed',resource:'apBills',icon:'FileInput'},
     {title:'Certificates & retention',desc:'Work certified, retention held, advances and net due',resource:'paymentApps',icon:'Landmark'},
     {title:'Budget vs actual',desc:'What you planned, committed and actually spent',resource:'budgets',icon:'PieChart'},
     {title:'Money in & out',desc:'Client receipts and payments to suppliers',resource:'payments',icon:'Banknote'},
@@ -30,7 +30,7 @@ const REPORTS = [
     {title:'Plant & equipment',desc:'Machine register, hours used and next service',resource:'equipment',icon:'Truck'},
     {title:'Stock value',desc:'Stock on hand, reorder levels and its value',resource:'inventory',icon:'Package'},
     {title:'Site queries & approvals',desc:'Open, late and answered questions from site',resource:'rfis',icon:'MessageCircleQuestion'},
-    {title:'Job programme & tasks',desc:'Tasks, planned vs actual dates and progress',resource:'tasks',icon:'ListTodo'},
+    {title:'Job tasks',desc:'Tasks, planned vs actual dates and progress',resource:'tasks',icon:'ListTodo'},
     {title:'Daily site diary',desc:'People on site, plant, weather and delays by day',resource:'dailyLogs',icon:'NotebookPen'},
   ]},
   { group:'People & safety', items:[
@@ -49,7 +49,7 @@ export default function ReportsPage(){
   const [builderResource,setBuilderResource]=useState('projects');
   const [builderStatus,setBuilderStatus]=useState('ALL');
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
-  const {data:ov,isLoading}:any=useQuery({queryKey:['overview',org],queryFn:()=>apiGet(orgApi(org,'overview'))});
+  const {data:ov,isLoading}:any=useQuery({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview'))});
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
   const mod=(id:string)=>moduleEnabled(config,id);
@@ -74,7 +74,7 @@ export default function ReportsPage(){
       <div className="grid gap-px bg-slate-200 dark:bg-ink-800 sm:grid-cols-2 lg:grid-cols-4">{fx.enabled.map((c:string)=>{const row=(fx.byCurrency||[]).find((x:any)=>x.currency===c);return <div key={c} className="bg-white p-3.5 dark:bg-ink-900"><p className="text-[11px] font-semibold uppercase muted">{c}{c===fx.base?' · base':''}</p><p className="mt-1 text-[15px] font-semibold tabular-nums">{money(row?.amount||0,c,true)}</p><p className="text-[10px] muted">{c===fx.base?'As entered':`${money(row?.baseAmount||0,fx.base,true)} in ${fx.base}`}</p></div>;})}</div></Card>}
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="lg:col-span-2 overflow-hidden"><CardHead title="Money billed over time" subtitle="Issued client invoices by month (excludes drafts)"/><div className="p-4 text-ink-500 dark:text-slate-400">{isLoading?<Skeleton className="h-[170px]"/>:<BarChart data={ov?.revenueSeries||[]} height={170} currency={base}/>}</div></Card>
-      <Card className="overflow-hidden"><CardHead title="Where costs went" subtitle="Actual cost by category"/><div className="p-4">{isLoading?<Skeleton className="h-[160px]"/>:ov?.costBreakdown?.length?<DonutChart data={ov.costBreakdown} size={140} currency={base}/>:<EmptyState compact icon="PieChart" title="No cost data"/>}</div></Card>
+      <Card className="overflow-hidden"><CardHead title="Where costs went" subtitle="Job actual cost · same basis as Job profitability; excludes costs without a job"/><div className="p-4">{isLoading?<Skeleton className="h-[160px]"/>:ov?.costBreakdown?.length?<DonutChart data={ov.costBreakdown} size={140} currency={base}/>:<EmptyState compact icon="PieChart" title="No cost data"/>}</div></Card>
     </div>
     <Card><CardHead title="Make your own list" subtitle="Choose a list, filter it, then download"/>
       <div className="grid gap-4 p-4 sm:grid-cols-3">
