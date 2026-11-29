@@ -3,7 +3,7 @@
 ## Policy selected by the user
 The requesting user approves their own exact create/update/delete proposal, only within their existing role, module, billing and record-scope permissions. Business/workflow approvals are separate and are not replaced by this confirmation.
 
-## Implemented locally
+## Implementation
 - Action preparation panel in Ask Myla for registered resources the user may mutate. Uses the normal form and reference picker, not a JSON/SQL editor or browser confirmation modal.
 - Chat can select a preparation intent (`prepare-create`, `prepare-update`, `prepare-delete`), but cannot execute. Exact simple requests work deterministically; other phrasings need the updated interpreter.
 - The user selects the actual record, enters/finishes the fields and submits **Review proposal**, not Save. The assistant does not yet extract arbitrary field values from prose; this is deliberately form-assisted CRUD, not complete conversational mutation.
@@ -14,7 +14,7 @@ The requesting user approves their own exact create/update/delete proposal, only
 - CRUD calls the existing record services using the caller-bound Supabase client and existing database controls. Proposal/approval metadata plus normal record audit events identify the acting user. Record logging remains best-effort as in the existing service; durable proposal states record execution attempts.
 
 ## Limits / rollout requirements
-Not deployed. Requires `20261121000000_myla_action_proposals.sql`, web release and Edge interpreter release. No live record edits, accounts, emails, payments or migrations executed in this implementation turn.
+Deployment status is recorded below. Live business-record acceptance remains separate from deployment.
 
 Not all platform operations are generic records: receipt allocation/reversal, wallet movement, invitations, billing checkout, uploads, sending email and specialised approval actions remain their dedicated workflows. Approval here does not grant those capabilities. This is not certification that every financial resource's existing delete behaviour or every paid module is safe; those require staging acceptance before this feature is enabled in production.
 
@@ -29,7 +29,15 @@ Proposals contain reviewed record data and must be treated as sensitive tenant d
 Still pending: browser approval UX acceptance, real two-tenant/role/RLS tests, concurrency against real records, all supported resource lifecycle tests and recovery drills. The implementation is not ready for unrestricted launch merely because the local tests passed.
 
 ## Conversational extraction follow-up
-The previous prose-extraction limitation is now narrowed: explicitly supplied scalar values can be extracted with literal evidence, resolved against actual accessible target candidates and prefilled into the review form. Unsupported references/items/attestations remain manual. Read-only proposal outcome recovery has also been added. See `myla-conversational-actions.md` for exact verification and remaining limitations. Still not deployed.
+The previous prose-extraction limitation is now narrowed: explicitly supplied scalar values can be extracted with literal evidence, resolved against actual accessible target candidates and prefilled into the review form. Unsupported references/items/attestations remain manual. Read-only proposal outcome recovery has also been added. See `myla-conversational-actions.md` for exact verification and remaining limitations. See deployment status below.
 
-## Deployment attempt — blocked by Supabase Management API
-User authorised deployment. The connector's create_migration call for `myla_action_proposals` returned HTTP 502 with an explicit warning that it might already have taken effect. A read-only state check for the table and migration history also returned HTTP 502. Migration state is UNKNOWN; do not blindly repeat the migration. No Edge Function or Vercel release was attempted after that failure, to avoid publishing code with an unverified dependency. No QA/customer records were created or edited. Resume by checking table schema, grants/RLS and migration history once Supabase Management API is healthy, then deploy the matching Edge and web releases and perform separate authorised live acceptance tests.
+## Deployment retry
+The initial Supabase Management API 502 blocker was resolved by a read-only check confirming the proposal table did not exist, followed by a successful migration. Do not reapply it. Production RLS is enabled; direct anon/authenticated reads and authenticated insert/update privileges are denied.
+
+- Supabase project: `oeadisqfuyhelppinaxw`; migration `myla_action_proposals` applied.
+- Edge function `ai-quotation`: ACTIVE version 10, with existing trusted-backend authentication and `verify_jwt:false` preserved.
+- Application release commit: `ee6a1ce0c618f13ca31616ab21e3b17d295ac710`.
+- Vercel production deployment: `dpl_FN8csyX3dpFkXXxswzPKpFuSWpnJ` — READY / PROMOTED; production aliases include `app.myla.co.zw` and `myla.co.zw`. Public login page retrieval succeeded after promotion (not an authenticated smoke test).
+- Local action, preparation, conversation/parser/route, catalogue/count, assistant, Edge routing, disposable PostgreSQL and TypeScript checks passed again during deployment.
+
+No QA/customer records were created, updated or deleted for deployment verification. Local/mocked tests and deployment health do not establish live model inference, authenticated CRUD acceptance, or real two-tenant/role isolation. These remain pending separately authorised acceptance.
