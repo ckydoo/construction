@@ -36,3 +36,8 @@ Final production build and the regression suites listed above passed after final
 - Added conversion-provenance and mixed-currency pipeline/report regressions.
 
 Migration rollout: audit incomplete SUBMITTED/AWARDED rows in staging first; do not fabricate missing dates or review flags. Apply the migration alongside the code and repeat authenticated create/PATCH/reload and PDF downloads with distinct role/tenant accounts. Rollback the trigger with `drop trigger if exists records_quotation_submission_integrity on public.records;` then `drop function if exists public.app_validate_quotation_submission();` only if explicitly approved. This removes database protection but does not mutate quotation data. Application checks remain until code rollback.
+
+## Authorised production deployment
+Supersedes the pending-deployment notes above: deployed commit `864ad30ddebc43b7c0280a654d8ba74afdaf90a5` via Vercel `dpl_3dqvkFYaGw1gmM44eYKv8uPGtBVd`, confirmed READY/PROMOTED with myla.co.zw and app.myla.co.zw aliases assigned. Public login fetch succeeded; authenticated retest was not performed.
+Applied `quotation_submission_integrity` to Supabase project `oeadisqfuyhelppinaxw`; catalog verification confirms `records_quotation_submission_integrity` enabled (`O`) for INSERT/UPDATE. No record backfill or customer communication.
+Preflight aggregate: 18 AWARDED quotations (all missing review/validity, 16 missing date) and 5 SUBMITTED quotations (all missing review/validity). These require human completion before formal documents/business edits. Records were not changed. Unrestricted launch gates remain open. Deployment is from the session branch; main has not been merged.
