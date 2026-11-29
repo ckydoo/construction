@@ -55,3 +55,5 @@ The migration has **not** been applied remotely. Ask's financial limitation rema
 ## Authorised rollout (latest status supersedes local-only notes above)
 
 User explicitly requested deployment. Applied `supplier_bill_integrity` to the Construction Supabase project; no existing bill data was backfilled. Deployed ai-quotation version 8 with fixed, allowlisted provider HTTP failure categories, replacing the ambiguous generation failure code. Provider key, model, privacy restrictions, free-only pricing and quota are unchanged. This is diagnostic correction, not proof of successful inference. Local AI mock/auth/quota/failure tests and TypeScript passed. Frontend deployment status is recorded separately after Vercel completion.
+
+Frontend deployment `dpl_4JaSNCe3uQhx3sbWAcPLqLt5asv4`, commit `e564e09e6e5274cfab807cd1f8259ed8f794c989`, verified READY/PROMOTED with myla.co.zw and app.myla.co.zw aliases assigned. Supplier-bill trigger verified enabled in production. Edge ai-quotation is ACTIVE v8. These checks verify deployment/configuration, not authenticated workflow or live inference success.
