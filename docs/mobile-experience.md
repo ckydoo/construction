@@ -50,3 +50,7 @@ Build, TypeScript and CAPTCHA regression checks passed. `scripts/auth-legal-brow
 
 ### Legal-label and password-placeholder follow-up
 At the user's request, removed draft/pending-approval wording from authentication and legal pages. Replaced internal review notes with concise usage/privacy information without inventing a legal entity, retention period, governing law or guarantees. This copy change is not legal review or compliance certification. Added Enter your password / Create a password placeholders; the password value remains empty. Build, TypeScript and browser checks at 320/390/430px pass, including empty password value, placeholders, no draft wording and preserved values across legal tabs. Not deployed.
+
+## Authorised mobile-web rollout
+
+Deployed commit `95a9df231dbc1e8e383a83930e1a5e6157536e4d` to production via Vercel deployment `dpl_2bhXTbkdoWcXFJNFy3GN4mJeSnXR`. Vercel confirmed READY/PROMOTED with myla.co.zw and app.myla.co.zw aliases assigned. Public login fetch succeeded and showed the connection-check status. This does not verify live CAPTCHA completion or authenticated workflows. No migration or auth-setting change was required. Installed Android binaries were not rebuilt/distributed; committed native recovery improvements still require a separate app release.

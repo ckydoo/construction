@@ -1,3 +1,4 @@
+import { pipelineRows, moneyByCurrency } from '@/lib/commercial-summary';
 import {payableSummary} from '@/lib/payables';
 import {computeJobProfitability,profitabilityCostBreakdown} from '@/lib/profitability';
 import { NextResponse } from 'next/server';
@@ -8,7 +9,7 @@ import { buildScope, visibleResources, rowsForScoped, walletClientAllowed } from
 import { fetchAll } from '@/lib/fetch';
 import { auditView, notificationView } from '@/lib/views';
 import { isExternal } from '@/lib/catalog';
-import { normaliseCurrencyConfig, sumInBase, currencyBreakdown, toBase, hasRate } from '@/lib/currency';
+import { normaliseCurrencyConfig, sumInBase, toBase, hasRate } from '@/lib/currency';
 import { moduleEnabled, hrefVisible, auditResourceVisible } from '@/lib/module-visibility';
 
 /** Rolling six-month chart window, derived from today so the bars never go stale. */
@@ -122,15 +123,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   if (!visibleAttention.length) push('All clear', 'Nothing needs your attention', 'Your workspace is up to date', '/dashboard', 'green');
   else attention.splice(0, attention.length, ...visibleAttention);
 
-  const moneyOf = (r: any) => r.total ?? r.contractValue ?? r.budget ?? r.amount ?? r.netCertified ?? r.actualToDate ?? r.balance ?? 0;
-  const fxRows = [
-    ...invoices, ...bills, ...activeProjects, ...(data.budgets || []),
-    ...(data.purchaseOrders || []), ...(data.paymentApps || []),
-  ].filter(r => Number(moneyOf(r)) !== 0);
+  const pipeline = pipelineRows(data.leads || [], data.estimates || [], cfg);
+  const fxRows = [...issuedInvoices, ...bills.filter(b => ['ISSUED','PARTIALLY_PAID','PAID','OVERDUE'].includes(b.status))];
   const fx = {
     base: cfg.base, rates: cfg.rates, enabled: cfg.enabled,
     updatedAt: cfg.updatedAt, updatedBy: cfg.updatedBy,
-    byCurrency: currencyBreakdown(fxRows, moneyOf, cfg),
+    money: moneyByCurrency(invoices, bills, cfg),
     missingRates: Array.from(new Set(fxRows.map(r => String(r.currency || cfg.base).toUpperCase())))
       .filter(c => !hasRate(c, cfg)),
   };
@@ -143,8 +141,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       clients: counts.clients || 0, openRfis: (data.rfis || []).filter(r => ['OPEN', 'OVERDUE', 'ANSWERED'].includes(r.status)).length,
       openChangeOrders: pendingCo.length, openIncidents: openInc.length, openPunch: (data.punchLists || []).filter(p => p.status !== 'CLOSED').length,
       safetyScore: (data.inspections || []).length ? Math.round(plainSum(data.inspections || [], 'score') / (data.inspections || []).length) : 0,
-      pipelineValue: sumBase((data.leads || []).filter(l => l.status === 'OPEN'), 'value'),
-      openQuotesValue: sumBase((data.estimates || []).filter(e => ['DRAFT', 'INTERNAL_REVIEW', 'SUBMITTED'].includes(e.status)), 'total'),
+      pipelineValue: sumBase(pipeline.leads, 'value'),
+      openQuotesValue: sumBase(pipeline.quotes, 'total'),
       awardedQuotesValue: sumBase((data.estimates || []).filter(e => e.status === 'AWARDED'), 'total')
         + sumBase((data.bids || []).filter(b => b.outcome === 'AWARDED'), 'bidValue'),
       certifiedValue: sumBase(data.paymentApps || [], 'netCertified'),

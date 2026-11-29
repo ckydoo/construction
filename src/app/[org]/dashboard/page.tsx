@@ -87,6 +87,7 @@ export default function DashboardPage(){
         <p className="mt-0.5 text-xs muted">{num(threeWay.summary.matched)} matched · {num(threeWay.summary.orphanBills)} bills without a PO · {num(threeWay.summary.orphanReceipts)} deliveries without a PO · workspace base {threeWay.base}</p></div>
       <Link href={`/${org}/three-way-match`} className="btn-outline btn-sm inline-flex items-center gap-1.5"><Icon name="ClipboardCheck" size={15}/>Open three-way match</Link>
     </Card>}
+    {showJobs&&<p className="text-xs muted">Open pipeline counts unconverted open enquiries and open quotations. Linked quotations replace their enquiry; alternatives for one enquiry use the largest open value in the workspace currency, not their sum.</p>}
     {!isLoading&&totalRecords===0&&<Card><EmptyState icon="Database" title="Nothing here yet" description={demo?'Load demo data to look around, or start by adding your first client and job.':'Start by adding your first client and job.'} action={demo?<Link href={`/${org}/settings?tab=data`}><Button variant="primary" icon="Database">Load demo data</Button></Link>:<Link href={`/${org}/clients`}><Button variant="primary" icon="Plus">Add your first client</Button></Link>}/></Card>}
     <Card className="overflow-hidden">
       <div className="grid grid-cols-2 gap-px bg-slate-200 sm:grid-cols-3 xl:grid-cols-5 dark:bg-ink-800">

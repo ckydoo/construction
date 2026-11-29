@@ -1,4 +1,6 @@
 'use client';
+import { recordInvariantErrors } from '@/lib/record-invariants';
+import { toRecordPayload } from '@/lib/quote-studio';
 import { Badge, Icon } from './ui';
 import { date } from '@/lib/format';
 import { useDisplayCurrency, useDisplayMoney } from './DisplayCurrencyProvider';
@@ -11,6 +13,8 @@ export default function QuotePreview({
   const formatMoney=useDisplayMoney();
   const { preference, currency: displayCurrency }=useDisplayCurrency();
   const totals = quoteTotals(draft);
+  const errors = recordInvariantErrors('estimates', toRecordPayload(draft));
+  if (['SUBMITTED','AWARDED'].includes(draft.status) && Object.keys(errors).length) return <div role="alert" className="p-4 text-sm"><h3>Quotation needs review</h3>{Object.entries(errors).map(([key,message])=><p key={key}>{message}</p>)}</div>;
   const shown = totals.lines.slice(0, 8);
   const more = totals.lines.length - shown.length;
   return <div className="overflow-hidden rounded-xl border divider bg-white shadow-panel dark:bg-ink-900">
@@ -29,7 +33,7 @@ export default function QuotePreview({
     </div>
     <div className="grid gap-3 border-b divider px-5 py-4 text-xs sm:grid-cols-3">
       <div><p className="text-[10px] font-semibold uppercase tracking-wide muted">Prepared for</p><p className="mt-1 font-medium text-ink-900 dark:text-white">{clientLabel || 'Choose a client'}</p></div>
-      <div><p className="text-[10px] font-semibold uppercase tracking-wide muted">Date</p><p className="mt-1 font-medium text-ink-900 dark:text-white">{draft.submittedDate ? date(draft.submittedDate) : 'Not set'}</p>{draft.validUntil&&<p className="mt-1 muted">Valid until: {date(draft.validUntil)}</p>}</div>
+      <div><p className="text-[10px] font-semibold uppercase tracking-wide muted">Date</p><p className="mt-1 font-medium text-ink-900 dark:text-white">{draft.submittedDate ? date(draft.submittedDate) : 'Not set'}</p>{draft.noExpiry&&<p className="mt-1 muted">No expiry</p>}{draft.validUntil&&<p className="mt-1 muted">Valid until: {date(draft.validUntil)}</p>}</div>
       <div><p className="text-[10px] font-semibold uppercase tracking-wide muted">Status</p><div className="mt-1"><Badge tone={draft.status === 'DRAFT' ? 'slate' : 'green'}>{draft.status.replace(/_/g, ' ')}</Badge></div></div>
     </div>
     <div className="px-5 py-4">

@@ -95,6 +95,14 @@ export function recordInvariantErrors(resource: string, row: Record<string, any>
   if (resource === 'estimates') {
     const valid=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
     for(const key of ['submittedDate','validUntil'])if(row[key]&&!valid(row[key]))errors[key]='Enter a valid date.';
+    if (['SUBMITTED','AWARDED'].includes(status)) {
+      if (!valid(row.submittedDate)) errors.submittedDate = 'Enter a quotation date before submission.';
+      if (row.noExpiry !== true && !valid(row.validUntil)) errors.validUntil = 'Set a validity date or explicitly choose no expiry.';
+      if (row.noExpiry === true && row.validUntil) errors.validUntil = 'Choose either a validity date or no expiry, not both.';
+      if (row.submissionReviewed !== true) errors.submissionReviewed = 'Confirm that you reviewed the scope and quotation amount.';
+      if (!String(row.scope || '').trim()) errors.scope = 'Describe the reviewed work included and excluded before submission.';
+      if (row.total == null || row.total === '' || !Number.isFinite(Number(row.total)) || Number(row.total) < 0) errors.total = 'Enter a valid reviewed quotation amount.';
+    }
     if(!errors.submittedDate&&!errors.validUntil&&row.submittedDate&&row.validUntil&&row.validUntil<row.submittedDate)errors.validUntil='Validity cannot end before the quotation date.';
   }
   if (resource === 'apBills') {
