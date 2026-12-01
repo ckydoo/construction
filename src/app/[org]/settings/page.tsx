@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
@@ -30,7 +30,10 @@ const SECTION_GROUP_ORDER=['Overview','Clients & quotes','Jobs & sites','Materia
 
 export default function SettingsPage(){
   const {org}=useParams<{org:string}>(); const qc=useQueryClient(); const toast=useToast();
-  const [tab,setTab]=useState('general');
+  const pathname=usePathname(); const router=useRouter();
+  const usersPage=pathname===`/${org}/users`;
+  const [selectedTab,setTab]=useState('general');
+  const tab=usersPage?'users':selectedTab;
   const [mobileSection,setMobileSection]=useState(false);
   const {demo}=usePlatformPublic();
   const {data:meta,isLoading}:any=useQuery({queryKey:['meta-settings',org],queryFn:()=>apiGet(orgApi(org,'meta?scope=settings'))});
@@ -47,8 +50,9 @@ export default function SettingsPage(){
   const [fxExample,setFxExample]=useState('1000');
   useEffect(()=>{
     const requested = new URLSearchParams(window.location.search).get('tab');
+    if(requested==='users'&&!usersPage){router.replace(`/${org}/users`);return;}
     if (requested && TABS.some(t => t.id === requested)) {setTab(requested);setMobileSection(true);}
-  },[]);
+  },[org,router,usersPage]);
   useEffect(()=>{ if(meta){
     const first=(meta.resources||[]).find((r:any)=>resourceFullyEnabled(meta.config,r.id));
     if(first&&!resourceFullyEnabled(meta.config,csvResource)) setCsvResource(first.id);
@@ -63,7 +67,7 @@ export default function SettingsPage(){
     for(const [name,mods] of Object.entries(g))if(!ordered[name])ordered[name]=mods;return ordered;},[meta]);
   const caps:string[]=meta?.permissions?.capabilities||[];
   const companyAdmin=['OWNER','ADMIN'].includes(meta?.role);
-  const visibleTabs=TABS.filter(t=>t.id!=='company'||companyAdmin);
+  const visibleTabs=TABS.filter(t=>t.id!=='users'&&(t.id!=='company'||companyAdmin));
   const {data:integrity,isFetching:integrityLoading}:any=useQuery({queryKey:['integrity',org],queryFn:()=>apiGet(orgApi(org,'integrity')),enabled:tab==='system'&&caps.includes('integrity')});
   const enabled=new Set(meta?.config?.modules||[]);
   const planId=meta?.billing?.enabled ? meta.billing.plan : null;
@@ -95,16 +99,16 @@ export default function SettingsPage(){
   if(isLoading) return <div className="space-y-4"><Skeleton className="h-10 w-1/3"/><Skeleton className="h-96"/></div>;
   if(!caps.includes('settings.view')) return <Card><EmptyState icon="ShieldCheck" title="Settings are restricted" description={`Your role (${ROLES.find(r=>r.id===meta?.role)?.label || (meta?.role||'').replace(/_/g,' ')}) can use the everyday sections but cannot change settings. Ask an owner or administrator if you need a different role.`}/></Card>;
   return <div className="space-y-4">
-    <div><h1 className="heading">Settings</h1><p className="caption mt-1">Company details, which sections are on, who can use them, and your data.</p></div>
-    <div className="hidden lg:block"><Tabs tabs={visibleTabs} active={tab} onChange={setTab}/></div>
-    {!mobileSection&&<nav aria-label="Settings sections" className="grid gap-3 lg:hidden">
+    <div><h1 className="heading">{usersPage?'Users & roles':'Settings'}</h1><p className="caption mt-1">{usersPage?'Manage your team, invitations and workspace access.':'Company details, enabled sections, and your data.'}</p></div>
+    {!usersPage&&<div className="hidden lg:block"><Tabs tabs={visibleTabs} active={tab} onChange={setTab}/></div>}
+    {!usersPage&&!mobileSection&&<nav aria-label="Settings sections" className="grid gap-3 lg:hidden">
       {visibleTabs.map(t=>{
         const info:Record<string,[string,string]>={general:['Building2','Company details and tax defaults'],branding:['FileText','Logo and wording on your documents'],currency:['Banknote','Currencies and exchange rates'],modules:['LayoutGrid','Choose the sections your team uses'],users:['Users','Invite people and manage access'],setup:['Briefcase','Business type and size'],data:['Database','Import, export and manage records'],notifications:['Bell','Choose which updates you receive'],system:['ShieldCheck','Plan details and recent activity'],company:['Building2','Export data and manage company access']};
         return <MobileActionTile key={t.id} onClick={()=>{setTab(t.id);setMobileSection(true);}} icon={info[t.id][0]} label={t.label} description={info[t.id][1]}/>;
       })}
     </nav>}
-    {mobileSection&&<div className="flex items-center gap-3 lg:hidden"><Button variant="outline" icon="ArrowLeft" onClick={()=>setMobileSection(false)}>All settings</Button><h2 className="font-semibold">{TABS.find(t=>t.id===tab)?.label}</h2></div>}
-    <div className={`${mobileSection?'':'hidden lg:block'} space-y-4`}>
+    {!usersPage&&mobileSection&&<div className="flex items-center gap-3 lg:hidden"><Button variant="outline" icon="ArrowLeft" onClick={()=>setMobileSection(false)}>All settings</Button><h2 className="font-semibold">{TABS.find(t=>t.id===tab)?.label}</h2></div>}
+    <div className={`${usersPage||mobileSection?'':'hidden lg:block'} space-y-4`}>
 
 
     {tab==='general'&&<div className="space-y-4"><Card><CardHead title="Tax defaults" subtitle="When off, tax fields and document details are hidden. Saved values are preserved. When on, the default rate applies to new invoices and purchase orders."/>
