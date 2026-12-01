@@ -3,6 +3,7 @@
  * gate: Billing and meta remain reachable, every other org API/page is blocked
  * until the subscription is active. In shadow mode this adds zero DB queries. */
 import { NextResponse, type NextRequest } from 'next/server';
+import { aiSubscriptionAllowed, isWorkspaceAiApi, AI_UPGRADE_MESSAGE } from '@/lib/ai-entitlement';
 import { bearerCredential } from '@/lib/bearer-auth';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
@@ -114,7 +115,8 @@ export async function middleware(request: NextRequest) {
   }
 
   const mode = billingMode();
-  if (mode === 'off') return response;
+  const aiApi=isWorkspaceAiApi(request.nextUrl.pathname);
+  if (mode === 'off'&&!aiApi) return response;
 
   const segments = request.nextUrl.pathname.split('/').filter(Boolean);
   const isApi = segments[0] === 'api';
@@ -150,6 +152,7 @@ export async function middleware(request: NextRequest) {
   const readOnly = READ_ONLY_STATUSES.has(status);
 
   if (isApi) {
+    if(aiApi&&!aiSubscriptionAllowed(status))return copyCookies(response,NextResponse.json({error:AI_UPGRADE_MESSAGE,code:'AI_PAID_PLAN_REQUIRED',billingUrl:`/${orgSlug}/billing`},{status:402,headers:{'Cache-Control':'no-store'}}));
     if (blocked || (readOnly && !SAFE_METHODS.has(request.method))) {
       return copyCookies(response, NextResponse.json({
         error: blocked ? 'A paid MYLA subscription is required. Your data has not been deleted.' : 'This workspace is read-only while payment is overdue.',
