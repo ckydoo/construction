@@ -93,6 +93,7 @@ export default function SettingsPage(){
   if(!caps.includes('settings.view')) return <Card><EmptyState icon="ShieldCheck" title="Settings are restricted" description={`Your role (${ROLES.find(r=>r.id===meta?.role)?.label || (meta?.role||'').replace(/_/g,' ')}) can use the everyday sections but cannot change settings. Ask an owner or administrator if you need a different role.`}/></Card>;
   return <div className="space-y-4">
     <div><h1 className="heading">Settings</h1><p className="caption mt-1">Company details, which sections are on, who can use them, and your data.</p></div>
+    {['OWNER','ADMIN'].includes(meta?.role)&&<Card><div className="p-5"><h2 className="font-semibold">Company controls</h2><p className="mt-1 text-sm muted">Export company records and files, deactivate or reactivate this workspace, or permanently delete it. Owners and Admins only.</p><a className="mt-3 inline-block font-medium underline" href={`/company/${encodeURIComponent(org)}`}>Manage company data and access</a></div></Card>}
     <div className="hidden lg:block"><Tabs tabs={TABS} active={tab} onChange={setTab}/></div>
     {!mobileSection&&<nav aria-label="Settings sections" className="grid gap-3 lg:hidden">
       {TABS.map(t=>{

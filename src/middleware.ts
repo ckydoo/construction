@@ -13,7 +13,7 @@ const READ_ONLY_STATUSES = new Set(['past_due','grace','switch_pending']);
 const RESERVED = new Set([
   'api','auth','onboarding','login','register','setup','_next','favicon.ico',
   'webhooks','cron','qa','billing','invite','accept-invite','platform','maintenance',
-  'solutions','preview','reset-password','verify-email','legal',
+  'solutions','preview','reset-password','verify-email','legal','company',
 ]);
 const SAFE_METHODS = new Set(['GET','HEAD','OPTIONS']);
 
@@ -95,6 +95,22 @@ export async function middleware(request: NextRequest) {
     const admin = createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
+    if (session.data?.user) {
+      const {data:company,error:companyError}=await admin.from('organizations').select('id').eq('slug',slug0).maybeSingle();
+      if(companyError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
+      if(company){
+        const {data:membership,error:membershipError}=await admin.from('memberships').select('role').eq('organization_id',company.id).eq('user_id',session.data.user.id).maybeSingle();
+        if(membershipError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
+        if(membership){
+          const {data:lifecycle,error:lifecycleError}=await admin.from('company_lifecycle').select('state').eq('organization_id',company.id).maybeSingle();
+          if(lifecycleError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
+          if(lifecycle&&lifecycle.state!=='active'){
+            if(isApi0)return copyCookies(response,NextResponse.json({error:'This company is deactivated. An Owner or Admin can manage it from Company controls.',code:'COMPANY_DEACTIVATED'},{status:423,headers:{'Cache-Control':'no-store'}}));
+            return copyCookies(response,NextResponse.redirect(new URL(`/company/${encodeURIComponent(slug0)}`,request.url)));
+          }
+        }
+      }
+    }
     if (await maintenanceOn(admin)) {
       let isAdmin = false;
       if (session.data?.user) {
