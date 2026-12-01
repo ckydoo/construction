@@ -81,7 +81,7 @@ export default function OnboardingWizard({initialName,userName}:{initialName:str
     setLoading(true); setError('');
     try{
       const r=await apiSend('/api/onboarding','POST',{name,legalName,regNumber,country,baseCurrency,companyType,size,headcount:headcount ? Number(headcount) : null,revenueBand,qualifiers,addons,setup,loadDemo});
-      router.push(r.next || `/${r.slug}/billing`); router.refresh();
+      router.push(r.next || `/${r.slug}/dashboard`); router.refresh();
     }catch(e:any){ setError(userMessage(e, 'We couldn’t create your workspace. Please try again.')); setLoading(false); }
   }
 

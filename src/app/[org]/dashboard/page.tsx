@@ -30,8 +30,9 @@ export default function DashboardPage(){
   const formatMoney=useDisplayMoney(); const display=useDisplayCurrency();
   const {org}=useParams<{org:string}>(); const {demo}=usePlatformPublic();
   const [period,setPeriod]=useState<'3'|'6'>('6');
-  const {data,isLoading,isFetching,refetch}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview'))});
-  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta')),staleTime:30_000});
+  const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta')),staleTime:30_000});
+  const dashboardDataAllowed=!!meta && meta.billing?.access!==false;
+  const {data,isLoading,isFetching,refetch}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview')),enabled:dashboardDataAllowed});
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
   const mod=(id:string)=>moduleEnabled(config,id);
@@ -40,9 +41,9 @@ export default function DashboardPage(){
   // and a noisy console error on an otherwise clean first-run dashboard.
   const showProfitability=mod('reports')&&on('projects');
   const showThreeWay=mod('procurement')&&mod('finance')&&on('purchaseOrders')&&on('apBills');
-  const {data:workQueue}:any=useQuery({queryKey:['work-items',org],queryFn:()=>apiGet(orgApi(org,'work-items')),staleTime:30_000,enabled:mod('dashboard')});
-  const {data:profitability}:any=useQuery({queryKey:['profitability',org],queryFn:()=>apiGet(orgApi(org,'profitability')),staleTime:60_000,enabled:showProfitability});
-  const {data:threeWay}:any=useQuery({queryKey:['three-way-match',org],queryFn:()=>apiGet(orgApi(org,'three-way-match')),staleTime:60_000,enabled:showThreeWay});
+  const {data:workQueue}:any=useQuery({queryKey:['work-items',org],queryFn:()=>apiGet(orgApi(org,'work-items')),staleTime:30_000,enabled:dashboardDataAllowed&&mod('dashboard')});
+  const {data:profitability}:any=useQuery({queryKey:['profitability',org],queryFn:()=>apiGet(orgApi(org,'profitability')),staleTime:60_000,enabled:dashboardDataAllowed&&showProfitability});
+  const {data:threeWay}:any=useQuery({queryKey:['three-way-match',org],queryFn:()=>apiGet(orgApi(org,'three-way-match')),staleTime:60_000,enabled:dashboardDataAllowed&&showThreeWay});
   const showJobs=on('projects')||on('estimates');
   const k=data?.kpis; const series=(data?.revenueSeries||[]).slice(-Number(period));
   const totalRecords=Object.entries(data?.counts||{}).filter(([k])=>on(k)).reduce((a,[,b])=>a+Number(b||0),0);
@@ -51,6 +52,9 @@ export default function DashboardPage(){
   const attention=(data?.attention||[]).filter((a:any)=>hrefVisible(a.href,config));
   const audit=(data?.audit||[]).filter((a:any)=>auditResourceVisible(a.resource,config));
   const projects=(data?.projects||[]).filter(()=>on('projects'));
+  if(metaError)return <div className="space-y-4"><h1 className="heading">Dashboard</h1><Card className="p-5"><p role="alert">Workspace access could not be loaded. Please try again.</p><Button onClick={()=>reloadMeta()}>Retry</Button></Card></div>;
+  if(!meta)return <div className="space-y-4"><h1 className="heading">Dashboard</h1><p className="muted">Loading workspace access…</p></div>;
+  if(!dashboardDataAllowed)return <div className="space-y-4"><h1 className="heading">Dashboard</h1><Card className="p-5 space-y-3"><h2 className="font-semibold">Your workspace is ready</h2><p className="text-sm muted">Workspace data and editing are unavailable until subscription access is active. Your data has not been deleted.</p>{['OWNER','ADMIN'].includes(meta.role)?<Link className="btn-primary btn-md" href={`/${org}/billing`}>Review subscription</Link>:<p className="text-sm muted">Ask your company Owner or Admin to review the subscription.</p>}</Card></div>;
   return <div className="space-y-4">
     <EmailVerificationReminder userId={meta?.user?.id} email={meta?.user?.email} emailVerified={meta?.user?.emailVerified}/>
     {meta?.user?.temporaryPassword&&<Card className="p-4"><p className="text-sm font-semibold">Change your temporary password</p><p className="mt-1 text-xs muted">Choose a private password when you can.</p><Link className="mt-2 inline-block text-sm text-brand-700 underline" href={`/accept-invite/password?next=${encodeURIComponent(`/${org}/dashboard`)}`}>Change password</Link></Card>}

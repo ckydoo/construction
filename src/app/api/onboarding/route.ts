@@ -56,7 +56,7 @@ export async function POST(req: Request) {
         `${config.modules.length} modules enabled for your ${size.toLowerCase()} ${type.replace(/_/g, ' ').toLowerCase()} workspace.`,
         'SUCCESS', '/dashboard');
     }
-    // A new workspace goes straight into its no-card trial and Billing. The
+    // A new workspace starts its no-card trial and lands on the dashboard. The
     // trial invoice is payable now but the full trial is never shortened.
     let billingStarted = false;
     try {
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({
       ok: true, slug: a.orgSlug, config,
-      billingStarted, next: `/${a.orgSlug}/billing`,
+      billingStarted, next: `/${a.orgSlug}/dashboard`,
     });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || 'Could not create workspace' }, { status: 500 });

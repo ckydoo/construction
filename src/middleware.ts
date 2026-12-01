@@ -141,7 +141,10 @@ export async function middleware(request: NextRequest) {
   if (!orgSlug || RESERVED.has(orgSlug)) return response;
   const billingPath = rest[0] === 'billing';
   const metaApi = isApi && rest[0] === 'meta';
-  if (billingPath || metaApi || request.method === 'OPTIONS') return response;
+  // The landing dashboard remains reachable; its UI shows a limited-access
+  // state when billing is blocked. This does not exempt any business API.
+  const dashboardPage = !isApi && rest.length === 1 && rest[0] === 'dashboard';
+  if (billingPath || metaApi || dashboardPage || request.method === 'OPTIONS') return response;
 
   if (mode === 'misconfigured') {
     return copyCookies(response, NextResponse.json({

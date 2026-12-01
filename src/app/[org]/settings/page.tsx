@@ -14,6 +14,7 @@ import { Card, CardHead, Button, Icon, Badge, Field, Tabs, Toggle, Skeleton, Con
 import { useToast } from '@/components/Providers';
 import {MobileActionTile} from '@/components/MobileDesign';
 import NotificationSettings from '@/components/NotificationSettings';
+import CompanyControls from '@/components/CompanyControls';
 import { date, num, money } from '@/lib/format';
 
 const CAP_LABELS:Record<string,string> = {
@@ -23,7 +24,7 @@ const CAP_LABELS:Record<string,string> = {
   'users.manage':'Manage people','project360':'See the whole job','integrity':'Check links',
   'wallet.read':'See client money','wallet.topup':'Add client money','wallet.allocate':'Put money on a job','wallet.refund':'Refund client money',
 };
-const TABS=[{id:'general',label:'General'},{id:'branding',label:'Document branding'},{id:'currency',label:'Currencies'},{id:'modules',label:'Sections'},{id:'users',label:'Users & roles'},{id:'setup',label:'Company profile'},{id:'data',label:'Data tools'},{id:'notifications',label:'Notifications'},{id:'system',label:'Plan & audit'}];
+const TABS=[{id:'general',label:'General'},{id:'branding',label:'Document branding'},{id:'currency',label:'Currencies'},{id:'modules',label:'Sections'},{id:'users',label:'Users & roles'},{id:'setup',label:'Company profile'},{id:'data',label:'Data tools'},{id:'notifications',label:'Notifications'},{id:'system',label:'Plan & audit'},{id:'company',label:'Company controls'}];
 const roleLabel=(id:string)=>ROLES.find(r=>r.id===id)?.label||String(id||'').replace(/_/g,' ');
 const SECTION_GROUP_ORDER=['Overview','Clients & quotes','Jobs & sites','Materials & suppliers','Staff & wages','Safety & quality','Money & invoices','Reports & extras','Specialist modules','Company setup','Settings'];
 
@@ -61,6 +62,8 @@ export default function SettingsPage(){
     const ordered:Record<string,any[]>={};for(const name of SECTION_GROUP_ORDER)if(g[name])ordered[name]=g[name];
     for(const [name,mods] of Object.entries(g))if(!ordered[name])ordered[name]=mods;return ordered;},[meta]);
   const caps:string[]=meta?.permissions?.capabilities||[];
+  const companyAdmin=['OWNER','ADMIN'].includes(meta?.role);
+  const visibleTabs=TABS.filter(t=>t.id!=='company'||companyAdmin);
   const {data:integrity,isFetching:integrityLoading}:any=useQuery({queryKey:['integrity',org],queryFn:()=>apiGet(orgApi(org,'integrity')),enabled:tab==='system'&&caps.includes('integrity')});
   const enabled=new Set(meta?.config?.modules||[]);
   const planId=meta?.billing?.enabled ? meta.billing.plan : null;
@@ -93,11 +96,10 @@ export default function SettingsPage(){
   if(!caps.includes('settings.view')) return <Card><EmptyState icon="ShieldCheck" title="Settings are restricted" description={`Your role (${ROLES.find(r=>r.id===meta?.role)?.label || (meta?.role||'').replace(/_/g,' ')}) can use the everyday sections but cannot change settings. Ask an owner or administrator if you need a different role.`}/></Card>;
   return <div className="space-y-4">
     <div><h1 className="heading">Settings</h1><p className="caption mt-1">Company details, which sections are on, who can use them, and your data.</p></div>
-    {['OWNER','ADMIN'].includes(meta?.role)&&<Card><div className="p-5"><h2 className="font-semibold">Company controls</h2><p className="mt-1 text-sm muted">Export company records and files, deactivate or reactivate this workspace, or permanently delete it. Owners and Admins only.</p><a className="mt-3 inline-block font-medium underline" href={`/company/${encodeURIComponent(org)}`}>Manage company data and access</a></div></Card>}
-    <div className="hidden lg:block"><Tabs tabs={TABS} active={tab} onChange={setTab}/></div>
+    <div className="hidden lg:block"><Tabs tabs={visibleTabs} active={tab} onChange={setTab}/></div>
     {!mobileSection&&<nav aria-label="Settings sections" className="grid gap-3 lg:hidden">
-      {TABS.map(t=>{
-        const info:Record<string,[string,string]>={general:['Building2','Company details and tax defaults'],branding:['FileText','Logo and wording on your documents'],currency:['Banknote','Currencies and exchange rates'],modules:['LayoutGrid','Choose the sections your team uses'],users:['Users','Invite people and manage access'],setup:['Briefcase','Business type and size'],data:['Database','Import, export and manage records'],notifications:['Bell','Choose which updates you receive'],system:['ShieldCheck','Plan details and recent activity']};
+      {visibleTabs.map(t=>{
+        const info:Record<string,[string,string]>={general:['Building2','Company details and tax defaults'],branding:['FileText','Logo and wording on your documents'],currency:['Banknote','Currencies and exchange rates'],modules:['LayoutGrid','Choose the sections your team uses'],users:['Users','Invite people and manage access'],setup:['Briefcase','Business type and size'],data:['Database','Import, export and manage records'],notifications:['Bell','Choose which updates you receive'],system:['ShieldCheck','Plan details and recent activity'],company:['Building2','Export data and manage company access']};
         return <MobileActionTile key={t.id} onClick={()=>{setTab(t.id);setMobileSection(true);}} icon={info[t.id][0]} label={t.label} description={info[t.id][1]}/>;
       })}
     </nav>}
@@ -273,6 +275,7 @@ export default function SettingsPage(){
           <Button variant="ghost" className="text-red-600" icon="Trash2" onClick={()=>setConfirm({title:'Clear all business records?',desc:'Every record in this workspace will be deleted. Users, settings and modules are kept.',action:'clearData'})}>Clear all records</Button></div></Card></div>}
 
     {tab==='notifications'&&<NotificationSettings org={org}/>}
+    {tab==='company'&&companyAdmin&&<CompanyControls org={org} embedded/>}
     {tab==='system'&&<div className="space-y-4">
       {caps.includes('integrity')&&<Card><CardHead title="Link integrity" subtitle="Every cross-module reference, wallet balance and derived project figure" action={<Button size="sm" icon="RefreshCw" loading={integrityLoading} onClick={()=>qc.invalidateQueries({queryKey:['integrity',org]})}>Re-run</Button>}/>
         <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
