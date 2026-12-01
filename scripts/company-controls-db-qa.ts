@@ -28,6 +28,7 @@ async function main(){const db=new PGlite();try{
  insert into memberships(organization_id,user_id,role) values('${A}','${owner}','OWNER'),('${A}','${admin}','ADMIN'),('${A}','${viewer}','VIEWER'),('${B}','${outsider}','OWNER');
  insert into records values('a','${A}','{}'),('b','${B}','{}');`);
  await db.exec(readFileSync('supabase/migrations/20261201232727_company_controls.sql','utf8'));
+ await db.exec(readFileSync('supabase/migrations/20261201233008_company_inactive_role_gate.sql','utf8'));
  await db.exec('create trigger memberships_protect_last_owner before delete or update on memberships for each row execute function app_protect_last_owner();');
  const as=async(user:string)=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);await db.exec('set role authenticated');};
  const call=async(action:string,confirmation='company-a',slug='company-a')=>(await db.query<{result:any}>('select company_control($1,$2,$3) as result',[slug,action,confirmation])).rows[0].result;
@@ -37,7 +38,9 @@ async function main(){const db=new PGlite();try{
  await as(owner);assert.equal((await call('status')).state,'active');await assert.rejects(()=>call('delete'));await assert.rejects(()=>call('deactivate','wrong'));await assert.rejects(()=>call('invented'));
  await assert.rejects(()=>db.exec(`delete from organizations where id='${A}'`),'direct delete must require lifecycle confirmation');
  await assert.rejects(()=>db.exec(`delete from memberships where organization_id='${A}' and role='OWNER'`),'last owner remains protected');
+ assert.equal((await db.query<{role:string}>('select app_role($1) as role',[A])).rows[0].role,'OWNER');
  assert.equal((await call('deactivate')).state,'deactivated');
+ assert.equal((await db.query<{role:string|null}>('select app_role($1) as role',[A])).rows[0].role,null,'SECURITY DEFINER permission helpers lose business access');
  assert.equal((await db.query('select * from records')).rows.length,0,'deactivated rows hidden; other tenant isolated');
  await assert.rejects(()=>db.exec(`insert into records values('new','${A}','{}')`));
  await db.exec('reset role');await assert.rejects(()=>db.exec(`insert into records values('service-write','${A}','{}')`),'definer/service writes also blocked');
