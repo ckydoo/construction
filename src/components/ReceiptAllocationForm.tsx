@@ -1,5 +1,6 @@
 'use client';
 import { useState,useRef,useEffect } from 'react';
+import { refreshReceiptViews } from '@/lib/refresh-receipt-views';
 import { cents,decimal } from '@/lib/receipt-allocation';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button,Drawer,Field } from './ui';
@@ -36,8 +37,7 @@ export default function ReceiptAllocationForm({org,open,onClose,initialInvoice}:
    const payload={receipt:r,allocations:lines.map(({invoiceId,amount})=>({invoiceId,amount}))};
    const key=await receiptRequestKey(org,'create',payload,requestId.current);requestId.current=key.requestId;
    const result:any=await apiSend(orgApi(org,'receipts'),'POST',{requestId:key.requestId,...payload});
-   await qc.invalidateQueries({queryKey:['records',org]});
-   await qc.invalidateQueries({queryKey:['profitability',org]});
+   await refreshReceiptViews(qc,org);
    clearReceiptRequest(key.storageKey);
    toast.push({tone:'success',title:'Receipt recorded',description:result.result?.number||'Payment and invoice amounts saved.'});
    requestId.current=null;setR({name:'',clientId:'',projectId:'',paymentDate:'',amount:'',currency:'',method:'',reference:''});setLines([]);onClose();

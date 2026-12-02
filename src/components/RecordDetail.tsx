@@ -32,7 +32,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const config=meta?.config||{modules:[],resources:[]};
   const fields=visibleFields(def,config);
-  const {data,isLoading}=useQuery({ queryKey:['record',org,def.id,row?.id], queryFn:()=>apiGet(orgApi(org,`records/${def.id}/${row.id}`)), enabled:active&&!!row?.id });
+  const {data,isLoading,dataUpdatedAt}=useQuery({ queryKey:['record',org,def.id,row?.id], queryFn:()=>apiGet(orgApi(org,`records/${def.id}/${row.id}`)), enabled:active&&!!row?.id });
   const displayRow=data?.row||row;
   const {data:related}:any=useQuery({ queryKey:['related',org,def.id,row?.id], queryFn:()=>apiGet(orgApi(org,`records/${def.id}/${row.id}/related`)), enabled:active&&!!row?.id });
   async function addComment(){ if(!comment.trim())return; setSending(true);
@@ -100,7 +100,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   })();
   const canPreview=!inline&&isPreviewableResource(def.id)&&!!row?.id;
   const pdfHref=orgApi(org,`pdf/${def.id}/${encodeURIComponent(row?.id||'')}`);
-  const previewHref=documentPreviewHref(org,def.id,String(row?.id||''));
+  const previewHref=documentPreviewHref(org,def.id,String(row?.id||''))+`?v=${dataUpdatedAt}`;
   const previewSection=canPreview&&<section id="document-preview" className="border-t divider px-4 py-4">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2"><Icon name="Eye" size={16} className="text-slate-400"/><h3 className="text-sm font-semibold">Document preview</h3><Badge tone="slate">{def.singular}</Badge></div>

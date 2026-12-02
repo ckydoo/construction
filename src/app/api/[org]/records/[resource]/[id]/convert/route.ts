@@ -1,3 +1,4 @@
+import { quoteAwardErrors, quoteAwardScope } from '@/lib/quote-award';
 /* "Convert to…" — the continuous commercial flow.
  *
  * GET  returns the 9-stage chain for this record, which stages are already
@@ -213,6 +214,10 @@ export async function POST(req: Request, { params }: Ctx) {
   const scope = await buildScope(a);
   const src = await getRecord(a.orgId, resource, id, scope);
   if (!src) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if(rule.id==='quote-to-job'){
+    const errors=quoteAwardErrors(src,body.acceptance);
+    if(Object.keys(errors).length)return NextResponse.json({error:Object.values(errors).join(' '),code:'QUOTE_AWARD_INVALID',errors},{status:422});
+  }
 
   // Idempotency: one copy per source record per rule. Recheck inside POST so a
   // double click or a stale drawer cannot create duplicates.
@@ -229,6 +234,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const sourceRow = { ...src, id, resource, title: src.title || src.name || src.subject };
   const targetDef = getResource(rule.to)!;
   const payload = { ...rule.build(sourceRow, ctx), ...provenance(resource, sourceRow) };
+  if(rule.id==='quote-to-job')payload.scope=quoteAwardScope(sourceRow,body.acceptance,a.name,a.userId,new Date().toISOString());
   const created = await createRecord(a.orgId, a.userId, a.name, targetDef, payload, a.config.limits, a.config.tax);
   if (!created.ok) return NextResponse.json({ error: 'Could not create the next record', errors: created.errors }, { status: created.status || 400 });
 

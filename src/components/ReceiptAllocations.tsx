@@ -2,6 +2,7 @@
 import { useRef,useState } from 'react';
 import { useQuery,useQueryClient } from '@tanstack/react-query';
 import { apiGet,apiSend,orgApi } from '@/lib/client';
+import { refreshReceiptViews } from '@/lib/refresh-receipt-views';
 import { cents,decimal } from '@/lib/receipt-allocation';
 import { userMessage } from '@/lib/user-message';
 import { Button,Field } from './ui';
@@ -16,7 +17,7 @@ export default function ReceiptAllocations({org,row,canEdit}:{org:string;row:any
  const requestId=useRef<string|null>(null),reverseId=useRef<string|null>(null),inFlight=useRef(false);
  const endpoint=orgApi(org,`receipts/${encodeURIComponent(row.id)}/allocations`);
  const {data,isLoading,isError}=useQuery<Data>({queryKey:['receipt-allocations',org,row.id],queryFn:()=>apiGet(endpoint)});
- async function refresh(){await Promise.all([qc.invalidateQueries({queryKey:['receipt-allocations',org,row.id]}),qc.invalidateQueries({queryKey:['records',org]}),qc.invalidateQueries({queryKey:['record',org]}),qc.invalidateQueries({queryKey:['profitability',org]})]);}
+ async function refresh(){await refreshReceiptViews(qc,org);}
  async function allocate(){
   if(inFlight.current)return;
   if(!invoice||!amount){toast.push({tone:'error',title:'Select an invoice and amount'});return;}

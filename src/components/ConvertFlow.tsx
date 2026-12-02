@@ -1,7 +1,7 @@
 'use client';
 /* The "Convert to…" drawer: shows where a job is in the commercial chain and
  * creates the next linked record(s) in one click. Nothing is overwritten. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -47,6 +47,9 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
   const qc = useQueryClient();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [awardOpen,setAwardOpen]=useState(false);
+  const [acceptance,setAcceptance]=useState({method:'',acceptedBy:'',confirmed:false});
+  useEffect(()=>{setAwardOpen(false);setAcceptance({method:'',acceptedBy:'',confirmed:false});},[open,row?.id]);
   const url = orgApi(org, `records/${resource}/${row?.id}/convert`);
   const { data, isLoading, error, refetch } = useQuery<FlowData>({
     queryKey: ['convert', org, resource, row?.id],
@@ -55,7 +58,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
     staleTime: 0,
   });
   const convert = useMutation({
-    mutationFn: (to: string) => apiSend(url, 'POST', { to }),
+    mutationFn: (to: string) => apiSend(url, 'POST', { to, ...(to==='quote-to-job'?{acceptance}:{}) }),
     onSuccess: (r: any) => {
       qc.invalidateQueries();
       toast.push({
@@ -153,7 +156,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
                 {o.existing
                   ? <Link href={o.existing.href} className="btn-outline btn-sm whitespace-nowrap"><Lucide.ExternalLink size={13} />Open {o.existing.number || 'created'}</Link>
                   : o.blockedReason ? <p className="text-xs text-amber-800 dark:text-amber-200">{o.blockedReason}</p>
-                  : <Button size="sm" variant="primary" icon="ArrowRightLeft" loading={busy === o.id} disabled={!!busy} onClick={() => submit(o.id)}>{o.label}</Button>}
+                  : <Button size="sm" variant="primary" icon="ArrowRightLeft" loading={busy === o.id} disabled={!!busy} onClick={() => o.id==='quote-to-job'?setAwardOpen(true):submit(o.id)}>{o.label}</Button>}
               </div>
               <div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
                 {o.preview.map((p, i) => <div key={`${p.label}-${i}`} className="flex min-w-0 items-baseline gap-1.5 text-[11px]">
@@ -168,6 +171,15 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
               </div>
             </Card>)}</div>}
       </section>
+
+      {awardOpen&&<section className="space-y-3 rounded-md border divider p-4" aria-label="Confirm quotation award">
+        <h3 className="font-semibold">Confirm client acceptance</h3>
+        <p className="text-sm muted">First save the quotation date and check its scope/amount review. A draft may be awarded after verbal or written acceptance. These acceptance details will be saved in the job scope.</p>
+        <label className="block text-sm">Acceptance method<select className="select mt-1" value={acceptance.method} onChange={e=>setAcceptance(v=>({...v,method:e.target.value}))}><option value="">Choose method…</option><option value="VERBAL">Verbal acceptance</option><option value="WRITTEN">Written acceptance</option></select></label>
+        <label className="block text-sm">Client representative who accepted<input className="input mt-1" maxLength={160} value={acceptance.acceptedBy} onChange={e=>setAcceptance(v=>({...v,acceptedBy:e.target.value}))}/></label>
+        <label className="flex gap-2 text-sm"><input type="checkbox" checked={acceptance.confirmed} onChange={e=>setAcceptance(v=>({...v,confirmed:e.target.checked}))}/>I confirm the client accepted this quotation’s scope and amount.</label>
+        <div className="flex gap-2"><Button disabled={!!busy} onClick={()=>setAwardOpen(false)}>Cancel award</Button><Button variant="primary" loading={busy==='quote-to-job'} disabled={!!busy||!acceptance.method||!acceptance.acceptedBy.trim()||!acceptance.confirmed} onClick={()=>submit('quote-to-job')}>Confirm acceptance and create job</Button></div>
+      </section>}
 
       <p className="caption border-t divider pt-3">Choose an available next step to reuse these details in a new record. Disabled modules are not included.</p>
     </div>
