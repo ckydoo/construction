@@ -1,7 +1,7 @@
 'use client';
 /* The "Convert to…" drawer: shows where a job is in the commercial chain and
  * creates the next linked record(s) in one click. Nothing is overwritten. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -48,6 +48,9 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [awardOpen,setAwardOpen]=useState(false);
+  const [actionError,setActionError]=useState('');const actionErrorRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{setActionError('');},[open,row?.id]);
+  useEffect(()=>{if(actionError)actionErrorRef.current?.focus();},[actionError]);
   const [acceptance,setAcceptance]=useState({method:'',acceptedBy:'',confirmed:false});
   useEffect(()=>{setAwardOpen(false);setAcceptance({method:'',acceptedBy:'',confirmed:false});},[open,row?.id]);
   const url = orgApi(org, `records/${resource}/${row?.id}/convert`);
@@ -58,7 +61,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
     staleTime: 0,
   });
   const convert = useMutation({
-    mutationFn: (to: string) => apiSend(url, 'POST', { to, ...(to==='quote-to-job'?{acceptance}:{}) }),
+    mutationFn: (to: string) => {setActionError('');return apiSend(url, 'POST', { to, ...(to==='quote-to-job'?{acceptance}:{}) });},
     onSuccess: (r: any) => {
       qc.invalidateQueries();
       toast.push({
@@ -70,6 +73,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
       if (r.href) router.push(r.href);
     },
     onError: (e: any) => {
+      setActionError(userMessage(e,'We couldn’t create the next record. Please try again.'));
       setBusy(null);
       toast.push({ tone: 'error', title: 'Could not create the next step', description: userMessage(e, 'We couldn’t create the next record. Please try again.') });
       refetch();
@@ -94,13 +98,14 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
         {data.convertedFrom.href && <Link href={data.convertedFrom.href} className="ml-auto text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Open original →</Link>}
       </div>}
 
+      {actionError&&<div ref={actionErrorRef} tabIndex={-1} role="alert" className="rounded-md border border-red-300 p-3 text-sm text-red-700">{actionError}</div>}
       {error&&<p role="alert" className="caption">Could not load next steps. <button type="button" className="underline" onClick={()=>refetch()}>Try again</button></p>}
       <section>
         <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Your enabled workflow</h3>
-          <Badge tone="slate">{data?.chain.length ?? 0} stages</Badge>
+          <Badge tone="slate">{error?'Unavailable':!data?'Loading…':`${data.chain.length} stages`}</Badge>
         </div>
-        {isLoading || !data ? <Skeleton className="h-20" /> : <>
+        {error ? null : isLoading || !data ? <Skeleton className="h-20" /> : <>
           <div className="flex gap-1.5 overflow-x-auto pb-2">
             {data.chain.map((s, i) => <div key={s.id} className={`min-w-[112px] shrink-0 rounded-md border p-2.5 ${STATE_STYLE[s.state]}`}>
               <div className="flex items-center justify-between gap-1">
@@ -143,9 +148,9 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
       <section>
         <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Next step</h3>
-          <Badge tone="blue">{data?.options?.filter(o=>!o.existing&&!o.blockedReason).length ?? 0} available</Badge>
+          <Badge tone="blue">{error?'Unavailable':!data?'Loading…':`${data.options.filter(o=>!o.existing&&!o.blockedReason).length} available`}</Badge>
         </div>
-        {isLoading || !data ? <div className="space-y-2"><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
+        {error ? null : isLoading || !data ? <div className="space-y-2"><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
           : !data.options.length ? <Card className="p-4"><p className="caption">No next-step conversions are available for your enabled modules and access. Only modules available in this workspace are shown.</p></Card>
             : <div className="space-y-3">{data.options.map(o => <Card key={o.id} className="p-3.5">
               <div className="flex flex-wrap items-start justify-between gap-2">

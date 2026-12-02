@@ -1,3 +1,4 @@
+import {receiptLinkedRecords} from '@/lib/receipt-linked-records';
 /* Reverse links: "what else in the ERP points at this record?" Powers the
    Linked records panel in the detail drawer and the connectivity audit.
    Each register is queried on the database by its reference key, so a large
@@ -17,6 +18,7 @@ function linkOr(resource:string, id:string, fields:{ref?:string;key:string}[]){
   const safe=String(id).replace(/["\\]/g,'');
   if(!safe) return '';
   const parts=fields.filter(f=>f.ref===resource).map(f=>`data->>${f.key}.eq."${safe}"`);
+  parts.push(`and(data->>sourceResource.eq."${resource}",data->>sourceId.eq."${safe}")`);
   if(resource==='projects') parts.push(`project_id.eq."${safe}"`);
   return parts.join(',');
 }
@@ -33,8 +35,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
 
   const walletsOn = moduleEnabled(a.config, 'wallets');
   const candidates = RESOURCES.filter(r =>
-    resourceFullyEnabled(a.config, r.id) && canRead(a.role, r.id) &&
-    r.fields.some(f => f.ref === resource || (f.key === 'projectId' && resource === 'projects'))
+    resourceFullyEnabled(a.config, r.id) && canRead(a.role, r.id)
   );
   const sb = await supabase();
   const groups: any[] = await Promise.all(candidates.map(async target => {
@@ -60,6 +61,27 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     return { resource:target.id, label:target.label, icon:target.icon,
       count: scope.kind ? items.length : (count ?? items.length), items };
   })).then(list => list.filter(Boolean).sort((x:any,y:any)=>y.count-x.count||x.label.localeCompare(y.label)));
+
+  // Include forward references and conversion provenance, not just reverse links.
+  // Resolve every candidate through the same tenant and row-scope checks as detail reads.
+  const direct=def.fields.filter(f=>f.ref&&row[f.key]).map(f=>({resource:f.ref!,id:String(row[f.key])}));
+  if(row.sourceResource&&row.sourceId)direct.push({resource:String(row.sourceResource),id:String(row.sourceId)});
+  const ledgerTarget=resource==='arInvoices'?'payments':resource==='payments'?'arInvoices':null;
+  if(ledgerTarget&&resourceFullyEnabled(a.config,ledgerTarget)&&canRead(a.role,ledgerTarget))direct.push(...await receiptLinkedRecords(a.orgId,resource,id));
+  const seen=new Set<string>();
+  for(const link of direct){
+    const key=`${link.resource}:${link.id}`;
+    if(seen.has(key)||(link.resource===resource&&link.id===id))continue;seen.add(key);
+    const target=RESOURCE_MAP[link.resource];
+    if(!target||!resourceFullyEnabled(a.config,target.id)||readGuard(a.config,a.role,target.id))continue;
+    const linked=await getRecord(a.orgId,target.id,link.id,scope);if(!linked)continue;
+    const href=target.id==='projects'?`/projects/${encodeURIComponent(link.id)}`:`/m/${target.id}?open=${encodeURIComponent(link.id)}`;
+    if(!hrefVisible(href,a.config))continue;
+    let group=groups.find(g=>g.resource===target.id);
+    if(!group){group={resource:target.id,label:target.label,icon:target.icon,count:0,items:[]};groups.push(group);}
+    if(!group.items.some((item:any)=>item.id===link.id)){group.items.push({id:link.id,title:linked.title||linked.name||linked.number,number:linked.number,status:linked.status,href});group.count=Math.max(group.count,group.items.length);}
+  }
+  groups.sort((x:any,y:any)=>y.count-x.count||x.label.localeCompare(y.label));
 
   // Wallet ledger is a first-class linked module for clients and projects.
   let wallet: any = null;

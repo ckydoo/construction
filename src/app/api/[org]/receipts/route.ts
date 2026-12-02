@@ -1,3 +1,4 @@
+import {receiptFormErrors} from '@/lib/receipt-form-validation';
 /* Pending migration and integration QA. Creates a receipt and allocations as
  * one database transaction. No emails, external payment or bank transfer. */
 import { NextResponse } from 'next/server';
@@ -18,6 +19,8 @@ export async function POST(req:Request,{params}:Ctx){
  if(!hasServiceKey())return fail('Receipt service is unavailable.',503);
  const body=await req.json().catch(()=>null); const r=body?.receipt;
  if(!uuid(body?.requestId)||!r||typeof r!=='object'||!Array.isArray(body.allocations)||body.allocations.length>100)return fail('Invalid receipt request.',400);
+ const fieldErrors=receiptFormErrors(r,body.allocations.map((line:any)=>({invoiceId:line?.invoiceId||'',amount:line?.amount||''})));
+ if(Object.keys(fieldErrors).length)return NextResponse.json({error:'Please correct the payment details.',errors:fieldErrors},{status:400});
  const name=typeof r.name==='string'?r.name.trim():''; const clientId=typeof r.clientId==='string'?r.clientId:'';
  const currency=typeof r.currency==='string'?r.currency.trim().toUpperCase():'';
  const method=typeof r.method==='string'?r.method:''; const paymentDate=typeof r.paymentDate==='string'?r.paymentDate:'';
