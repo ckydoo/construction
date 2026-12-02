@@ -268,5 +268,6 @@ export async function POST(req: Request, { params }: Ctx) {
     primary: created.row,
     href: hrefFor(org, { id: created.row.id, resource: rule.to }),
     sourceUpdated,
+    sourceUpdateFailed: !!rule.sourcePatch && !sourceUpdated,
   }, { status: 201 });
 }

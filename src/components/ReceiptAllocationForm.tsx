@@ -21,7 +21,7 @@ export default function ReceiptAllocationForm({org,open,onClose,initialInvoice}:
  const [failure,setFailure]=useState('');
  const root=useRef<HTMLDivElement>(null),alert=useRef<HTMLDivElement>(null);
  const prefix=useId();
- useEffect(()=>{if(open){setErrors({});setFailure('');}},[open]);
+ useEffect(()=>{if(open){setErrors({});setFailure('');setR(v=>({...v,paymentDate:'',method:'',reference:''}));}},[open]);
  useEffect(()=>{root.current?.querySelectorAll<HTMLElement>('[data-receipt-field]').forEach(wrapper=>{const key=wrapper.dataset.receiptField!;const control=wrapper.querySelector<HTMLElement>('input,select,button');if(control){control.setAttribute('aria-label',wrapper.querySelector('label')?.textContent?.replace('*','').trim()||key);control.setAttribute('aria-invalid',String(!!errors[key]));if(errors[key])control.setAttribute('aria-describedby',`${prefix}-${key}`);else control.removeAttribute('aria-describedby');}});},[errors,prefix,lines.length,open]);
  function reject(next:Record<string,string>,message='Please correct the highlighted payment details.'){setErrors(next);setFailure(message);requestAnimationFrame(()=>{const key=Object.keys(next)[0];const wrapper=Array.from(root.current?.querySelectorAll<HTMLElement>('[data-receipt-field]')||[]).find(el=>el.dataset.receiptField===key);const control=wrapper?.querySelector<HTMLElement>('input,select,button');(control||alert.current)?.focus();});}
  const requestId=useRef<string|null>(null);const inFlight=useRef(false);

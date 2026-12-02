@@ -72,7 +72,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const [mobileTable,setMobileTable]=useState(false);
   const [serverErrors,setServerErrors]=useState<Record<string,string>|undefined>();
 
-  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const role=meta?.role||'ADMIN';
   const config=meta?.config||{modules:[],resources:[]};
   const canEdit=canWrite(role,resource), canRemove=canDelete(role);
@@ -91,7 +91,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
 
   const listKey=['records',org,resource,{page,q,status,projectId:projectFilter,sort,dir}];
   const url=orgApi(org,`records/${resource}?${new URLSearchParams({page:String(page),pageSize:String(PAGE_SIZE),q,status,projectId:projectFilter,sort,dir}).toString()}`);
-  const {data,isLoading,isFetching,refetch}=useQuery<ListData>({queryKey:listKey,queryFn:()=>apiGet(url),enabled:!!def&&enabled,placeholderData:(p:any)=>p});
+  const {data,error:listError,isLoading,isFetching,refetch}=useQuery<ListData>({queryKey:listKey,queryFn:()=>apiGet(url),enabled:!!def&&enabled,placeholderData:(p:any)=>p});
   const rows=data?.rows||[];
   // Resolve labels for the IDs actually on screen. This keeps large linked
   // registers accurate without loading every option into the browser.
@@ -131,11 +131,11 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     if(resource==='projects'){ router.replace(`/${org}/projects/${encodeURIComponent(initialOpenId)}`); return; }
     const found=rows.find(r=>r.id===initialOpenId);
     if(found) setDetailRow(found);
-    else apiGet(orgApi(org,`records/${resource}/${initialOpenId}`)).then(d=>setDetailRow(d.row)).catch(()=>{});
+    else apiGet(orgApi(org,`records/${resource}/${initialOpenId}`)).then(d=>setDetailRow(d.row)).catch(()=>toast.push({tone:'error',title:'Could not open the record',description:'Please refresh and try again.'}));
   },[initialOpenId,resource,org,router]); // eslint-disable-line
 
   const refsLoading=refsInitLoading||rowRefsLoading;
-  const invalidate=()=>{ qc.invalidateQueries({queryKey:['records',org,resource]}); qc.invalidateQueries({queryKey:['meta',org]}); };
+  const invalidate=()=>{ qc.invalidateQueries({queryKey:['record',org,resource]}); qc.invalidateQueries({queryKey:['related',org]}); qc.invalidateQueries({queryKey:['convert',org]}); qc.invalidateQueries({queryKey:['records',org,resource]}); qc.invalidateQueries({queryKey:['meta',org]}); };
   const createMut=useMutation({ mutationFn:(values:any)=>apiSend(orgApi(org,`records/${resource}`),'POST',values),
     onMutate:async(values:any)=>{
       await qc.cancelQueries({queryKey:['records',org,resource]});
@@ -160,6 +160,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
       // Server-side calculations can change totals beyond the submitted fields.
       // Replace optimistic values with the authoritative row before confirming.
       if(r?.row){
+        qc.setQueryData(['record',org,resource,r.row.id],(old:any)=>old?{...old,row:r.row}:undefined);
         qc.setQueriesData({queryKey:['records',org,resource]},(old:any)=>old?.rows?{...old,rows:old.rows.map((item:any)=>item.id===r.row.id?r.row:item)}:old);
         setDetailRow((d:any)=>d?.id===r.row.id?r.row:d);
       }
@@ -178,6 +179,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     onError:(e:any,_v,ctx:any)=>{if(ctx?.prev)qc.setQueryData(listKey,ctx.prev);toast.push({tone:'error',title:'Could not delete selected items',description:userMessage(e, 'We couldn’t delete the selected items. Please try again.')});},
     onSuccess:(_d,v:string[])=>{setSelected(new Set());setConfirm(null);toast.push({tone:'success',title:`Deleted ${v.length} records`});},onSettled:invalidate });
 
+  if(metaError||listError)return <Card className="p-5 space-y-3"><p role="alert">This register could not be loaded. Existing records have not been removed.</p><Button onClick={()=>{refetch();reloadMeta();}}>Retry loading records</Button></Card>;
   if(!def) return <Card><EmptyState title="This page isn’t available" description="The link may be out of date. Go back to your dashboard and choose a section from there."/></Card>;
   if(meta&&!enabled) return <Card><EmptyState icon="Lock" title="This section is switched off" description={`${def.label} is not part of your current workspace. An owner or admin can switch it on in Settings → Sections.`} action={<Link href={`/${org}/settings`}><Button variant="primary" icon="Settings">Open settings</Button></Link>}/></Card>;
 

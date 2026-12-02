@@ -1,3 +1,5 @@
+import {readAllPagesResult} from '@/lib/read-all-pages';
+import {receiptReplayExists} from '@/lib/receipt-replay';
 /* Work-in-progress. This endpoint is not deployed until the associated
  * transaction functions, permissions and integration tests are complete. */
 import { NextResponse } from 'next/server';
@@ -21,11 +23,11 @@ export async function GET(_req:Request,{params}:Ctx) {
   const scope=await buildScope(a);const receipt=await getRecord(a.orgId,'payments',id,scope);
   if(!receipt)return fail('Receipt not found.',404);
   const admin=supabaseAdmin();
-  const {data:batches,error}=await admin.from('receipt_allocation_batches').select('id,created_at,reversed_at').eq('organization_id',a.orgId).eq('receipt_id',id).order('created_at');
+  const {data:batches,error}=await readAllPagesResult(()=>admin.from('receipt_allocation_batches').select('id,created_at,reversed_at').eq('organization_id',a.orgId).eq('receipt_id',id));
   if(error)return fail('Receipt allocation is unavailable.',503);
   const ids=(batches||[]).map(x=>x.id);
   if(!ids.length)return NextResponse.json({allocations:[],allocatedMinor:0});
-  const {data:lines,error:lineError}=await admin.from('receipt_allocation_lines').select('batch_id,invoice_id,amount_minor').eq('organization_id',a.orgId).in('batch_id',ids);
+  const {data:lines,error:lineError}=await readAllPagesResult(()=>admin.from('receipt_allocation_lines').select('id,batch_id,invoice_id,amount_minor').eq('organization_id',a.orgId).in('batch_id',ids));
   if(lineError)return fail('Receipt allocation is unavailable.',503);
   const invoiceIds=Array.from(new Set((lines||[]).map(x=>String(x.invoice_id))));
   const invoices=new Map<string,any>();
@@ -53,11 +55,11 @@ export async function POST(req:Request,{params}:Ctx) {
   if (body.action==='reverse') {
     // Reversal touches every allocated invoice. Check visibility for each one
     // before invoking the service-only function, not only the receipt.
-    const {data:batches,error:bErr} = await admin.from('receipt_allocation_batches').select('id').eq('organization_id',a.orgId).eq('receipt_id',id).is('reversed_at',null);
+    const {data:batches,error:bErr} = await readAllPagesResult(()=>admin.from('receipt_allocation_batches').select('id').eq('organization_id',a.orgId).eq('receipt_id',id).is('reversed_at',null));
     if (bErr) return fail('Allocation service is unavailable.',503);
     const ids = (batches||[]).map(x=>x.id);
     if (ids.length) {
-      const {data:lines,error:lErr} = await admin.from('receipt_allocation_lines').select('invoice_id').eq('organization_id',a.orgId).in('batch_id',ids);
+      const {data:lines,error:lErr} = await readAllPagesResult(()=>admin.from('receipt_allocation_lines').select('id,invoice_id').eq('organization_id',a.orgId).in('batch_id',ids));
       if (lErr) return fail('Allocation service is unavailable.',503);
       for (const invoiceId of new Set((lines||[]).map(x=>String(x.invoice_id)))) {
         if (!await getRecord(a.orgId,'arInvoices',invoiceId,scope)) return fail('Invoice not found or not accessible.',403);
@@ -89,7 +91,7 @@ export async function POST(req:Request,{params}:Ctx) {
     if (!invoice) return fail('Invoice not found or not accessible.',403);
     const invStatus = String(invoice.status||'').toUpperCase();
     if (['DRAFT','VOID'].includes(invStatus)) return fail('This invoice has not been issued yet, or it is void. Only issued invoices can be settled.',422);
-    if (invStatus==='PAID') return fail('This invoice is already settled.',422);
+    if (invStatus==='PAID'&&!await receiptReplayExists(a.orgId,a.userId,body.requestId,id)) return fail('This invoice is already settled.',422);
     const receiptClient = String(receipt.clientId||''), invoiceClient = String(invoice.clientId||'');
     if (receiptClient && invoiceClient && receiptClient !== invoiceClient) return fail('This invoice belongs to a different client than the receipt.',422);
     const invoiceCurrency = String(invoice.currency||'').toUpperCase();
@@ -97,7 +99,7 @@ export async function POST(req:Request,{params}:Ctx) {
     let outstanding:bigint;
     try { outstanding = cents(String(invoice.total)) - cents(String(invoice.amountPaid||'0')); } catch { outstanding = 0n; }
     if (outstanding < 0n) outstanding = 0n;
-    if (amount > outstanding) return fail(`This allocation is more than the invoice's outstanding balance (${decimal(outstanding)} ${invoiceCurrency||receiptCurrency}).`,422);
+    if (amount > outstanding&&!await receiptReplayExists(a.orgId,a.userId,body.requestId,id)) return fail(`This allocation is more than the invoice's outstanding balance (${decimal(outstanding)} ${invoiceCurrency||receiptCurrency}).`,422);
     allocationTotal += amount;
     lines.push({invoiceId:line.invoiceId,amountMinor:Number(amount)});
   }

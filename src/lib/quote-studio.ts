@@ -237,6 +237,7 @@ export function quoteDraftFromTemplate(template: QuoteTemplate, base?: QuoteDraf
   const root = base || blankQuoteDraft();
   return {
     ...root,
+    submissionReviewed: false,
     name: payload.name,
     workType: payload.workType,
     currency: payload.currency,
