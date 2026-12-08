@@ -76,7 +76,7 @@ export default function QuoteStudio({
   const backHref = `/${org}/m/estimates`;
 
   const setField = <K extends keyof QuoteDraft>(key: K, value: QuoteDraft[K]) => {
-    setDraft(d=>({ ...d, [key]:value }));
+    setDraft(d=>({ ...d, [key]:value, ...(['clientId','currency','scope','items','markup','workType','submittedDate','validUntil','noExpiry'].includes(String(key))?{submissionReviewed:false}:{}) }));
     setErrors(e=>{ const next={...e}; delete next[key]; return next; });
   };
   const setStatus = (status: string) => setDraft(d=>({

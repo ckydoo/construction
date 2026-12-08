@@ -29,12 +29,12 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const qc=useQueryClient(); const toast=useToast(); const [comment,setComment]=useState(''); const [sending,setSending]=useState(false); const [uploading,setUploading]=useState(false); const [expanded,setExpanded]=useState<Record<string,boolean>>({}); const [revNotes,setRevNotes]=useState<Record<string,string>>({}); const [convertOpen,setConvertOpen]=useState(false); const [dropRevisionId,setDropRevisionId]=useState<string|null>(null);
   const [receiptOpen,setReceiptOpen]=useState(false);
   const canConvert=canEdit&&!!row?.id&&CONVERTIBLE_RESOURCE_IDS.has(def.id);
-  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta,error:metaError}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const config=meta?.config||{modules:[],resources:[]};
   const fields=visibleFields(def,config);
-  const {data,isLoading}=useQuery({ queryKey:['record',org,def.id,row?.id], queryFn:()=>apiGet(orgApi(org,`records/${def.id}/${row.id}`)), enabled:active&&!!row?.id });
+  const {data,isLoading,dataUpdatedAt,error:detailError,refetch:reloadDetail}=useQuery({ queryKey:['record',org,def.id,row?.id], queryFn:()=>apiGet(orgApi(org,`records/${def.id}/${row.id}`)), enabled:active&&!!row?.id });
   const displayRow=data?.row||row;
-  const {data:related}:any=useQuery({ queryKey:['related',org,def.id,row?.id], queryFn:()=>apiGet(orgApi(org,`records/${def.id}/${row.id}/related`)), enabled:active&&!!row?.id });
+  const {data:related,error:relatedError,refetch:reloadRelated}:any=useQuery({ queryKey:['related',org,def.id,row?.id], queryFn:()=>apiGet(orgApi(org,`records/${def.id}/${row.id}/related`)), enabled:active&&!!row?.id });
   async function addComment(){ if(!comment.trim())return; setSending(true);
     try{ await apiSend(orgApi(org,`records/${def.id}/${row.id}/comments`),'POST',{body:comment}); setComment(''); qc.invalidateQueries({queryKey:['record',org,def.id,row.id]}); }
     catch(e:any){ toast.push({tone:'error',title:'Could not post comment',description:userMessage(e, 'We couldn’t post that comment. Please try again.')}); } finally{ setSending(false); }
@@ -100,7 +100,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   })();
   const canPreview=!inline&&isPreviewableResource(def.id)&&!!row?.id;
   const pdfHref=orgApi(org,`pdf/${def.id}/${encodeURIComponent(row?.id||'')}`);
-  const previewHref=documentPreviewHref(org,def.id,String(row?.id||''));
+  const previewHref=documentPreviewHref(org,def.id,String(row?.id||''))+`?v=${dataUpdatedAt}`;
   const previewSection=canPreview&&<section id="document-preview" className="border-t divider px-4 py-4">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2"><Icon name="Eye" size={16} className="text-slate-400"/><h3 className="text-sm font-semibold">Document preview</h3><Badge tone="slate">{def.singular}</Badge></div>
@@ -115,8 +115,9 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     <p className="mt-2 text-[11px] muted">This preview uses the same document data as the PDF download. Scroll inside it to review the full document before downloading.</p>
   </section>;
   const body = <>
+    {detailError&&<div role="alert" className="border-b border-red-300 p-4 text-sm">The latest record details could not be loaded. Displayed values may be out of date. <button className="underline" onClick={()=>reloadDetail()}>Retry record details</button></div>}
     <div className="border-b divider px-4 py-3"><div className="flex flex-wrap items-center gap-2"><StatusPill status={displayRow?.status}/><Badge tone="slate">{displayRow?.number}</Badge>{row?.projectId&&<span className="text-xs muted">Linked to a project</span>}
-      {row?.sourceResource&&row?.sourceId&&<Link href={row.sourceResource==='projects'?`/${org}/projects/${encodeURIComponent(row.sourceId)}`:`/${org}/m/${row.sourceResource}?open=${encodeURIComponent(row.sourceId)}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">Created from {row.sourceLabel||row.sourceNumber||row.sourceResource} →</Link>}
+      {row?.sourceResource&&row?.sourceId&&relatedGroups.some((g:any)=>g.resource===row.sourceResource&&g.items.some((it:any)=>it.id===row.sourceId))&&<Link href={row.sourceResource==='projects'?`/${org}/projects/${encodeURIComponent(row.sourceId)}`:`/${org}/m/${row.sourceResource}?open=${encodeURIComponent(row.sourceId)}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">Created from {row.sourceLabel||row.sourceNumber||row.sourceResource} →</Link>}
     </div></div>
     <div id="record-fields" className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
       {fields.filter(f=>f.key!=='status').map(f=><div key={f.key} className={f.wide||f.type==='textarea'||f.type==='items'?'sm:col-span-2':''}>
@@ -124,16 +125,16 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
       </div>)}
     </div>
     {def.id==='payments' && String((data?.row||row)?.direction||'').toUpperCase()==='RECEIPT' && <ReceiptAllocations org={org} row={data?.row||row} canEdit={canEdit}/>}
-    {def.id==='arInvoices' && canEdit && ['ISSUED','OVERDUE','PARTIALLY_PAID'].includes(String((data?.row||row)?.status||'')) && <div className="border-t divider px-4 py-4"><Button icon="Banknote" onClick={()=>setReceiptOpen(true)}>Record payment</Button></div>}
+    {def.id==='arInvoices' && !detailError && canEdit && ['ISSUED','OVERDUE','PARTIALLY_PAID'].includes(String((data?.row||row)?.status||'')) && <div className="border-t divider px-4 py-4"><Button icon="Banknote" onClick={()=>setReceiptOpen(true)}>Record payment</Button></div>}
     {previewSection}
     <div className="border-t divider px-4 py-4">
       <div className="mb-3 flex items-center gap-2"><Icon name="Link2" size={16} className="text-slate-400"/><h3 className="text-sm font-semibold">Linked records</h3>
-        <Badge tone="slate">{relatedGroups.reduce((n:number,g:any)=>n+g.items.length,0)} across modules</Badge></div>
+        <Badge tone="slate">{relatedError||metaError?'Unavailable':!related||!meta?'Loading…':`${relatedGroups.reduce((n:number,g:any)=>n+g.items.length,0)} shown across modules`}</Badge></div>
       {showWallet&&<div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/50">
         <span className="flex h-8 w-8 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-900"><Icon name="CreditCard" size={16}/></span>
         <div className="min-w-0 flex-1"><p className="text-[11px] font-semibold uppercase tracking-wider muted">Client wallet</p><p className="text-sm font-semibold tabular-nums">{related.wallet.balance!==null?formatMoney(related.wallet.balance,related.wallet.currency):`${formatMoney(related.wallet.fundedToProjects,related.wallet.currency)} funded to this project`}</p></div>
         <Link href={`/${org}${related.wallet.href}`} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Open wallet →</Link></div>}
-      {!related?<Skeleton className="h-14"/>:!relatedGroups.length?<p className="rounded-md border divider bg-slate-50 p-4 text-center text-xs muted dark:bg-ink-950/50">No other modules link to this record yet.</p>:
+      {relatedError||metaError?<p role="alert" className="text-sm">Linked records could not be loaded. <button className="underline" onClick={()=>{reloadRelated();qc.invalidateQueries({queryKey:['meta',org]});}}>Retry linked records</button></p>:!related||!meta?<Skeleton className="h-14"/>:!relatedGroups.length?<p className="rounded-md border divider bg-slate-50 p-4 text-center text-xs muted dark:bg-ink-950/50">No accessible linked records found.</p>:
         <div className="space-y-2.5">{relatedGroups.map((g:any)=><div key={g.resource} className="rounded-lg border divider p-3">
           <div className="mb-2 flex items-center gap-2"><Icon name={g.icon||'FileText'} size={14} className="muted"/><p className="text-xs font-semibold">{g.label}</p><Badge tone="slate">{g.items.length}</Badge></div>
           <div className="flex flex-wrap gap-1.5">{g.items.map((it:any)=><Link key={it.id} href={`/${org}${it.href}`} className="max-w-[220px] truncate rounded border divider px-2 py-1 text-[11px] text-ink-700 hover:bg-brand-50 hover:text-brand-700 dark:bg-ink-800 dark:text-slate-300">{it.title||it.number}</Link>)}</div></div>)}</div>}

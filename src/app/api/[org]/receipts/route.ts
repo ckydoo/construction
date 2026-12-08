@@ -1,3 +1,5 @@
+import {receiptReplayExists} from '@/lib/receipt-replay';
+import {receiptFormErrors} from '@/lib/receipt-form-validation';
 /* Pending migration and integration QA. Creates a receipt and allocations as
  * one database transaction. No emails, external payment or bank transfer. */
 import { NextResponse } from 'next/server';
@@ -18,6 +20,8 @@ export async function POST(req:Request,{params}:Ctx){
  if(!hasServiceKey())return fail('Receipt service is unavailable.',503);
  const body=await req.json().catch(()=>null); const r=body?.receipt;
  if(!uuid(body?.requestId)||!r||typeof r!=='object'||!Array.isArray(body.allocations)||body.allocations.length>100)return fail('Invalid receipt request.',400);
+ const fieldErrors=receiptFormErrors(r,body.allocations.map((line:any)=>({invoiceId:line?.invoiceId||'',amount:line?.amount||''})));
+ if(Object.keys(fieldErrors).length)return NextResponse.json({error:'Please correct the payment details.',errors:fieldErrors},{status:400});
  const name=typeof r.name==='string'?r.name.trim():''; const clientId=typeof r.clientId==='string'?r.clientId:'';
  const currency=typeof r.currency==='string'?r.currency.trim().toUpperCase():'';
  const method=typeof r.method==='string'?r.method:''; const paymentDate=typeof r.paymentDate==='string'?r.paymentDate:'';
@@ -35,13 +39,13 @@ export async function POST(req:Request,{params}:Ctx){
   if(!invoice)return fail('Invoice not found or not accessible.',403);
   const invStatus=String(invoice.status||'').toUpperCase();
   if(['DRAFT','VOID'].includes(invStatus))return fail('This invoice has not been issued yet, or it is void. Only issued invoices can be settled.',422);
-  if(invStatus==='PAID')return fail('This invoice is already settled.',422);
+  if(invStatus==='PAID'&&!await receiptReplayExists(a.orgId,a.userId,body.requestId))return fail('This invoice is already settled.',422);
   if(String(invoice.clientId||'')&&String(invoice.clientId)!==clientId)return fail('This invoice belongs to a different client than the receipt.',422);
   const invoiceCurrency=String(invoice.currency||'').toUpperCase();
   if(invoiceCurrency&&invoiceCurrency!==currency)return fail(`This receipt is in ${currency} but the invoice is in ${invoiceCurrency}. Allocate in the same currency.`,422);
   let outstanding:bigint;try{outstanding=cents(String(invoice.total))-cents(String(invoice.amountPaid||'0'));}catch{outstanding=0n;}
   if(outstanding<0n)outstanding=0n;
-  if(n>outstanding)return fail(`This allocation is more than the invoice's outstanding balance (${decimal(outstanding)} ${invoiceCurrency||currency}).`,422);
+  if(n>outstanding&&!await receiptReplayExists(a.orgId,a.userId,body.requestId))return fail(`This allocation is more than the invoice's outstanding balance (${decimal(outstanding)} ${invoiceCurrency||currency}).`,422);
   lines.push({invoiceId:x.invoiceId,amountMinor:Number(n)});
  }
  const allocatedTogether=cents(r.amount);let allocationTotal=0n;for(const l of lines){allocationTotal+=BigInt(l.amountMinor);}if(allocationTotal>allocatedTogether)return fail('The allocations add up to more than the receipt amount.',422);

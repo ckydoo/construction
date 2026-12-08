@@ -9,6 +9,7 @@ import AIPlanTasks from './AIPlanTasks';
 import AIHelp from './AIHelp';
 import AskMyla from './AskMyla';
 import {mylaResources} from '@/lib/ask-myla';
+import {aiSubscriptionAllowed} from '@/lib/ai-entitlement';
 type AssistantTab=AIMode|'ask';
 const TAB_LABELS:Record<string,string>={...Object.fromEntries(Object.entries(AI_MODES).map(([k,v])=>[k,v.label])),ask:'Ask Myla'};
 export default function AIAssistant({org}:{org:string}){
@@ -16,6 +17,7 @@ export default function AIAssistant({org}:{org:string}){
   const [selected,setSelected]=useState<AssistantTab|null>(null),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[pending,setPending]=useState<AssistantTab|null>(null);
   if(error)return <p role="alert">Workspace permissions could not load. Refresh and try again.</p>;
   if(!meta)return <p className="muted">Loading workspace…</p>;
+  if(!aiSubscriptionAllowed(meta.billing?.status))return null;
   const readable=mylaResources(meta.role,meta.config);
   const writable=meta.billing?.writable!==false&&!meta.billing?.readOnly;
   const modes:AssistantTab[]=[...(readable.length?['ask' as const]:[]),...(writable?visibleAIModes(meta.role,meta.config):[])];

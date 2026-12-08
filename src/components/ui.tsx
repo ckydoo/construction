@@ -1,6 +1,6 @@
 'use client';
 import * as Lucide from '@/components/lucide';
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { toneFor } from '@/lib/resources';
 import Overlay from './Overlay';
 
@@ -41,11 +41,13 @@ export function CardHead({title,subtitle,action}:{title:React.ReactNode;subtitle
     <div><h3 className="card-title">{title}</h3>{subtitle&&<p className="caption mt-0.5">{subtitle}</p>}</div>{action}
   </div>;
 }
-export function Field({label,required,error,hint,children,wide}:{label:string;required?:boolean;error?:string;hint?:string;children:React.ReactNode;wide?:boolean}){
-  return <div className={wide?'sm:col-span-2':''}>
+export function Field({label,required,error,hint,children,wide,fieldKey}:{label:string;required?:boolean;error?:string;hint?:string;children:React.ReactNode;wide?:boolean;fieldKey?:string}){
+  const wrapper=useRef<HTMLDivElement>(null);const id=useId();
+  useEffect(()=>{if(!fieldKey)return;const control=wrapper.current?.querySelector<HTMLElement>('input,select,textarea,[role="combobox"],button');if(!control)return;if(!control.id)control.id=`${id}-control`;wrapper.current?.querySelector('label')?.setAttribute('for',control.id);control.setAttribute('aria-invalid',String(!!error));if(error)control.setAttribute('aria-describedby',`${id}-error`);else if(control.getAttribute('aria-describedby')===`${id}-error`)control.removeAttribute('aria-describedby');},[error,id,children,fieldKey]);
+  return <div ref={wrapper} data-field-key={fieldKey} className={wide?'sm:col-span-2':''}>
     <label className="label">{label}{required&&<span className="ml-1 text-red-500">*</span>}</label>
     {children}
-    {error?<p className="mt-1 text-xs text-red-600 dark:text-red-400">{error}</p>:hint?<p className="caption mt-1">{hint}</p>:null}
+    {error?<p id={`${id}-error`} className="mt-1 text-xs text-red-600 dark:text-red-400">{error}</p>:hint?<p className="caption mt-1">{hint}</p>:null}
   </div>;
 }
 export function Skeleton({className=''}:{className?:string}){ return <div className={`skeleton ${className}`}/>; }

@@ -28,12 +28,14 @@ export function initialValues(def:ResourceDef, row?:any, defaultProjectId?:strin
   return v;
 }
 
-export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defaultProjectId,submitting,serverErrors,org}:{
+export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defaultProjectId,submitting,serverErrors,org,reviewOnly=false,prefill}:{
   def:ResourceDef; open:boolean; onClose:()=>void; onSubmit:(v:Record<string,any>)=>void;
-  initial?:any; refs:RefOptions; defaultProjectId?:string; submitting?:boolean; serverErrors?:Record<string,string>; org:string;
+  initial?:any; refs:RefOptions; defaultProjectId?:string; submitting?:boolean; serverErrors?:Record<string,string>; org:string; reviewOnly?:boolean; prefill?:Record<string,unknown>;
 }){
   const [values,setValues]=useState<Record<string,any>>({});
   const [errors,setErrors]=useState<Record<string,string>>({});
+  const formRef=useRef<HTMLFormElement>(null);
+  const focusPending=useRef(false);
   const [moreOpen,setMoreOpen]=useState(false);
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const config:ConfigLike|undefined=meta?.config;
@@ -45,7 +47,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     if(!open){ formSession.current.open=false; return; }
     if(!formSession.current.open){
       formSession.current={open:true,waitingForTax:!initial && meta?.config?.tax===undefined,taxEdited:false};
-      setValues(initialValues(def,initial,defaultProjectId,meta?.config?.tax));
+      setValues({...initialValues(def,initial,defaultProjectId,meta?.config?.tax),...prefill});
       setMoreOpen(!!initial);
       setErrors({});
     } else if(formSession.current.waitingForTax && meta?.config?.tax!==undefined){
@@ -53,8 +55,8 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
       if(!formSession.current.taxEdited && def.fields.some(f=>f.key==='vatPct'))
         setValues(v=>({...v,vatPct:taxDefault(meta.config.tax)}));
     }
-  },[open,initial,def,defaultProjectId,meta?.config?.tax]);
-  useEffect(()=>{ if(serverErrors) setErrors(serverErrors); },[serverErrors]);
+  },[open,initial,def,defaultProjectId,meta?.config?.tax,prefill]);
+  useEffect(()=>{ if(serverErrors){focusPending.current=true;setErrors(serverErrors);} },[serverErrors]);
   const set=(k:string,v:any)=>{ if(k==='vatPct') formSession.current.taxEdited=true; setValues(s=>{
     const next={...s,[k]:v};
     if(def.id==='tasks'&&(k==='plannedStart'||k==='plannedEnd')){ const a=String(next.plannedStart||''),b=String(next.plannedEnd||''); const ok=(x:string)=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(new Date(`${x}T00:00:00Z`).valueOf()); if(ok(a)&&ok(b)){ const days=Math.round((Date.parse(`${b}T00:00:00Z`)-Date.parse(`${a}T00:00:00Z`))/86400000)+1; if(days>=1) next.duration=days; } }
@@ -67,15 +69,28 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     // an invalid task is never optimistically added to the list.
     const invariants=recordInvariantErrors(def.id, values);
     for(const k of Object.keys(invariants)) if(!(k in err)) err[k]=invariants[k];
-    setErrors(err); if(Object.keys(err).length) return;
+    focusPending.current=true;setErrors(err); if(Object.keys(err).length) return;
     const payload=Object.fromEntries(Object.entries(values).filter(([k])=>fields.some(f=>f.key===k)));
     onSubmit(payload);
   };
   const grouped=useMemo(()=>splitFormFields(def.id,fields),[def.id,fields]);
   const moreHasErrors=grouped.more.some(f=>!!errors[f.key]);
   useEffect(()=>{ if(moreHasErrors) setMoreOpen(true); },[moreHasErrors,errors]);
+  useEffect(()=>{
+    if(!open||!focusPending.current||!Object.keys(errors).length)return;
+    if(moreHasErrors&&!moreOpen)return;
+    const frame=requestAnimationFrame(()=>{
+      const form=formRef.current;if(!form)return;
+      const field=Array.from(form.querySelectorAll<HTMLElement>('[data-field-key]')).find(el=>!!errors[el.dataset.fieldKey||'']);
+      const control=field?.querySelector<HTMLElement>('input:not([disabled]),select:not([disabled]),textarea:not([disabled]),button:not([disabled]),[tabindex="0"]');
+      const target=control||form.querySelector<HTMLElement>('[role="alert"]');
+      target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest',behavior:'auto'});
+      focusPending.current=false;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[errors,open,moreHasErrors,moreOpen]);
   function renderField(f:Field){
-    return <FWrap key={f.key} label={f.label} required={f.required} error={errors[f.key]} hint={f.hint} wide={f.wide||f.type==='tags'||f.type==='items'}>{control(f)}</FWrap>;
+    return <FWrap key={f.key} fieldKey={f.key} label={f.label} required={f.required} error={errors[f.key]} hint={f.hint} wide={f.wide||f.type==='tags'||f.type==='items'}>{control(f)}</FWrap>;
   }
 
   function control(f:Field){
@@ -100,10 +115,10 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
       default: return <input className={common} type={f.type==='email'?'email':f.type==='phone'?'tel':'text'} value={v??''} onChange={e=>set(f.key,e.target.value)} placeholder={f.placeholder||`Enter ${f.label.toLowerCase()}`}/>;
     }
   }
-  return <Drawer open={open} onClose={onClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
-    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{initial?'Save changes':`Create ${def.singular}`}</Button></div></div>}>
-    <form onSubmit={submit} className="grid gap-4 px-4 py-4 sm:grid-cols-2">
-      {errors._&&<p role="alert" className="text-sm text-red-600 sm:col-span-2">{errors._}</p>}
+  return <Drawer open={open} onClose={onClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={reviewOnly?'Prepare fields for review. This step does not save the record.':initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
+    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{reviewOnly?'Review proposal':initial?'Save changes':`Create ${def.singular}`} </Button></div></div>}>
+    <form ref={formRef} noValidate onSubmit={submit} className="grid gap-4 px-4 py-4 sm:grid-cols-2">
+      {Object.keys(errors).length>0&&<div role="alert" tabIndex={-1} className="rounded-md border border-red-300 p-3 text-sm text-red-700 sm:col-span-2"><p className="font-semibold">Complete the required information before continuing.</p><ul className="mt-1 list-disc pl-4">{Object.entries(errors).map(([key,message])=><li key={key}>{message}{def.fields.some(f=>f.key===key&&f.type==='ref')&&!fields.some(f=>f.key===key)?' Enable the linked module in Settings, or ask an administrator.':''}</li>)}</ul></div>}
       {grouped.main.map(renderField)}
       {grouped.more.length>0&&<details className="rounded-lg border divider sm:col-span-2" open={moreOpen} onToggle={e=>setMoreOpen(e.currentTarget.open)}>
         <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">More details <span className="font-normal muted">· optional</span></summary>

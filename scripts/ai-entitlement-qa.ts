@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {aiSubscriptionAllowed,isWorkspaceAiApi} from '../src/lib/ai-entitlement';
+for(const s of ['trialing','trial_required','past_due','grace','switch_pending','cancelled','expired','',null,undefined])assert.equal(aiSubscriptionAllowed(s),false);
+for(const s of ['active','comped'])assert.equal(aiSubscriptionAllowed(s),true);
+for(const endpoint of ['ask','draft','quotation','tasks','actions','actions/draft','actions/proposal-id'])assert.equal(isWorkspaceAiApi(`/api/my-company/ai/${endpoint}`),true);
+for(const path of ['/api/my-company/records','/api/my-company/billing','/api/account/notifications','/my-company/ai'])assert.equal(isWorkspaceAiApi(path),false);
+const source=readFileSync('src/middleware.ts','utf8');
+assert.ok(source.includes("mode === 'off'&&!aiApi"),'billing off must not bypass AI check');
+assert.ok(source.includes('aiApi&&!aiSubscriptionAllowed(status)'));
+console.log('PASS AI entitlement statuses/path classification and middleware wiring. Not live middleware or deployment proof.');

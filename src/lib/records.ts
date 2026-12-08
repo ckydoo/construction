@@ -257,12 +257,13 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
   return { ok:true as const, row:toRow(rec) };
 }
 
-export async function updateRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, input:Record<string,any>, opts?:{ expectedStatus?:string }) {
+export async function updateRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, input:Record<string,any>, opts?:{ expectedStatus?:string; expectedUpdatedAt?:string }) {
   const sb = await supabase();
   const { data: existing } = await sb.from('records').select('*')
     .eq('id', id).eq('organization_id', orgId).eq('resource', def.id)
     .is('deleted_at', null).maybeSingle();
   if (!existing) return { ok:false as const, errors:{ _:'Record not found' } };
+  if(opts?.expectedUpdatedAt && existing.updated_at!==opts.expectedUpdatedAt)return {ok:false as const,errors:{_:'This record changed since review. Prepare a new proposal.'},status:409 as const};
   // Optional optimistic concurrency for approval actions: a second approver
   // cannot silently overwrite a decision that landed while they were reading.
   const expected = opts?.expectedStatus;
@@ -312,13 +313,17 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   return { ok:true as const, row:toRow(rec) };
 }
 
-export async function deleteRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string) {
+export async function deleteRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, expectedUpdatedAt?:string) {
   const sb = await supabase();
-  const { data: rec } = await sb.from('records').select('id,title,number')
+  const { data: rec } = await sb.from('records').select('id,title,number,updated_at')
     .eq('id', id).eq('organization_id', orgId).eq('resource', def.id).is('deleted_at', null).maybeSingle();
   if (!rec) return { ok:false as const, error:'Record not found' };
-  const { error } = await sb.from('records').update({ deleted_at: new Date().toISOString() }).eq('id', id);
-  if (error) dbError(error);
+  if(expectedUpdatedAt && rec.updated_at!==expectedUpdatedAt)return {ok:false as const,error:'This record changed since review. Prepare a new proposal.'};
+  let deletion=sb.from('records').update({deleted_at:new Date().toISOString()}).eq('id',id).eq('organization_id',orgId).eq('resource',def.id).is('deleted_at',null);
+  if(expectedUpdatedAt)deletion=deletion.eq('updated_at',expectedUpdatedAt);
+  const {data:deleted,error}=await deletion.select('id').maybeSingle();
+  if(error)dbError(error);
+  if(!deleted)return {ok:false as const,error:'The record changed or is no longer available. Nothing was deleted.'};
   await logActivity(orgId, userId, actor, 'DELETE', def.id, `Deleted ${def.singular.toLowerCase()} “${rec.title}” (${rec.number})`);
   return { ok:true as const };
 }

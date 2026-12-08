@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { evaluateDodoSettlement } from '../src/lib/dodo-settlement-policy';
+import type { VerifiedDodoPayment } from '../src/lib/dodo-payment-reconcile';
+const payment: VerifiedDodoPayment = {environment:'test',attemptId:'a',organizationId:'org',paymentId:'pay_1',subscriptionId:'sub_1',productId:'pdt_1',planId:'STARTER',amountMinor:600,taxMinor:0,periodStart:'2090-01-08T00:00:00Z',periodEnd:'2090-02-08T00:00:00Z'};
+const subscription = {organizationId:'org',planId:'STARTER',status:'trialing',cancelledAt:null,trialEndsAt:'2090-01-08T00:00:00Z',currentPeriodEnd:null};
+const invoice = {id:'invoice',organizationId:'org',planId:'STARTER',gateway:'dodo',status:'pending',currency:'USD',amountMinor:600,periodStart:payment.periodStart,periodEnd:payment.periodEnd,paymentId:null,invoiceKind:'subscription_prepay'};
+const base = {payment,subscription,invoice,overlappingInvoiceExists:false,now:new Date('2090-01-03T00:00:00Z')};
+assert.deepEqual(evaluateDodoSettlement(base),{kind:'settle',preserveTrial:true});
+assert.deepEqual(evaluateDodoSettlement({...base,now:new Date('2090-01-08T00:00:00Z')}),{kind:'settle',preserveTrial:false});
+function reason(input: Parameters<typeof evaluateDodoSettlement>[0], expected: string) { assert.deepEqual(evaluateDodoSettlement(input),{kind:'review',reason:expected}); }
+reason({...base,payment:{...payment,periodStart:'2090-01-03T00:00:00Z'},invoice:{...invoice,periodStart:'2090-01-03T00:00:00Z'}},'trial_period_mismatch');
+reason({...base,overlappingInvoiceExists:true},'overlapping_invoice');
+reason({...base,payment:{...payment,organizationId:'other'}},'binding_mismatch');
+reason({...base,invoice:{...invoice,status:'paid'}},'invoice_not_settleable');
+reason({...base,invoice:{...invoice,gateway:'paynow'}},'invoice_not_settleable');
+reason({...base,invoice:{...invoice,invoiceKind:'plan_adjustment'}},'invoice_not_settleable');
+reason({...base,payment:{...payment,amountMinor:601}},'amount_mismatch');
+reason({...base,invoice:{...invoice,periodEnd:'2090-02-09T00:00:00Z'}},'period_mismatch');
+reason({...base,subscription:{...subscription,cancelledAt:'2090-01-02T00:00:00Z'}},'subscription_not_settleable');
+const renewal = {...base,subscription:{...subscription,status:'active',currentPeriodEnd:payment.periodStart}};
+assert.deepEqual(evaluateDodoSettlement(renewal),{kind:'settle',preserveTrial:false});
+reason({...renewal,subscription:{...renewal.subscription,currentPeriodEnd:'2090-01-07T00:00:00Z'}},'renewal_period_mismatch');
+reason({...renewal,subscription:{...renewal.subscription,status:'cancelled'}},'subscription_not_settleable');
+reason({...renewal,subscription:{...renewal.subscription,currentPeriodEnd:null}},'renewal_period_mismatch');
+console.log('Dodo settlement policy checks passed');

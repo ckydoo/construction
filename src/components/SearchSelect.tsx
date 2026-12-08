@@ -37,7 +37,7 @@ export default function SearchSelect({
   useEffect(()=>{ setActive(0); },[debounced,open]);
 
   const locked = query ? `&${query.replace(/^&/,'')}` : '';
-  const {data:searchData,isFetching}=useQuery<{options:Opt[]}>({
+  const {data:searchData,isFetching,error:searchError,refetch:retrySearch}=useQuery<{options:Opt[]}>({
     queryKey:['refSearch',org,resource,debounced,pageSize,locked],
     queryFn:()=>apiGet(orgApi(org,`records/${resource}?mode=refs&limit=${pageSize}&q=${encodeURIComponent(debounced)}${locked}`)),
     enabled:mounted&&open,
@@ -102,7 +102,8 @@ export default function SearchSelect({
         {isFetching&&<Lucide.Loader2 size={12} className="animate-spin text-brand-500"/>}
       </div>
       <ul role="listbox" id={listId} aria-label={label||`Search ${resource}`}>
-        {options.length===0&&<li className="px-3 py-3 text-[12px] muted">{isFetching?'Searching…':'No matches — try a different word.'}</li>}
+        {searchError&&<li role="alert" className="p-3 text-sm">Search could not be loaded. <button type="button" className="underline" onClick={()=>retrySearch()}>Retry search</button></li>}
+        {!searchError&&options.length===0&&<li className="px-3 py-3 text-[12px] muted">{isFetching?'Searching…':'No matches — try a different word.'}</li>}
         {options.map((o,i)=><li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={o.value===value}
           onMouseDown={e=>{e.preventDefault();choose(o);}}
           onMouseEnter={()=>setActive(i)}

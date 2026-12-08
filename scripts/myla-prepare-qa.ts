@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
+import ts from 'typescript';
+import {RESOURCES} from '../src/lib/resources';
+import {MODULES} from '../src/lib/catalog';
+import {validateFields} from '../src/lib/field-validation';
+const require=createRequire(import.meta.url);
+let prior:any=null;
+const a:any={orgId:'tenant',userId:'owner',name:'Owner',role:'OWNER',temporaryPassword:false,config:{modules:MODULES.map(m=>m.id),resources:RESOURCES.map(r=>r.id)},billing:{access:true,writable:true}};
+const mods:any={'./auth':{},'./access':{buildScope:async()=>({kind:null})},'./records':{getRecord:async(_o:string,r:string,id:string)=>r==='clients'&&id==='target'?prior:null,validate:validateFields,validateRefs:async()=>({})}};
+const code=ts.transpileModule(readFileSync('src/lib/myla-actions.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const api:any={};new Function('require','exports',code)((id:string)=>mods[id]??require(id.startsWith('.')?resolve('src/lib',id):id),api);
+async function main(){
+ const base={operation:'create',resource:'clients',values:{name:'QA client'}};
+ const proposal=await api.prepareMylaAction(a,base);assert.equal(proposal.payload.name,'QA client');assert.equal(proposal.operation,'create');assert.equal(proposal.review.changes[0].after,'QA client');
+ await assert.rejects(()=>api.prepareMylaAction({...a,role:'VIEWER'},base));
+ await assert.rejects(()=>api.prepareMylaAction({...a,billing:{access:true,writable:false}},base));
+ await assert.rejects(()=>api.prepareMylaAction({...a,temporaryPassword:true},base));
+ await assert.rejects(()=>api.prepareMylaAction({...a,config:{modules:[],resources:['clients']}},base));
+ await assert.rejects(()=>api.prepareMylaAction(a,{...base,values:{name:'QA',sourceId:'invented'}}));
+ await assert.rejects(()=>api.prepareMylaAction(a,{...base,values:{name:''}}));
+ await assert.rejects(()=>api.prepareMylaAction(a,{...base,operation:'update',targetId:'foreign',expectedUpdatedAt:'v1'}));
+ prior={id:'target',name:'Before',title:'Before',number:'CLI-QA',status:'ACTIVE',updatedAt:'v1'};
+ const updated=await api.prepareMylaAction(a,{operation:'update',resource:'clients',targetId:'target',expectedUpdatedAt:'v1',values:{name:'After'}});
+ assert.deepEqual(updated.review.changes.find((c:any)=>c.label==='Client name')||updated.review.changes[0],{label:updated.review.changes[0].label,before:'Before',after:'After'});
+ await assert.rejects(()=>api.prepareMylaAction(a,{operation:'update',resource:'clients',targetId:'target',expectedUpdatedAt:'old',values:{name:'After'}}),/changed/);
+ const deleted=await api.prepareMylaAction(a,{operation:'delete',resource:'clients',targetId:'target',expectedUpdatedAt:'v1'});assert.deepEqual(deleted.payload,{});assert.match(deleted.review.warning,/soft-delete/);
+ console.log('PASS actual proposal preparation: validation, before/after review, no hidden fields, role/module/billing/temp-password checks, selected target and stale-version rejection. Database reads mocked.');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

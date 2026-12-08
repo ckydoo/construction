@@ -3,6 +3,7 @@
  * gate: Billing and meta remain reachable, every other org API/page is blocked
  * until the subscription is active. In shadow mode this adds zero DB queries. */
 import { NextResponse, type NextRequest } from 'next/server';
+import { aiSubscriptionAllowed, isWorkspaceAiApi, AI_UPGRADE_MESSAGE } from '@/lib/ai-entitlement';
 import { bearerCredential } from '@/lib/bearer-auth';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
@@ -12,7 +13,7 @@ const READ_ONLY_STATUSES = new Set(['past_due','grace','switch_pending']);
 const RESERVED = new Set([
   'api','auth','onboarding','login','register','setup','_next','favicon.ico',
   'webhooks','cron','qa','billing','invite','accept-invite','platform','maintenance',
-  'solutions','preview','reset-password','verify-email','legal',
+  'solutions','preview','reset-password','verify-email','legal','company',
 ]);
 const SAFE_METHODS = new Set(['GET','HEAD','OPTIONS']);
 
@@ -94,6 +95,22 @@ export async function middleware(request: NextRequest) {
     const admin = createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
+    if (session.data?.user) {
+      const {data:company,error:companyError}=await admin.from('organizations').select('id').eq('slug',slug0).maybeSingle();
+      if(companyError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
+      if(company){
+        const {data:membership,error:membershipError}=await admin.from('memberships').select('role').eq('organization_id',company.id).eq('user_id',session.data.user.id).maybeSingle();
+        if(membershipError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
+        if(membership){
+          const {data:lifecycle,error:lifecycleError}=await admin.from('company_lifecycle').select('state').eq('organization_id',company.id).maybeSingle();
+          if(lifecycleError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
+          if(lifecycle&&lifecycle.state!=='active'){
+            if(isApi0)return copyCookies(response,NextResponse.json({error:'This company is deactivated. An Owner or Admin can manage it from Company controls.',code:'COMPANY_DEACTIVATED'},{status:423,headers:{'Cache-Control':'no-store'}}));
+            return copyCookies(response,NextResponse.redirect(new URL(`/company/${encodeURIComponent(slug0)}`,request.url)));
+          }
+        }
+      }
+    }
     if (await maintenanceOn(admin)) {
       let isAdmin = false;
       if (session.data?.user) {
@@ -114,7 +131,8 @@ export async function middleware(request: NextRequest) {
   }
 
   const mode = billingMode();
-  if (mode === 'off') return response;
+  const aiApi=isWorkspaceAiApi(request.nextUrl.pathname);
+  if (mode === 'off'&&!aiApi) return response;
 
   const segments = request.nextUrl.pathname.split('/').filter(Boolean);
   const isApi = segments[0] === 'api';
@@ -123,7 +141,10 @@ export async function middleware(request: NextRequest) {
   if (!orgSlug || RESERVED.has(orgSlug)) return response;
   const billingPath = rest[0] === 'billing';
   const metaApi = isApi && rest[0] === 'meta';
-  if (billingPath || metaApi || request.method === 'OPTIONS') return response;
+  // The landing dashboard remains reachable; its UI shows a limited-access
+  // state when billing is blocked. This does not exempt any business API.
+  const dashboardPage = !isApi && rest.length === 1 && rest[0] === 'dashboard';
+  if (billingPath || metaApi || dashboardPage || request.method === 'OPTIONS') return response;
 
   if (mode === 'misconfigured') {
     return copyCookies(response, NextResponse.json({
@@ -150,6 +171,7 @@ export async function middleware(request: NextRequest) {
   const readOnly = READ_ONLY_STATUSES.has(status);
 
   if (isApi) {
+    if(aiApi&&!aiSubscriptionAllowed(status))return copyCookies(response,NextResponse.json({error:AI_UPGRADE_MESSAGE,code:'AI_PAID_PLAN_REQUIRED',billingUrl:`/${orgSlug}/billing`},{status:402,headers:{'Cache-Control':'no-store'}}));
     if (blocked || (readOnly && !SAFE_METHODS.has(request.method))) {
       return copyCookies(response, NextResponse.json({
         error: blocked ? 'A paid MYLA subscription is required. Your data has not been deleted.' : 'This workspace is read-only while payment is overdue.',

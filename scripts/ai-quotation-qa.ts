@@ -42,14 +42,13 @@ async function main(){
  const denyFetch=(async()=>{throw new Error('Network should not be reached');}) as typeof fetch;
  assert.equal((await edge(env,'Bearer user-test',denyFetch)).status,401);
  assert.equal((await edge({...env,OPENROUTER_API_KEY:''},'Bearer server-test',denyFetch)).status,503);
- assert.equal((await edge({...env,OPENROUTER_MODEL:'test/paid'},'Bearer server-test',denyFetch)).status,503);
  const body={orgId:'11111111-1111-1111-1111-111111111111',userId:'22222222-2222-2222-2222-222222222222',prompt:'Prepare a quotation for kitchen work',currency:'USD',rates:[]};
  let calls=0;
  const limited=(async()=>{calls++;return Response.json(false);}) as typeof fetch;
  assert.equal((await edge(env,'Bearer server-test',limited,body)).status,429);assert.equal(calls,1);
  const successful=(async(url:any,init:any)=>{
    if(String(url).includes('/rpc/'))return Response.json(true);
-   const sent=JSON.parse(init.body);assert.equal(sent.model,'test/model:free');assert.deepEqual(sent.provider.max_price,{prompt:0,completion:0});assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.max_tokens,2500);assert.equal(sent.tools,undefined);
+   const sent=JSON.parse(init.body);assert.equal(sent.model,'openai/gpt-4.1-mini');assert.deepEqual(sent.provider.max_price,{prompt:0.4,completion:1.6});assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.max_tokens,2500);assert.equal(sent.tools,undefined);
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});
  }) as typeof fetch;
  const explicit={...env,SUPABASE_SERVICE_ROLE_KEY:'different-runtime-key',MYLA_BACKEND_KEY:'configured-project-key'};
@@ -86,18 +85,38 @@ async function main(){
    const failed=await edge(env,'Bearer server-test',fetcher,{...body,task});
    assert.equal(failed.status,failure==='quota-unavailable'?503:502);
    assert.doesNotMatch(await failed.text(),/private|server-test|provider-test/);
-   assert.equal(providerCalls,failure==='quota-unavailable'?0:1);
+   assert.equal(providerCalls,failure==='quota-unavailable'?0:failure==='provider-throws'?2:1);
   }
  }
+ // Actual handler: bounded fallback with unchanged privacy, quota and price caps.
+ for(const firstStatus of [200,400,401,402,403,404,408,429,500,502,503,504]){
+  const models:string[]=[];let reservations=0;
+  const fetcher=(async(url:any,init:any)=>{
+   if(String(url).includes('/rpc/')){reservations++;return Response.json(true);}
+   const sent=JSON.parse(init.body);models.push(sent.model);
+   assert.deepEqual(sent.provider.max_price,models.length===1?{prompt:0.4,completion:1.6}:{prompt:0,completion:0});
+   assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);
+   assert.equal(sent.max_tokens,2500);assert.ok(init.signal);
+   if(models.length===1&&firstStatus!==200)return Response.json({error:'private provider detail'},{status:firstStatus});
+   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});
+  }) as typeof fetch;
+  const result=await edge(env,'Bearer server-test',fetcher,body);
+  const fallback=[402,404,408,429,500,502,503,504].includes(firstStatus);
+  assert.deepEqual(models,fallback?['openai/gpt-4.1-mini','nvidia/nemotron-3.5-super-vl:free']:['openai/gpt-4.1-mini']);
+  assert.equal(result.status,firstStatus===200||fallback?200:502);assert.equal(reservations,1);
+ }
+ let attempts=0;
+ const failedFallback=(async(url:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);attempts++;if(attempts===1)throw Error('transport');return Response.json({error:'private'},{status:404});}) as typeof fetch;
+ assert.equal((await edge(env,'Bearer server-test',failedFallback,body)).status,502);assert.equal(attempts,2);
  let defaultModel='';
  const defaultFetch=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);defaultModel=JSON.parse(init.body).model;return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});}) as typeof fetch;
- assert.equal((await edge({...env,OPENROUTER_MODEL:''},'Bearer server-test',defaultFetch,body)).status,200);assert.equal(defaultModel,'nvidia/nemotron-3.5-super-vl:free');
+ assert.equal((await edge({...env,OPENROUTER_MODEL:''},'Bearer server-test',defaultFetch,body)).status,200);assert.equal(defaultModel,'openai/gpt-4.1-mini');
  assert.equal((await edge(env,'Bearer server-test',denyFetch,{...body,task:'send-email'})).status,400);
  for(const task of ['project-plan','site-report','customer-message']){
   let reservations=0;
   const writer=(async(url:any,init:any)=>{
    if(String(url).includes('/rpc/')){assert.match(String(url),/reserve_ai_quotation$/);reservations++;return Response.json(true);}
-   const sent=JSON.parse(init.body);assert.deepEqual(JSON.parse(sent.messages[1].content),{request:body.prompt});assert.match(sent.messages[0].content,/No database access or tools/);assert.equal(sent.provider.max_price.prompt,0);assert.equal(sent.provider.allow_fallbacks,false);
+   const sent=JSON.parse(init.body);assert.deepEqual(JSON.parse(sent.messages[1].content),{request:body.prompt});assert.match(sent.messages[0].content,/No database access or tools/);assert.equal(sent.provider.max_price.prompt,0.4);assert.equal(sent.provider.allow_fallbacks,false);
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(writing)}}]});
   }) as typeof fetch;
   const res=await edge(env,'Bearer server-test',writer,{...body,task});assert.equal(res.status,200);assert.deepEqual(parseWritingDraft((await res.json()).suggestion),writing);assert.equal(reservations,1);
@@ -107,6 +126,11 @@ async function main(){
  assert.equal((await edge(env,'Bearer server-test',askFetcher,{...body,task:'ask',prompt:'jobs'})).status,200);
  assert.equal((await edge(env,'Bearer user-test',denyFetch,{...body,task:'ask'})).status,401);
  assert.equal((await edge(env,'Bearer server-test',limited,{...body,task:'ask'})).status,429);
+ const catalogue=[{id:'clients',label:'Clients',description:'Customer register'},{id:'inventory',label:'Stock',description:'Stock records'}];
+ const catalogueFetch=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);const sent=JSON.parse(init.body);assert.match(sent.messages[0].content,/Customer register/);assert.match(sent.messages[0].content,/Stock records/);assert.match(sent.messages[0].content,/Never guess a register/);return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({resource:'inventory',filter:'count',query:''})}}]});}) as typeof fetch;
+ assert.equal((await edge(env,'Bearer server-test',catalogueFetch,{...body,task:'ask',catalogue})).status,200);
+ const actionFetch=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);const sent=JSON.parse(init.body);assert.match(sent.messages[0].content,/explicitly supplied scalar/);assert.match(sent.messages[0].content,/evidence/);assert.match(sent.messages[0].content,/No database records/);assert.deepEqual(JSON.parse(sent.messages[1].content),{request:'Create client Example'});return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({targetQuery:'',changes:[{field:'name',value:'Example',evidence:'Example'}],questions:[]})}}]});}) as typeof fetch;
+ assert.equal((await edge(env,'Bearer server-test',actionFetch,{...body,task:'action-draft',prompt:'Create client Example',action:{operation:'create',resource:'clients',fields:[{key:'name',type:'text',label:'Company name'}]}})).status,200);
  console.log('AI quotation and writing modes QA passed: permissions, untrusted output, price provenance, draft-only handoff, proxy authentication, configuration and quota enforcement.');
 }
 main().catch(e=>{console.error(e);process.exit(1);});

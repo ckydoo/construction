@@ -132,6 +132,31 @@ export async function activatePaidInvoice(
     approval?: string | null;
   },
 ): Promise<BillingSubscription | null> {
+  // Opt-in only: migration and all gateway coordination must be verified before
+  // enabling this branch. Never fall back to non-atomic writes if RPC fails.
+  if (process.env.BILLING_ATOMIC_SETTLEMENT_ENABLED === 'true') {
+    const { data, error } = await supabaseAdmin().rpc('settle_verified_billing_invoice', {
+      p_org: invoice.organization_id, p_invoice: invoice.id, p_provider: opts.gateway,
+      p_expected_reference: invoice.reference, p_expected_amount: invoice.amount_usd,
+      p_expected_period_start: invoice.period_start, p_expected_period_end: invoice.period_end,
+      p_gateway_reference: opts.gatewayReference || null, p_transaction_token: opts.transactionToken || null,
+      p_wallet_subscription: opts.wallet?.subscriptionToken || null, p_wallet_customer: opts.wallet?.customerToken || null,
+      p_email: opts.email || null, p_raw_status: opts.rawStatus || null, p_approval: opts.approval || null,
+    });
+    if (error || (data !== 'applied' && data !== 'duplicate')) billingError('Payment settlement requires reconciliation.', 503);
+    const settled = await getSubscription(invoice.organization_id);
+    if (!settled) billingError('Subscription record not found after settlement.', 503);
+    if (data === 'applied') {
+      await notifyBilling(invoice.organization_id, 'Payment received',
+        invoice.metadata?.invoiceKind === 'plan_adjustment'
+          ? 'Your prorated plan adjustment is paid. No data was changed.'
+          : 'Your subscription payment has been recorded. Your business data was not changed.',
+        'SUCCESS', '/billing');
+      await recordBillingEvent(invoice.organization_id, 'payment_received', invoice.reference,
+        `Paid USD ${Number(invoice.amount_usd).toFixed(2)} through ${opts.gateway}.`);
+    }
+    return settled;
+  }
   const sub = await getSubscription(invoice.organization_id);
   if (!sub) billingError('Subscription record not found.', 404);
   if (invoice.status === 'paid') return sub;

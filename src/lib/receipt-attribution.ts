@@ -1,3 +1,4 @@
+import {readAllPages} from './read-all-pages';
 /* Receipt → project cash attribution (read-only).
  *
  * Money the client has paid must land on the job it settled:
@@ -142,32 +143,14 @@ export async function attributeReceiptsToProjects(
  *  even though settlement receipts are not created by the invoice conversion. */
 export async function allocatedReceiptsForInvoices(orgId: string): Promise<Map<string, { receiptId: string; amount: number }[]>> {
   const map = new Map<string, { receiptId: string; amount: number }[]>();
-  if (!hasServiceKey()) return map;
+  if (!hasServiceKey()) throw new Error('Payment links are unavailable.');
   const admin = supabaseAdmin();
-  const { data: batches, error: batchError } = await admin
-    .from('receipt_allocation_batches')
-    .select('id,receipt_id')
-    .eq('organization_id', orgId)
-    .is('reversed_at', null);
-  if (batchError || !batches?.length) return map;
-  const receiptOfBatch = new Map<string, string>(batches.map((b: any) => [String(b.id), String(b.receipt_id)]));
-  const batchIds = Array.from(receiptOfBatch.keys());
-  for (let i = 0; i < batchIds.length; i += 200) {
-    const chunk = batchIds.slice(i, i + 200);
-    const { data: lines, error: lineError } = await admin
-      .from('receipt_allocation_lines')
-      .select('batch_id,invoice_id,amount_minor')
-      .eq('organization_id', orgId)
-      .in('batch_id', chunk);
-    if (lineError) continue;
-    for (const l of lines || []) {
-      const receiptId = receiptOfBatch.get(String((l as any).batch_id));
-      if (!receiptId) continue;
-      const invoiceId = String((l as any).invoice_id);
-      const list = map.get(invoiceId) || [];
-      list.push({ receiptId, amount: num((l as any).amount_minor) / 100 });
-      map.set(invoiceId, list);
-    }
+  const batches=await readAllPages(()=>admin.from('receipt_allocation_batches').select('id,receipt_id').eq('organization_id',orgId).is('reversed_at',null));
+  const receiptOfBatch = new Map<string,string>(batches.map(b=>[String(b.id),String(b.receipt_id)]));
+  const ids=[...receiptOfBatch.keys()];
+  for(let i=0;i<ids.length;i+=100){
+    const lines=await readAllPages(()=>admin.from('receipt_allocation_lines').select('id,batch_id,invoice_id,amount_minor').eq('organization_id',orgId).in('batch_id',ids.slice(i,i+100)));
+    for(const line of lines){const receiptId=receiptOfBatch.get(String(line.batch_id));if(!receiptId)continue;const invoiceId=String(line.invoice_id);const list=map.get(invoiceId)||[];list.push({receiptId,amount:num(line.amount_minor)/100});map.set(invoiceId,list);}
   }
   return map;
 }

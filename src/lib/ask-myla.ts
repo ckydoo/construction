@@ -1,15 +1,24 @@
+import {RESOURCES} from './resources';
 import {canRead,ROLE_RULES} from './catalog';
 import {resourceFullyEnabled,type ConfigLike} from './module-visibility';
-export const MYLA_RESOURCES=['estimates','arInvoices','projects','tasks'] as const;
+export const MYLA_RESOURCES=RESOURCES.map(r=>r.id);
 export type MylaResource=typeof MYLA_RESOURCES[number];
-export const MYLA_LABELS:Record<MylaResource,string>={estimates:'Quotations',arInvoices:'Invoices',projects:'Jobs',tasks:'Tasks'};
+export const MYLA_LABELS:Record<MylaResource,string>={...Object.fromEntries(RESOURCES.map(r=>[r.id,r.label])),clients:'Clients',estimates:'Quotations',arInvoices:'Invoices',projects:'Jobs',tasks:'Tasks'};
+export function mylaCatalogue(allowed:MylaResource[]){return RESOURCES.filter(r=>allowed.includes(r.id)).map(r=>({id:r.id,label:MYLA_LABELS[r.id],description:r.description}));}
 export function mylaResources(role:string,config:ConfigLike):MylaResource[]{
   return Object.hasOwn(ROLE_RULES,role)?MYLA_RESOURCES.filter(r=>resourceFullyEnabled(config,r)&&canRead(role,r)):[];
 }
-export type MylaPlan={resource:MylaResource|null;filter:'recent'|'search'|'overdue'|'unpaid'|'awaiting';query:string};
+export type MylaPlan={resource:MylaResource|null;filter:'recent'|'search'|'overdue'|'unpaid'|'awaiting'|'count'|'prepare-create'|'prepare-update'|'prepare-delete';query:string};
 // Exact built-in prompts only: never silently drop extra user constraints.
 export function builtInMylaPlan(question:string):MylaPlan|null{
   const key=question.trim().toLowerCase().replace(/[?!.]+$/, '').trim();
+  const aliases:Record<string,MylaResource>={clients:'clients',customers:'clients',quotations:'estimates',quotes:'estimates',invoices:'arInvoices',jobs:'projects',projects:'projects',tasks:'tasks'};
+  for(const r of RESOURCES){aliases[r.label.toLowerCase()]=r.id;aliases[r.singular.toLowerCase()]=r.id;}
+  const action=key.match(/^(create|add|update|edit|delete|remove) (?:a |an |new )?(.+)$/);
+  if(action&&Object.hasOwn(aliases,action[2])){const verb=['create','add'].includes(action[1])?'create':['update','edit'].includes(action[1])?'update':'delete';return {resource:aliases[action[2]],filter:`prepare-${verb}`,query:''};}
+  const count = key.match(/^(?:how many (.+) do we have|count (.+))$/);
+  const noun=count?.[1]||count?.[2];
+  if(noun&&Object.hasOwn(aliases,noun))return {resource:aliases[noun],filter:'count',query:''};
   const plans:Record<string,MylaPlan>={
     'which invoices are overdue':{resource:'arInvoices',filter:'overdue',query:''},
     'show overdue tasks':{resource:'tasks',filter:'overdue',query:''},
@@ -38,23 +47,26 @@ export function mylaServiceFailure(status:number,body?:unknown){
   const providerMessages:Record<string,string>={
     MYLA_PROVIDER_REQUEST:'The AI service rejected the request format. Administrator attention is needed.',
     MYLA_PROVIDER_AUTH:'The AI service rejected its configured credential. Administrator attention is needed.',
-    MYLA_PROVIDER_ACCOUNT:'The AI service reported an account restriction. No paid fallback was attempted.',
+    MYLA_PROVIDER_ACCOUNT:'The AI service reported an account restriction. No additional paid retry was attempted.',
     MYLA_PROVIDER_POLICY:'The AI service blocked this request under its access policy.',
     MYLA_PROVIDER_ROUTING:'No AI endpoint matched the configured model and privacy requirements.',
     MYLA_PROVIDER_TIMEOUT:'The AI service timed out. Try again later.',
-    MYLA_PROVIDER_LIMIT:'The free AI service is rate-limited. This is separate from your workspace daily allowance; try again later.',
+    MYLA_PROVIDER_LIMIT:'The AI provider is rate-limited. This is separate from your workspace daily allowance; try again later.',
     MYLA_PROVIDER_UNAVAILABLE:'The AI service is temporarily unavailable.'
   };
   if(typeof providerCode==='string'&&Object.hasOwn(providerMessages,providerCode)){code=providerCode;message=providerMessages[providerCode];}
   return {code,error:`${message} Support code: ${code}. Nothing was saved or sent.`};
 }
 export function parseMylaPlan(raw:unknown):MylaPlan{
-  if(!raw||typeof raw!=='object')throw new Error('Please ask about quotations, invoices, jobs or tasks.');
+  if(!raw||typeof raw!=='object')throw new Error('Please name a register you can access and the record or count you need.');
   const p=raw as Record<string,unknown>;
+  if(Object.keys(p).some(k=>!['resource','filter','query'].includes(k)))throw new Error('Unsupported request constraints.');
   if(p.resource===null)return {resource:null,filter:'recent',query:''};
-  if(!MYLA_RESOURCES.includes(p.resource as MylaResource)||!['recent','search','overdue','unpaid','awaiting'].includes(String(p.filter)))throw new Error('Please ask about quotations, invoices, jobs or tasks.');
+  if(!MYLA_RESOURCES.includes(p.resource as MylaResource)||!['recent','search','overdue','unpaid','awaiting','count','prepare-create','prepare-update','prepare-delete'].includes(String(p.filter)))throw new Error('Please name a register you can access and the record or count you need.');
   const resource=p.resource as MylaResource,filter=p.filter as MylaPlan['filter'];
+  if(p.query!=null&&(typeof p.query!=='string'||p.query.length>80))throw new Error('Please shorten the record name or number.');
   if(filter==='unpaid'&&resource!=='arInvoices'||filter==='awaiting'&&resource!=='estimates'||filter==='overdue'&&!['arInvoices','tasks'].includes(resource))throw new Error('Try asking for overdue invoices or tasks, unpaid invoices, or quotations awaiting a decision.');
+  if(filter!=='search' && p.query != null && p.query !== '')throw new Error('This request combines unsupported filters.');
   const query=typeof p.query==='string'?p.query.replace(/[,()%*\\'"\r\n]/g,' ').replace(/\s+/g,' ').trim().slice(0,80):'';
   if(filter==='search'&&query.length<2)throw new Error('Include a record number or a few words from its name.');
   return {resource,filter,query};
@@ -72,7 +84,7 @@ export function matchesMylaPlan(row:Record<string,any>,plan:MylaPlan,today:strin
 export function mylaRecordLink(org:string,resource:MylaResource,id:string){
   return resource==='projects'?`/${encodeURIComponent(org)}/projects/${encodeURIComponent(id)}`:`/${encodeURIComponent(org)}/m/${resource}?open=${encodeURIComponent(id)}`;
 }
-export type MylaAnswer={answer:string;note?:string;checkedAt:string;records:{id:string;title:string;number:string;status:string;href:string;date?:string}[];register?:{label:string;href:string}};
+export type MylaAnswer={actionIntent?:{resource:string;operation:'create'|'update'|'delete';request?:string};answer:string;note?:string;checkedAt:string;records:{id:string;title:string;number:string;status:string;href:string;date?:string;facts?:{label:string;value:string}[]}[];register?:{label:string;href:string}};
 
 /** Fail explicitly before inference: this lookup tool has no reconciled multi-register totals. */
 export function mylaFinancialSummaryUnavailable(question:string):string|null{
