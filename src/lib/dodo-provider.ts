@@ -30,6 +30,24 @@ export function createDodoReader(config: { environment: Environment; apiKey: str
   return {
     payment: (id: string) => get('payments', id),
     subscription: (id: string) => get('subscriptions', id),
+    // Exhaust the provider's bounded offset pages; never silently truncate a
+    // reconciliation result or treat a malformed page as an empty one.
+    listSubscriptionPayments: async (subscriptionId: string): Promise<unknown[]> => {
+      if (!/^sub_[A-Za-z0-9_-]{1,190}$/.test(subscriptionId)) throw new Error('Invalid Dodo subscription ID');
+      const all:unknown[]=[];
+      for (let page=0;page<50;page++) {
+        const query=new URLSearchParams({subscription_id:subscriptionId,page_size:'100',page_number:String(page)});
+        let response:Response;
+        try { response=await fetcher(`${base}/payments?${query}`,{method:'GET',headers:{Authorization:`Bearer ${config.apiKey}`,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(10000),redirect:'error'}); }
+        catch { throw new Error('Dodo payment list request failed'); }
+        if (!response.ok) throw new Error('Dodo payment list request failed');
+        let payload:any;try {payload=await response.json();}catch {throw new Error('Dodo payment list response was invalid');}
+        if (!Array.isArray(payload?.items) || payload.items.length>100) throw new Error('Dodo payment list response was invalid');
+        all.push(...payload.items);
+        if (payload.items.length<100) return all;
+      }
+      throw new Error('Dodo payment list exceeds reconciliation limit');
+    },
   };
 }
 
