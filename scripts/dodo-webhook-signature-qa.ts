@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { verifyDodoWebhookSignature } from '../src/lib/dodo-webhook-signature';
+
+const key = Buffer.from('test-only-key-for-dodo-webhooks');
+const body = Buffer.from('{"type":"payment.succeeded","data":{"amount":600}}\n');
+const id = 'msg_test';
+const timestamp = '1700000000';
+const signature = createHmac('sha256', key).update(`${id}.${timestamp}.`).update(body).digest('base64');
+const input = { body, id, timestamp, signature: `v1,${signature}`, secret: `whsec_${key.toString('base64')}`, nowSeconds: 1700000000 };
+assert.equal(verifyDodoWebhookSignature(input), true);
+assert.equal(verifyDodoWebhookSignature({ ...input, signature: `v1,${Buffer.alloc(32).toString('base64')} v1,${signature}` }), true);
+assert.equal(verifyDodoWebhookSignature({ ...input, body: Buffer.from(body.toString().trim()) }), false);
+assert.equal(verifyDodoWebhookSignature({ ...input, id: 'other' }), false);
+assert.equal(verifyDodoWebhookSignature({ ...input, nowSeconds: 1700000301 }), false);
+assert.equal(verifyDodoWebhookSignature({ ...input, nowSeconds: 1699999699 }), false);
+assert.equal(verifyDodoWebhookSignature({ ...input, secret: 'not base64!' }), false);
+assert.equal(verifyDodoWebhookSignature({ ...input, signature: `v2,${signature}` }), false);
+assert.equal(verifyDodoWebhookSignature({ ...input, signature: null }), false);
+console.log('Dodo webhook signature checks passed');
