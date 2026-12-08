@@ -1,13 +1,19 @@
 import { NextResponse } from 'next/server';
 import { billingAdmin, billingConfigPublic, billingFailure, billingMutationError } from '@/lib/billing-api';
 import {
-  billingConfig, getInvoices, getSubscription, iso, notifyBilling,
+  billingConfig, getInvoices, getSubscription, invoiceGateway, iso, notifyBilling,
   publicBilling, recordBillingEvent, upsertSubscription,
 } from '@/lib/billing';
 import { cancelSubscription, createSubscriptionInvoice, startNoCardTrial } from '@/lib/billing-lifecycle';
 import { cancelOpenPlanChange, requestPlanChange } from '@/lib/billing-plan-change';
 import { revokeDpoCard } from '@/lib/dpo-billing';
 import { isPlanId } from '@/lib/billing-plans';
+import { hasProviderCheckout, CHECKOUT_SWITCH_BLOCKED } from '@/lib/billing-checkout-safety';
+import { dodoLiveConfig } from '@/lib/dodo-live-config';
+import { createDodoLiveClient } from '@/lib/dodo-provider';
+import { dodoLiveBillingStore } from '@/lib/dodo-live-billing-store';
+import { cancelDodoAtPeriodEnd } from '@/lib/dodo-live-cancellation';
+import { supabaseAdmin } from '@/lib/supabase';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,6 +40,9 @@ export async function POST(req: Request, { params }: Ctx) {
     const action = String(b.action || '');
     const sub = await getSubscription(a.orgId);
     if (!sub) return NextResponse.json({ error: 'Billing subscription not found.' }, { status: 404 });
+    // Legacy actions cannot safely switch or cancel a Dodo mandate.
+    if (sub.gateway === 'dodo' && ['setGatewayPreference','setPaynowPreference','changePlan','cancelPlanChange'].includes(action))
+      return NextResponse.json({ error: 'This subscription requires Dodo reconciliation before changes can be made.' }, { status: 409 });
 
     if (action === 'selectPlan') {
       if (!isPlanId(b.planId)) return NextResponse.json({ error: 'Choose Starter, Pro or Enterprise.' }, { status: 400 });
@@ -59,15 +68,19 @@ export async function POST(req: Request, { params }: Ctx) {
         return NextResponse.json({ error: 'DPO fallback credentials are not configured; Paynow remains the primary gateway.' }, { status: 409 });
       if (!['trial_required','trialing','grace'].includes(sub.status) || sub.last_payment_at)
         return NextResponse.json({ error: 'The payment rail can only be selected before the first paid period.' }, { status: 409 });
-      const next = await upsertSubscription(a.orgId, {
-        paynow_preferred: preference === 'paynow',
-        metadata: { ...(sub.metadata || {}), gatewayPreference: preference },
-      });
-      // Reissue any uninitiated prepay invoice on the newly selected rail.
-      // Billing history is retained; a cancelled invoice is never deleted.
       const invoices = await getInvoices(a.orgId, 100);
       const prepay = invoices.find(i => i.status === 'pending'
         && i.metadata?.prepayAfterTrial === true && i.metadata?.invoiceKind !== 'plan_adjustment');
+      const proposed = { ...sub, paynow_preferred: preference === 'paynow',
+        metadata: { ...(sub.metadata || {}), gatewayPreference: preference } };
+      // Check before updating the preference: changing it must not silently
+      // strand a still-payable checkout on the old provider.
+      if (prepay && prepay.gateway !== invoiceGateway(proposed) && hasProviderCheckout(prepay))
+        return NextResponse.json({ error: CHECKOUT_SWITCH_BLOCKED }, { status: 409 });
+      const next = await upsertSubscription(a.orgId, {
+        paynow_preferred: proposed.paynow_preferred, metadata: proposed.metadata,
+      });
+      // An uninitiated prepay invoice may be moved to the selected rail.
       if (prepay) {
         await createSubscriptionInvoice(next, prepay.period_start, {
           renewal: false, email: a.email,
@@ -106,6 +119,16 @@ export async function POST(req: Request, { params }: Ctx) {
     }
 
     if (action === 'cancel') {
+      if (sub.gateway === 'dodo') {
+        const cfg = dodoLiveConfig();
+        if (!cfg.ready) return NextResponse.json({error:'Dodo cancellation is not configured.'},{status:503});
+        const {data,error} = await supabaseAdmin().from('dodo_checkout_attempts')
+          .select('id,organization_id,product_id,subscription_id').eq('organization_id',a.orgId)
+          .eq('environment','live').in('state',['session_open','active']).maybeSingle();
+        if (error || !data?.subscription_id) return NextResponse.json({error:'The Dodo subscription needs reconciliation before cancellation.'},{status:409});
+        await cancelDodoAtPeriodEnd({id:data.id,organizationId:a.orgId,productId:data.product_id,subscriptionId:data.subscription_id},createDodoLiveClient(cfg.apiKey),dodoLiveBillingStore());
+        return NextResponse.json({ok:true,subscription:await getSubscription(a.orgId),message:'Cancellation is scheduled at the end of the paid period.'});
+      }
       const next = await cancelSubscription(sub);
       await revokeDpoCard(sub);
       return NextResponse.json({ ok: true, subscription: next });

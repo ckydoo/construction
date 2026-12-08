@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { verifyDodoWebhookSignature } from './dodo-webhook-signature';
 
 const MAX_BODY_BYTES = 256 * 1024;
-export type DodoInboxEvent = { environment: 'test'; event_id: string; event_type: string; payload: Record<string, unknown>; payload_sha256: string };
+export type DodoInboxEvent = { environment: 'test' | 'live'; event_id: string; event_type: string; payload: Record<string, unknown>; payload_sha256: string };
 export type DodoInboxStore = (event: DodoInboxEvent) => Promise<'inserted' | 'duplicate' | 'conflict'>;
 
 async function readBounded(req: Request): Promise<Buffer> {
@@ -24,10 +24,13 @@ async function readBounded(req: Request): Promise<Buffer> {
   } finally { reader.releaseLock(); }
 }
 
-/** Test-only durable intake. Without an explicitly supplied test processor and
+/** Durable intake. Defaults to test; live requires a separate key and processor.
+ * Without an explicitly supplied processor and
  * acknowledgement store it returns 503, even after persistence. */
 export async function ingestDodoTestWebhook(req: Request, config: {
   enabled: boolean; secret?: string; store: DodoInboxStore;
+  /** Default remains test. Live callers must explicitly select the live environment. */
+  environment?: 'test' | 'live';
   // The sandbox route supplies a processor that only records test observations.
   // A real billing settlement processor has not been implemented.
   process?: (event: DodoInboxEvent) => Promise<void>;
@@ -53,7 +56,7 @@ export async function ingestDodoTestWebhook(req: Request, config: {
   for (const key of ['payment_id', 'subscription_id']) {
     if (typeof data[key] === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(data[key] as string)) safeData[key] = data[key] as string;
   }
-  const inboxEvent: DodoInboxEvent = { environment: 'test', event_id: id, event_type: event.type as string,
+  const inboxEvent: DodoInboxEvent = { environment: config.environment || 'test', event_id: id, event_type: event.type as string,
     payload: { type: event.type, data: safeData }, payload_sha256: createHash('sha256').update(raw).digest('hex') };
   try {
     const result = await config.store(inboxEvent);

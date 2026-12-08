@@ -8,6 +8,7 @@
  * Stripe is no longer used because a Zimbabwe-registered entity cannot receive
  * native Stripe payouts. Historic Stripe columns are retained but never written. */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { hasProviderCheckout, CHECKOUT_SWITCH_BLOCKED } from './billing-checkout-safety';
 import { supabaseAdmin } from './supabase';
 import { appBaseUrl } from './email';
 import { adminUserIds, notifyUsersByCategory, orgSlug, queueCategoryEmails, type NotificationKind } from './notification-service';
@@ -19,7 +20,7 @@ import {
 } from './billing-plans';
 
 export type BillingMode = 'off' | 'qa' | 'live' | 'misconfigured';
-export type BillingGateway = 'none' | 'stripe' | 'paynow' | 'dpo' | 'mock';
+export type BillingGateway = 'none' | 'stripe' | 'paynow' | 'dpo' | 'mock' | 'dodo';
 export type BillingProvider = 'stripe' | 'paynow' | 'dpo' | 'mock';
 
 export type BillingSubscription = {
@@ -276,7 +277,7 @@ function normalizeStatus(value: unknown): BillingStatus {
   return allowed.includes(value as BillingStatus) ? value as BillingStatus : 'trial_required';
 }
 function normalizeGateway(value: unknown): BillingGateway {
-  return value === 'stripe' || value === 'paynow' || value === 'dpo' || value === 'mock' ? value : 'none';
+  return value === 'stripe' || value === 'paynow' || value === 'dpo' || value === 'mock' || value === 'dodo' ? value : 'none';
 }
 
 export function normalizeSubscription(row: any): BillingSubscription {
@@ -400,9 +401,9 @@ export async function findOrCreateInvoice(input: {
     if (existing.gateway === input.gateway || existing.status !== 'pending') {
       return { invoice: existing, created: false };
     }
-    // Gateway switched before checkout. Preserve history; reissue only if the
-    // first invoice was already sent to a gateway, otherwise move it safely.
-    if (!existing.hosted_url && !existing.poll_url && !existing.gateway_reference) {
+    // A locally cancelled invoice does not invalidate an external checkout.
+    // Never reissue it until the provider outcome has been reconciled.
+    if (!hasProviderCheckout(existing)) {
       return {
         invoice: await updateInvoice(existing.id, {
           gateway: input.gateway, plan_id: input.planId, amount_usd: amount,
@@ -411,11 +412,7 @@ export async function findOrCreateInvoice(input: {
         created: false,
       };
     }
-    await updateInvoice(existing.id, {
-      status: 'cancelled', cancelled_at: iso(new Date()),
-      failure_reason: 'Reissued on the selected payment rail',
-      metadata: { ...(existing.metadata || {}), reissuedAt: new Date().toISOString() },
-    });
+    billingError(CHECKOUT_SWITCH_BLOCKED, 409);
   }
 
   const stamp = start.slice(0, 7).replace('-', '');
@@ -467,9 +464,12 @@ export async function recordWebhookEvent(provider: BillingProvider, eventId: str
   return !data?.processed_at;
 }
 export async function markWebhookProcessed(provider: BillingProvider, eventId: string): Promise<void> {
-  await supabaseAdmin().from('billing_webhook_events')
+  // Never acknowledge delivery when persistence failed or the event disappeared.
+  // The provider can then retry, and the recorded event remains unprocessed.
+  const { data, error } = await supabaseAdmin().from('billing_webhook_events')
     .update({ processed_at: new Date().toISOString() })
-    .eq('provider', provider).eq('event_id', eventId);
+    .eq('provider', provider).eq('event_id', eventId).select('id').maybeSingle();
+  if (error || !data) throw new Error('Could not acknowledge billing webhook');
 }
 
 export async function recordBillingEvent(orgId: string, kind: string, dedupeKey: string | null, detail: string, payload: any = {}): Promise<void> {

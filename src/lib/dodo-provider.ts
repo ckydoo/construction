@@ -32,3 +32,19 @@ export function createDodoReader(config: { environment: Environment; apiKey: str
     subscription: (id: string) => get('subscriptions', id),
   };
 }
+
+/** Live mutation transport. Never automatically retry a cancellation: its
+ * outcome may be unknown. The caller must fetch and verify provider state. */
+export function createDodoLiveClient(apiKey:string,fetcher:Fetcher=fetch) {
+  if (!/^dodo_live_[^\s]+$/.test(apiKey)) throw new Error('A Dodo live-mode API key is required');
+  const reader=createDodoReader({environment:'live',apiKey,fetcher});
+  return {...reader,cancelAtPeriodEnd:async(subscriptionId:string):Promise<void>=>{
+    if (!/^sub_[A-Za-z0-9_-]{1,190}$/.test(subscriptionId)) throw new Error('Invalid Dodo subscription ID');
+    let res:Response;
+    try {res=await fetcher(`https://live.dodopayments.com/subscriptions/${subscriptionId}`,{
+      method:'PATCH',headers:{Authorization:`Bearer ${apiKey}`,Accept:'application/json','Content-Type':'application/json'},
+      body:JSON.stringify({cancel_at_next_billing_date:true}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000),
+    });}catch {throw new Error('Dodo cancellation outcome is unknown');}
+    if(!res.ok)throw new Error('Dodo cancellation outcome is unknown');
+  }};
+}

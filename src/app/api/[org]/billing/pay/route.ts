@@ -3,6 +3,7 @@ import { billingAdmin, billingFailure, billingMutationError } from '@/lib/billin
 import { getInvoices, getSubscription } from '@/lib/billing';
 import { startDpoCheckout } from '@/lib/dpo-billing';
 import { startPaynowCheckout } from '@/lib/paynow-billing';
+import { runGuardedBillingCheckout } from '@/lib/billing-checkout-guard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,17 +27,14 @@ export async function POST(req: Request, { params }: Ctx) {
     // fallback invoices (including the local mock) retain their own rail.
     const dpoInvoice = Boolean(invoice.metadata?.dpo)
       || invoice.gateway === 'dpo' || invoice.gateway === 'mock';
-    if (dpoInvoice) {
-      const result = await startDpoCheckout({
-        req, orgId: a.orgId, slug: a.orgSlug, planId: invoice.plan_id,
-        email: a.email, name: a.name, invoice, sub,
-      });
-      return NextResponse.json({ ok: true, ...result });
-    }
-    const result = await startPaynowCheckout({
-      req, orgId: a.orgId, slug: a.orgSlug, planId: invoice.plan_id,
-      email: a.email, invoice, sub,
-    });
+    const create = () => dpoInvoice
+      ? startDpoCheckout({req, orgId:a.orgId, slug:a.orgSlug, planId:invoice.plan_id, email:a.email, name:a.name, invoice, sub})
+      : startPaynowCheckout({req, orgId:a.orgId, slug:a.orgSlug, planId:invoice.plan_id, email:a.email, invoice, sub});
+    // Disabled by default until historical links/mandates and automatic DPO
+    // renewals are covered. Never fall back to an unguarded checkout on error.
+    const result = process.env.BILLING_RAIL_GUARD_ENABLED === 'true'
+      ? await runGuardedBillingCheckout({organizationId:a.orgId,invoiceId:invoice.id,gateway:invoice.gateway as 'paynow'|'dpo'|'mock',create})
+      : await create();
     return NextResponse.json({ ok: true, ...result });
   } catch (e) { return billingFailure(e); }
 }

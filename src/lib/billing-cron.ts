@@ -37,6 +37,22 @@ export async function runBillingSweep(now = new Date()): Promise<SweepCounts> {
     counts.scanned++;
     try {
       const orgId = String(raw.organization_id);
+      // Dodo renews externally: the legacy sweep must not create Paynow/DPO
+      // invoices or charges for that workspace. Lifecycle reconciliation is
+      // required separately before Dodo can be enabled.
+      if (raw.gateway === 'dodo') {
+        // Never create a second gateway invoice for a Dodo mandate. If a
+        // scheduled cancellation reaches the end of the paid period before a
+        // terminal provider observation, lock access pending reconciliation;
+        // do not claim the mandate ended or release its checkout fence.
+        const end = raw.current_period_end ? new Date(raw.current_period_end) : null;
+        if (raw.cancelled_at && end && Number.isFinite(end.getTime()) && end <= now && raw.status === 'active') {
+          const terminal = ['cancelled','expired'].includes(raw.metadata?.dodoTerminalStatus);
+          await upsertSubscription(orgId, {status:terminal ? 'cancelled' : 'locked'});
+          if (!terminal) counts.locked++;
+        }
+        continue;
+      }
       counts.planChangesApplied += await applyDuePlanChanges(orgId, now);
       let sub = await getSubscription(orgId);
       if (!sub) continue;
