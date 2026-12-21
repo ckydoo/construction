@@ -1,4 +1,4 @@
-import { quoteAwardErrors, quoteAwardScope } from '@/lib/quote-award';
+import { quoteAwardErrors, quoteAwardScope, quoteAwardSourceIssues } from '@/lib/quote-award';
 /* "Convert to…" — the continuous commercial flow.
  *
  * GET  returns the 9-stage chain for this record, which stages are already
@@ -145,6 +145,7 @@ export async function GET(_req: Request, { params }: Ctx) {
       const existing = children.find(c => c.resource === r.to);
       return {
         blockedReason: existing ? null : conversionBlockReason(a.role,r,a.billing,a.temporaryPassword),
+        awardIssues: r.id === 'quote-to-job' && !existing ? quoteAwardSourceIssues(src) : [],
         id: r.id,
         to: r.to,
         label: r.label,

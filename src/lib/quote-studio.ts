@@ -85,12 +85,25 @@ const line = (
   ...(unit ? { unit } : {}),
 });
 
+export const QUOTE_VALID_DAYS = 30;
+/** Calendar date in the user's own time zone, as a date input expects it. */
+export function localDay(offsetDays = 0, from?: string): string {
+  const d = from ? new Date(`${from}T00:00:00`) : new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+/** A new quotation is dated today and valid for 30 days until someone changes it. */
+export function withDefaultDates(draft: QuoteDraft): QuoteDraft {
+  const submittedDate = draft.submittedDate || localDay();
+  return { ...draft, submittedDate, validUntil: draft.noExpiry ? '' : draft.validUntil || localDay(QUOTE_VALID_DAYS, submittedDate) };
+}
+
 export function blankQuoteDraft(): QuoteDraft {
-  return {
+  return withDefaultDates({
     name:'', clientId:'', leadId:'', workType:'Commercial building', currency:'USD',
     submittedDate:'', validUntil:'', status:'DRAFT', markup:15, revision:0, scope:'',
     items:[emptyQuoteLine('labour')],
-  };
+  });
 }
 
 export const BUILT_IN_QUOTE_TEMPLATES: QuoteTemplate[] = [
@@ -235,8 +248,13 @@ export function sanitiseTemplatePayload(raw: any): QuoteTemplatePayload {
 export function quoteDraftFromTemplate(template: QuoteTemplate, base?: QuoteDraft): QuoteDraft {
   const payload = sanitiseTemplatePayload(template.payload);
   const root = base || blankQuoteDraft();
+  // Keep the date in step with wording such as "Valid for 14 days", unless the
+  // user already chose their own date.
+  const days = Number(/valid for (\d{1,3}) days/i.exec(payload.scope)?.[1] || 0);
+  const untouched = !!root.submittedDate && root.validUntil === localDay(QUOTE_VALID_DAYS, root.submittedDate);
   return {
     ...root,
+    ...(days && untouched ? { validUntil: localDay(days, root.submittedDate) } : {}),
     submissionReviewed: false,
     name: payload.name,
     workType: payload.workType,
@@ -293,6 +311,16 @@ export function validateQuoteDraft(draft: QuoteDraft, requireClient = false): Re
   if (requireClient && !text(draft.clientId)) errors.clientId = 'Choose a client before marking this quote ready to send';
   if (!validQuoteLines(draft).length) errors.items = 'Add at least one priced line with a description, quantity and rate';
   return errors;
+}
+
+/** What is still missing before a quotation can be sent or awarded as a job. */
+export function quoteReadiness(draft: QuoteDraft): Record<string, string> {
+  return validateQuoteDraft({ ...draft, status: 'SUBMITTED' }, true);
+}
+
+/** The step where each problem is fixed. */
+export function quoteStepFor(key: string): number {
+  return key === 'items' || key === 'total' ? 2 : key === 'scope' ? 3 : key === 'submissionReviewed' || key === 'status' ? 4 : 1;
 }
 
 export function quoteStudioHref(org: string, mode: 'new'|'edit', id?: string) {

@@ -8,6 +8,7 @@ import LineItemsEditor from './LineItemsEditor';
 import { visibleFields, type ConfigLike } from '@/lib/module-visibility';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, orgApi } from '@/lib/client';
+import { financialTotalsPatch, normaliseLines } from '@/lib/financial';
 import { validateFields } from '@/lib/field-validation';
 import { recordInvariantErrors } from '@/lib/record-invariants';
 import { taxDefault, taxEnabled, taxVisibleFields } from '@/lib/tax-settings';
@@ -60,6 +61,8 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   const set=(k:string,v:any)=>{ if(k==='vatPct') formSession.current.taxEdited=true; setValues(s=>{
     const next={...s,[k]:v};
     if(def.id==='tasks'&&(k==='plannedStart'||k==='plannedEnd')){ const a=String(next.plannedStart||''),b=String(next.plannedEnd||''); const ok=(x:string)=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(new Date(`${x}T00:00:00Z`).valueOf()); if(ok(a)&&ok(b)){ const days=Math.round((Date.parse(`${b}T00:00:00Z`)-Date.parse(`${a}T00:00:00Z`))/86400000)+1; if(days>=1) next.duration=days; } }
+    // Show the same amounts the server works out from the lines when it saves.
+    if(k==='items'||(k==='vatPct'&&Array.isArray(next.items))) Object.assign(next,financialTotalsPatch(def.id,next,normaliseLines(next.items)));
     return next;
   }); setErrors(e=>{const n={...e};delete n[k];return n;}); };
   const submit=(e:React.FormEvent)=>{
@@ -117,7 +120,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   }
   return <Drawer open={open} onClose={onClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={reviewOnly?'Prepare fields for review. This step does not save the record.':initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
     footer={<div className="record-form-footer flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{reviewOnly?'Review proposal':initial?'Save changes':`Create ${def.singular}`} </Button></div></div>}>
-    <form ref={formRef} noValidate onSubmit={submit} className="grid gap-4 px-4 py-4 sm:grid-cols-2">
+    <form ref={formRef} noValidate onSubmit={submit} className="grid grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4 sm:grid-cols-2">
       {Object.keys(errors).length>0&&<div role="alert" tabIndex={-1} className="rounded-md border border-red-300 p-3 text-sm text-red-700 sm:col-span-2"><p className="font-semibold">Complete the required information before continuing.</p><ul className="mt-1 list-disc pl-4">{Object.entries(errors).map(([key,message])=><li key={key}>{message}{def.fields.some(f=>f.key===key&&f.type==='ref')&&!fields.some(f=>f.key===key)?' Enable the linked module in Settings, or ask an administrator.':''}</li>)}</ul></div>}
       {grouped.main.map(renderField)}
       {grouped.more.length>0&&<details className="rounded-lg border divider sm:col-span-2" open={moreOpen} onToggle={e=>setMoreOpen(e.currentTarget.open)}>

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { canRead } from '@/lib/catalog';
+import { canRead, canWrite } from '@/lib/catalog';
 import { apiGet, orgApi } from '@/lib/client';
 import { num, ago, pct, money } from '@/lib/format';
 import { resourceFullyEnabled, moduleEnabled, hrefVisible, auditResourceVisible } from '@/lib/module-visibility';
@@ -14,6 +14,7 @@ import QuickstartCard from '@/components/QuickstartCard';
 import { useDisplayCurrency, useDisplayMoney } from '@/components/DisplayCurrencyProvider';
 import {MobileActionTile} from '@/components/MobileDesign';
 import { usePlatformPublic } from '@/lib/use-platform-public';
+import { activityText } from '@/lib/activity-text';
 
 type OV = { kpis:Record<string,number>; wallets:{clientId:string;clientName:string;balance:number;currency:string}[]; projects:any[]; revenueSeries:{label:string;value:number}[]; costBreakdown:{label:string;value:number}[]; attention:any[]; notifications:any[]; audit:any[]; counts:Record<string,number>; currency:string };
 
@@ -36,6 +37,11 @@ export default function DashboardPage(){
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
   const mod=(id:string)=>moduleEnabled(config,id);
+  // The API already leaves out what a role may not read. Hide those figures too:
+  // a site supervisor should not be told the company has invoiced nothing.
+  const role=meta?.role||'';
+  const showFinance=mod('finance')&&canRead(role,'arInvoices');
+  const showWallets=mod('wallets')&&canRead(role,'arInvoices');
   // Starter workspaces do not have procurement/ordering switched on. Asking for
   // three-way match data before those sections exist produces a forbidden 403
   // and a noisy console error on an otherwise clean first-run dashboard.
@@ -62,12 +68,12 @@ export default function DashboardPage(){
       <div><h1 className="heading">Dashboard</h1>{display.preference&&<p className="caption mt-1">Viewing money in <span className="font-semibold text-brand-600 dark:text-brand-300">{display.currency}</span>; reports stay in {base}</p>}</div>
       <div className="flex items-center gap-2"><div className="flex rounded-md border divider bg-white p-0.5 dark:bg-ink-900">{(['3','6'] as const).map(p=><button key={p} onClick={()=>setPeriod(p)} className={`rounded px-2.5 py-1 text-xs font-medium ${period===p?'bg-slate-100 text-ink-900 dark:bg-ink-800 dark:text-white':'muted'}`}>{p}M</button>)}</div>
         <Button variant="ghost" size="icon" onClick={()=>refetch()}><Icon name="RefreshCw" size={16} className={isFetching?'animate-spin':''}/></Button>
-        {on('projects')&&<Link href={`/${org}/m/projects?new=1`}><Button variant="primary" size="sm" icon="Plus">New job</Button></Link>}</div>
+        {on('projects')&&canWrite(role,'projects')&&<Link href={`/${org}/m/projects?new=1`}><Button variant="primary" size="sm" icon="Plus">New job</Button></Link>}</div>
     </div>
     <nav aria-label="Everyday work" className="grid grid-cols-3 gap-3 lg:hidden">
       {[{id:'projects',label:'Your jobs',icon:'HardHat'},{id:'estimates',label:'Quotations',icon:'FileText'},{id:'timesheets',label:'Log time',icon:'Clock'}].filter(item=>on(item.id)&&!!meta?.role&&canRead(meta.role,item.id)).map(item=><MobileActionTile key={item.id} href={`/${org}/m/${item.id}`} label={item.label} icon={item.icon} compact/>)}
     </nav>
-    <QuickstartCard org={org} counts={data?.counts||null} config={config}/>
+    <QuickstartCard org={org} counts={data?.counts||null} config={config} role={role}/>
     {workQueue&&<Card className="flex flex-wrap items-center gap-3 border-brand-200 bg-brand-50/60 p-3.5 dark:border-brand-500/20 dark:bg-brand-500/5">
       <span data-testid="dashboard-my-work" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-brand-700 shadow-sm dark:bg-ink-900 dark:text-brand-300"><Icon name="Inbox" size={18}/></span>
       <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-ink-900 dark:text-white">{workQueue.summary.total ? `${num(workQueue.summary.total)} item${workQueue.summary.total===1?'':'s'} need a decision or close-out` : 'You are all caught up'}</p>
@@ -86,15 +92,15 @@ export default function DashboardPage(){
         <p className="mt-0.5 text-xs muted">{num(threeWay.summary.matched)} matched · {num(threeWay.summary.orphanBills)} bills without a PO · {num(threeWay.summary.orphanReceipts)} deliveries without a PO · workspace base {threeWay.base}</p></div>
       <Link href={`/${org}/three-way-match`} className="btn-outline btn-sm inline-flex items-center gap-1.5"><Icon name="ClipboardCheck" size={15}/>Open three-way match</Link>
     </Card>}
-    {showJobs&&<p className="text-xs muted">Open pipeline counts unconverted open enquiries and open quotations. Linked quotations replace their enquiry; alternatives for one enquiry use the largest open value in the workspace currency, not their sum.</p>}
-    {!isLoading&&totalRecords===0&&<Card><EmptyState icon="Database" title="Nothing here yet" description={demo?'Load demo data to look around, or start by adding your first client and job.':'Start by adding your first client and job.'} action={demo?<Link href={`/${org}/settings?tab=data`}><Button variant="primary" icon="Database">Load demo data</Button></Link>:<Link href={`/${org}/clients`}><Button variant="primary" icon="Plus">Add your first client</Button></Link>}/></Card>}
+    {showJobs&&totalRecords>0&&<p className="text-xs muted">Open pipeline counts unconverted open enquiries and open quotations. Linked quotations replace their enquiry; alternatives for one enquiry use the largest open value in the workspace currency, not their sum.</p>}
+    {!isLoading&&totalRecords===0&&<Card><EmptyState icon="Database" title="Nothing here yet" description={demo?'Load demo data to look around, or start by adding your first client and job.':canWrite(role,'clients')?'Start by adding your first client and job.':'Jobs and records shared with you will appear here.'} action={demo?<Link href={`/${org}/settings?tab=data`}><Button variant="primary" icon="Database">Load demo data</Button></Link>:on('clients')&&canWrite(role,'clients')?<Link href={`/${org}/m/clients?new=1`}><Button variant="primary" icon="Plus">Add your first client</Button></Link>:undefined}/></Card>}
     <Card className="overflow-hidden">
       <div className="grid grid-cols-2 gap-px bg-slate-200 sm:grid-cols-3 xl:grid-cols-5 dark:bg-ink-800">
         {on('projects')&&<Kpi loading={isLoading} label="Jobs running" value={num(k?.activeProjects)} sub={`${num(k?.pipelineProjects)} in bid/planning stage`}/>}
         {showJobs&&<Kpi loading={isLoading} label="Value of jobs" value={formatMoney(k?.contractValue,base,true)} sub={`${formatMoney(k?.awardedQuotesValue,base,true)} awarded · ${formatMoney((k?.pipelineValue ?? 0) + (k?.openQuotesValue ?? 0),base,true)} open pipeline`}/>}
-        {mod('finance')&&<Kpi loading={isLoading} label="Invoiced to date" value={formatMoney(k?.billed,base,true)} sub={`${formatMoney(k?.certifiedValue,base,true)} certified for payment`}/>}
-        {mod('finance')&&<Kpi loading={isLoading} label="Money owed to you" value={formatMoney(k?.outstanding,base,true)} sub={`${formatMoney(k?.payables,base,true)} you owe suppliers`}/>}
-        {mod('wallets')&&<Kpi loading={isLoading} label="Client money in hand" value={formatMoney(k?.walletBalance,base,true)} sub={`${formatMoney(k?.walletFunded,base,true)} set aside for jobs`}/>}
+        {showFinance&&<Kpi loading={isLoading} label="Invoiced to date" value={formatMoney(k?.billed,base,true)} sub={`${formatMoney(k?.certifiedValue,base,true)} certified for payment`}/>}
+        {showFinance&&<Kpi loading={isLoading} label="Money owed to you" value={formatMoney(k?.outstanding,base,true)} sub={`${formatMoney(k?.payables,base,true)} you owe suppliers`}/>}
+        {showWallets&&<Kpi loading={isLoading} label="Client money in hand" value={formatMoney(k?.walletBalance,base,true)} sub={`${formatMoney(k?.walletFunded,base,true)} set aside for jobs`}/>}
       </div>
     </Card>
     {!isLoading&&mod('wallets')&&(data?.wallets||[]).length>0&&<Card className="overflow-hidden"><CardHead title="Client wallets" subtitle="Money each client has paid in advance · every movement recorded" action={<Link href={`/${org}/wallets`} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">Manage wallets →</Link>}/>
@@ -103,7 +109,7 @@ export default function DashboardPage(){
         <div className="min-w-0 flex-1"><p className="truncate text-xs font-medium">{w.clientName}</p><p className="text-[10px] muted">Ready to put on jobs</p></div>
         <span className="text-[13px] font-semibold tabular-nums">{formatMoney(w.balance,w.currency)}</span></Link>)}</div></Card>}
     <div className="grid gap-4 lg:grid-cols-3">
-      {mod('finance')&&<Card className="lg:col-span-2 overflow-hidden"><CardHead title="Money billed" subtitle="Last 6 months · issued invoices (excludes drafts)" action={<Badge tone="green">{formatMoney(k?.billed,base,true)} total</Badge>}/>
+      {showFinance&&<Card className="lg:col-span-2 overflow-hidden"><CardHead title="Money billed" subtitle="Last 6 months · issued invoices (excludes drafts)" action={<Badge tone="green">{formatMoney(k?.billed,base,true)} total</Badge>}/>
         <div className="p-4 text-ink-500 dark:text-slate-400">{isLoading?<Skeleton className="h-[180px]"/>:series.length?<BarChart data={series} height={180} currency={base} personal/>:<EmptyState compact icon="BarChart3" title="No invoices yet"/>}</div></Card>}
       {on('projects')&&<Card className="overflow-hidden"><CardHead title="Where the money went" subtitle="Job actual cost · same basis as Job profitability"/>
         <div className="p-4">{isLoading?<div className="space-y-3">{Array.from({length:5}).map((_,i)=><Skeleton key={i} className="h-5"/>)}</div>:data?.costBreakdown?.length?<DonutChart data={data.costBreakdown} size={148} currency={base} personal/>:<EmptyState compact icon="PieChart" title="No recognised job costs"/>}</div></Card>}
@@ -125,7 +131,7 @@ export default function DashboardPage(){
       <Card className="lg:col-span-2 overflow-hidden"><CardHead title="Recent activity" subtitle="What changed and who did it"/>
         {isLoading?<TableSkeleton rows={5} cols={2}/>:<div className="divide-y divider">{audit.slice(0,7).map((a:any)=><div key={a.id} className="flex items-start gap-3 px-4 py-2.5">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[10px] font-semibold text-ink-600 dark:bg-ink-800 dark:text-slate-300">{a.actor.split(' ').map((w:string)=>w[0]).slice(0,2).join('')}</span>
-          <div className="min-w-0 flex-1"><p className="text-xs text-ink-800 dark:text-slate-200"><span className="font-semibold">{a.actor}</span> · {a.detail}</p><p className="mt-0.5 text-[11px] muted">{a.resource?.replace(/_/g,' ')} · {ago(a.createdAt)}</p></div>
+          <div className="min-w-0 flex-1"><p className="text-xs text-ink-800 dark:text-slate-200"><span className="font-semibold">{a.actor}</span> · {activityText(a.detail)}</p><p className="mt-0.5 text-[11px] muted">{a.resource?.replace(/_/g,' ')} · {ago(a.createdAt)}</p></div>
           <Badge tone={a.action==='DELETE'?'red':a.action==='APPROVE'?'green':'slate'}>{a.action}</Badge></div>)}</div>}</Card>
       <Card className="overflow-hidden"><CardHead title="Record counts" subtitle="How many records you have"/>
         <div className="grid grid-cols-2 gap-x-6 gap-y-3 p-4 sm:grid-cols-3">{isLoading?Array.from({length:6}).map((_,i)=><Skeleton key={i} className="h-8"/>):glance.map(([label,key])=><div key={key} className="flex items-center justify-between border-b divider pb-2"><span className="caption">{label}</span><span className="text-[13px] font-semibold tabular-nums">{num(data?.counts?.[key])}</span></div>)}</div></Card>

@@ -1,5 +1,6 @@
 import { recordInvariantErrors } from '@/lib/record-invariants';
 import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
+import { clientPricedLines, unitRate, QUOTE_INTERNAL_FIELDS } from '@/lib/client-pricing';
 import { taxEnabled } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
@@ -28,7 +29,8 @@ const safe = (v: unknown) => String(v ?? '')
   .replace(/[\u201C\u201D]/g, '"')
   .replace(/\u2022/g, '*')
   .replace(/\u00A0/g, ' ')
-  .replace(/[^\x20-\x7E\n]/g, '');
+  // The built-in PDF fonts cover Western European text, so keep m², °, é and €.
+  .replace(/[^\x20-\x7E\n\u00A1-\u00AC\u00AE-\u00FF\u20AC]/g, '');
 
 export async function GET(_req: Request, { params }: { params: Promise<{ org: string; resource: string; id: string }> }) {
   const { org, resource, id } = await params;
@@ -52,8 +54,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const showTax = taxEnabled(auth.config.tax);
   const docCfg = financialDocConfig(resource, showTax);
   const isFinancial = isFinancialDocument(resource);
-  const lines = documentLines(row, defn, showTax);
-  const totals = financialTotals(row, defn, lines, company);
+  const costLines = documentLines(row, defn, showTax);
+  const quoted = financialTotals(row, defn, costLines, company);
+  // Clients see selling prices, never the builder's cost and markup.
+  const lines = resource === 'estimates' ? clientPricedLines(costLines, quoted.total - quoted.tax) : costLines;
+  const totals = resource === 'estimates' ? financialTotals(row, defn, lines, company) : quoted;
   const docCurrency = totals.currency;
   const status = String(row.status || 'DRAFT').replace(/_/g, ' ');
   const docNo = String(row.number || (showTax && row.taxInvoiceNo) || row.tenderNo || row.certificateNo || row.vendorInvoiceNo || row.reference || '—');
@@ -72,7 +77,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const project = projectId && resourceFullyEnabled(auth.config, 'projects') ? await getRecord(auth.orgId, 'projects', projectId, scope) : null;
   const partyName = String(party?.name || party?.title || (resource==='apBills'?(row.supplierName||'Supplier missing — update this bill'):null) || (partyId ? String(partyId).slice(-8) : 'Valued client'));
   const organisation = String(party?.name || party?.title || company.displayName);
-  const partyAddress = [party?.address, party?.city].filter(Boolean).join(', ') || project?.location || company.address;
+  const partyAddress = [party?.address, party?.city].filter(Boolean).join(', ') || project?.location || (party ? '' : company.address);
   const projectName = String(project?.name || project?.title || (projectId ? String(projectId).slice(-8) : '—'));
   const projectSite = String(project?.location || '');
   const projectCode = String(project?.code || '');
@@ -106,6 +111,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     'reference', 'taxInvoiceNo', 'tenderNo', 'certificateNo', 'vendorInvoiceNo', 'deliveryNote', 'bankAccount',
     docCfg.dateKey || '', docCfg.amountKey || '', docCfg.netKey || '', docCfg.vatKey || '', docCfg.paidKey || '',
     docCfg.markupKey || '', defn.amountKey || '', defn.dateKey || '', ...docCfg.fallbackKeys,
+    ...(resource === 'estimates' ? QUOTE_INTERNAL_FIELDS : []),
   ]);
   const extraEntries: [string, string][] = [];
   for (const f of visibleFields(defn, auth.config)) {
@@ -120,7 +126,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     ['Organisation', organisation], ['Address', String(partyAddress)], ['Project', projectName],
     ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.noExpiry === true ? 'No expiry' : row.validUntil?date(row.validUntil):'Not set'):dueDate],
     ['Period ending', periodEnd], ['Reference', reference], ['Status', status],
-    ['Currency', docCurrency], ['Email', String(party?.email || company.email)], ['Phone', String(party?.phone || company.phone)],
+    ['Currency', docCurrency], ['Email', String(party ? party.email || '' : company.email)], ['Phone', String(party ? party.phone || '' : company.phone)],
   ].filter(([, v]) => !!v) as [string, string][];
 
   const pdf = await PDFDocument.create();
@@ -290,7 +296,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       for (const dl of descLines) { drawAt(dl, colX[1] + 4, ly, 8.5, font, INK); ly -= 11; }
       drawRight(String(Math.round(l.qty * 100) / 100), colX[2] + cols[2] - 4, y - 14, 8.5, font, INK);
       drawAt(String(l.unit || '—').slice(0, 12), colX[3] + 4, y - 14, 8, font, INK);
-      drawRight(money(l.unitPrice, docCurrency), colX[4] + cols[4] - 4, y - 14, 8.5, font, INK);
+      drawRight(unitRate(l.unitPrice, docCurrency), colX[4] + cols[4] - 4, y - 14, 8.5, font, INK);
       drawRight(money(l.total, docCurrency), colX[5] + cols[5] - 4, y - 14, 8.5, bold, INK);
       page.drawLine({ start: { x: M, y: y - rowH }, end: { x: A4W - M, y: y - rowH }, thickness: 0.4, color: LINE });
       y -= rowH;
@@ -300,7 +306,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   }
   function drawTotals() {
     const rows: [string, string][] = [['Subtotal', money(totals.subtotal, docCurrency)]];
-    if (resource === 'estimates' && Math.abs(totals.total - totals.subtotal - totals.tax) >= 0.005) rows.push(['Markup / adjustment', money(totals.total - totals.subtotal - totals.tax, docCurrency)]);
+    if (resource === 'estimates' && Math.abs(totals.total - totals.subtotal - totals.tax) >= 0.005) rows.push(['Adjustment', money(totals.total - totals.subtotal - totals.tax, docCurrency)]);
     if (showTax && totals.tax) rows.push(['VAT', money(totals.tax, docCurrency)]);
     if (docCfg.showDeposit && totals.deposit > 0) {
       rows.push([`Deposit (${company.depositPct}%)`, money(totals.deposit, docCurrency)]);
