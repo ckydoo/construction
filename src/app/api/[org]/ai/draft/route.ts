@@ -5,7 +5,7 @@ import {billingGuard} from '@/lib/guard';
 import {supabaseEnv} from '@/lib/supabase';
 import {isAIMode,canUseAIMode,parseWritingDraft} from '@/lib/ai-assistant';
 export const runtime='nodejs';
-export const maxDuration=60;
+export const maxDuration=90;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
 export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
   const {org}=await params;const a=await apiAuth(org);if(!a)return reply({error:'Unauthorized'},401);
@@ -19,10 +19,11 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
   const prompt=typeof b.prompt==='string'?b.prompt.trim():'';
   if(prompt.length<20||prompt.length>6000)return reply({error:'Provide 20–6000 characters of notes.'},400);
   const {url,serviceKey}=supabaseEnv();if(!url||!serviceKey)return reply(mylaServiceFailure(503),503);
+  // Outlasts the AI function's worst case: 10s usage check + 25s primary + 20s backup.
   let received=false;
   try{
     // Notes only: no database reads, record IDs, recipient lookup or mutations.
-    const response=await fetch(`${url}/functions/v1/ai-quotation`,{method:'POST',headers:{Authorization:`Bearer ${serviceKey}`,apikey:serviceKey,'Content-Type':'application/json'},body:JSON.stringify({task:b.mode,prompt,orgId:a.orgId,userId:a.userId,currency:'USD',rates:[]}),signal:AbortSignal.timeout(55000),cache:'no-store'});
+    const response=await fetch(`${url}/functions/v1/ai-quotation`,{method:'POST',headers:{Authorization:`Bearer ${serviceKey}`,apikey:serviceKey,'Content-Type':'application/json'},body:JSON.stringify({task:b.mode,prompt,orgId:a.orgId,userId:a.userId,currency:'USD',rates:[]}),signal:AbortSignal.timeout(65000),cache:'no-store'});
     received=true;
     const result=await response.json().catch(()=>null);
     if(!response.ok){

@@ -5,7 +5,7 @@ import { supabase, supabaseEnv } from '@/lib/supabase';
 import { billingGuard } from '@/lib/guard';
 import { canUseQuotationAI, parseSuggestion, prepareAIDraft, type AIRate } from '@/lib/ai-quotation';
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+export const maxDuration = 90;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
 export async function POST(req:Request,{params}:{params:Promise<{org:string}>}) {
   const {org}=await params;
@@ -31,9 +31,10 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}) 
     }
   }
   const {url,serviceKey}=supabaseEnv();if(!url||!serviceKey)return reply(mylaServiceFailure(503),503);
+  // Outlasts the AI function's worst case: 10s usage check + 25s primary + 20s backup.
   let received=false;
   try{
-    const response=await fetch(`${url}/functions/v1/ai-quotation`,{method:'POST',headers:{Authorization:`Bearer ${serviceKey}`,apikey:serviceKey,'Content-Type':'application/json'},body:JSON.stringify({orgId:a.orgId,userId:a.userId,prompt,currency,rates}),signal:AbortSignal.timeout(55000),cache:'no-store'});
+    const response=await fetch(`${url}/functions/v1/ai-quotation`,{method:'POST',headers:{Authorization:`Bearer ${serviceKey}`,apikey:serviceKey,'Content-Type':'application/json'},body:JSON.stringify({orgId:a.orgId,userId:a.userId,prompt,currency,rates}),signal:AbortSignal.timeout(65000),cache:'no-store'});
     received=true;
     const result=await response.json().catch(()=>null);
     if(!response.ok){

@@ -38,7 +38,7 @@ function WritingAssistant({org,mode,onBusyChange,onDirtyChange}:{org:string;mode
   async function generate(){
     if(lock.current||creating||prompt.trim().length<20)return;lock.current=true;setBusy(true);onBusyChange(true);setError('');setDraft(null);setReviewed(false);setCopied(false);
     try{
-      const response=await fetch(orgApi(org,'ai/draft'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,prompt,consent:true}),signal:AbortSignal.timeout(60000)});
+      const response=await fetch(orgApi(org,'ai/draft'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,prompt,consent:true}),signal:AbortSignal.timeout(75000)});
       const body=await response.json();if(!response.ok)throw new Error(body.error||'AI is unavailable.');setDraft(body.draft);
     }catch(e){setError(e instanceof Error&&e.name!=='TimeoutError'?e.message:'The request timed out. Nothing was saved or sent.');}
     finally{lock.current=false;setBusy(false);onBusyChange(false);}
