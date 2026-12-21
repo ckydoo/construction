@@ -40,7 +40,7 @@ function CardPayments({ card, plan, busy, agreed, setAgreed, send, cancel }: any
       : `${price} is charged today, then every month on the same date.`} Tax may be added at checkout, depending on your country.</p>
     <label className="flex items-start gap-2 text-xs">
       <input type="checkbox" className="mt-0.5" checked={agreed} onChange={e => setAgreed(e.target.checked)}/>
-      <span>I agree that my card is charged {price} plus any tax each month until I cancel. I can cancel here at any time.</span>
+      <span>I agree that my card is charged {price} plus any tax each month until I cancel. I can cancel here at any time. <a href="/legal/refunds" target="_blank" rel="noopener noreferrer" className="underline">Refunds and cancellation</a></span>
     </label>
     <Button variant="primary" icon="CreditCard" disabled={!agreed} loading={busy === 'card-start'}
       onClick={() => send('billing/card', { action: 'subscribe', agreeRecurring: true }, 'card-start')}>Subscribe by card</Button>
@@ -230,7 +230,7 @@ export default function BillingPage() {
           <p className="text-xs muted">Your monthly invoice can be paid securely online, including during the free trial. If the usual option is unavailable, another secure payment option will be offered when available.</p>
           {['active','trialing','grace','past_due','switch_pending'].includes(status) && !sub?.cancelled_at && <Button variant="ghost" icon="X" loading={busy === 'cancel'} onClick={cancel}>Cancel at period end</Button>}
         </div>}</Card>
-      <div id="invoices"><Card><CardHead title="Invoices" subtitle="Your billing history"/>
+      <div id="invoices" className="min-w-0"><Card><CardHead title="Invoices" subtitle="Your billing history"/>
         <div className="p-4">
           {invoices.length === 0 ? <EmptyState icon="Receipt" title="No invoices yet" description="Invoices appear here when your subscription starts or renews."/> :
             <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b divider muted"><th className="py-2">Invoice</th><th className="py-2">Period</th><th className="py-2">Amount</th><th className="py-2">Status</th><th className="py-2"></th></tr></thead><tbody>
