@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { billingAdmin, billingFailure, billingMutationError } from '@/lib/billing-api';
 import { getInvoices, getSubscription } from '@/lib/billing';
+import { reopenInvoiceForCheckout } from '@/lib/billing-lifecycle';
 import { startDpoCheckout } from '@/lib/dpo-billing';
 import { startPaynowCheckout } from '@/lib/paynow-billing';
 import { runGuardedBillingCheckout } from '@/lib/billing-checkout-guard';
@@ -17,12 +18,14 @@ export async function POST(req: Request, { params }: Ctx) {
     const b = await req.json();
     const invoiceId = String(b.invoiceId || '');
     const invoices = await getInvoices(a.orgId, 100);
-    const invoice = invoices.find(i => i.id === invoiceId);
-    if (!invoice) return NextResponse.json({ error: 'Invoice not found.' }, { status: 404 });
-    if (!['dpo','mock','paynow'].includes(invoice.gateway))
+    const found = invoices.find(i => i.id === invoiceId);
+    if (!found) return NextResponse.json({ error: 'Invoice not found.' }, { status: 404 });
+    if (!['dpo','mock','paynow'].includes(found.gateway))
       return NextResponse.json({ error: 'This invoice is not a Paynow/DPO invoice.' }, { status: 400 });
     const sub = await getSubscription(a.orgId);
     if (!sub) return NextResponse.json({ error: 'Billing subscription not found.' }, { status: 404 });
+    // Overdue and declined invoices stay payable: paying one unlocks the workspace.
+    const invoice = await reopenInvoiceForCheckout(found, sub, invoices);
     // Invoice metadata is authoritative: Paynow is primary, while DPO/webhook
     // fallback invoices (including the local mock) retain their own rail.
     const dpoInvoice = Boolean(invoice.metadata?.dpo)

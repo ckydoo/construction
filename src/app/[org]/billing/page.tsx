@@ -7,6 +7,7 @@ import { userMessage } from '@/lib/user-message';
 import { normaliseCurrencyConfig, toBase, hasRate, type CurrencyConfig } from '@/lib/currency';
 import { Badge, Button, Card, CardHead, EmptyState, Icon, Skeleton } from '@/components/ui';
 import { useToast } from '@/components/Providers';
+import { invoiceIsPayable } from '@/lib/billing-checkout-safety';
 
 const STATUS_LABELS: Record<string, string> = {
   trial_required: 'Trial not started', trialing: '7-day free trial', active: 'Active',
@@ -52,7 +53,7 @@ export default function BillingPage() {
   const dpoInvoice = (i: any) => Boolean(i?.metadata?.dpo)
     || i?.gateway === 'dpo' || i?.gateway === 'mock';
   const prepayInvoice = invoices.find((i: any) => i.status === 'pending' && i.metadata?.prepayAfterTrial === true);
-  const firstPending = prepayInvoice || invoices.find((i: any) => i.status === 'pending');
+  const firstPayable = prepayInvoice || invoices.find((i: any) => invoiceIsPayable(i, invoices));
   const pendingChange = billing?.pendingPlanChange;
 
   useEffect(() => { if (billing?.plan) setSelected(billing.plan); }, [billing?.plan]);
@@ -94,8 +95,8 @@ export default function BillingPage() {
     await send('billing', { action: 'cancelPlanChange' }, 'cancel-change');
   }
   async function payNow() {
-    if (!firstPending) return;
-    await send('billing/pay', { invoiceId: firstPending.id }, 'pay-now');
+    if (!firstPayable) return;
+    await send('billing/pay', { invoiceId: firstPayable.id }, 'pay-now');
   }
   async function cancel() {
     if (!window.confirm('Cancel at the end of the current paid period? Your data will stay intact.')) return;
@@ -117,9 +118,9 @@ export default function BillingPage() {
     </div>
 
     {!active && <Card><div className="flex items-start gap-3 p-4"><Icon name="ShieldCheck" size={19}/><div><p className="text-sm font-semibold">Billing is not active yet</p><p className="mt-1 text-xs muted">You can keep using this workspace. No payment is needed right now.</p></div></div></Card>}
-    {active && billing?.needsPayment && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">Payment needed to keep editing</p><p className="mt-1 text-xs muted">Your data is safe. Choose a plan to start your free trial, or pay an open invoice.</p></div><Badge tone="red">Editing paused</Badge></div></Card>}
+    {active && billing?.needsPayment && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">Payment needed to keep editing</p><p className="mt-1 text-xs muted">{status === 'locked' ? 'Your data is safe. Pay your invoice to unlock your workspace; your paid month starts when you pay.' : 'Your data is safe. Choose a plan to start your free trial, or pay an open invoice.'}</p></div><div className="flex flex-wrap items-center gap-2">{status === 'locked' && firstPayable && <Button variant="primary" icon="CreditCard" loading={busy === 'pay-now'} onClick={payNow}>Pay now</Button>}<Badge tone="red">Editing paused</Badge></div></div></Card>}
     {active && billing?.readOnly && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">Editing is paused while payment is overdue{billing?.graceUntil ? ` until ${shortDate(billing.graceUntil)}` : ''}</p><p className="mt-1 text-xs muted">Pay the open invoice to restore full access. Your data is safe.</p></div><Badge tone="amber">Payment overdue</Badge></div></Card>}
-    {active && status === 'trialing' && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">Your 7-day free trial is active</p><p className="mt-1 text-xs muted">Your workspace is ready until {trialDate || 'the trial ends'}. Pay now whenever you are ready — your paid month starts {trialDate || 'when the trial ends'}, so the full trial is unchanged.</p></div><div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={() => window.location.assign(`/${encodeURIComponent(org)}/dashboard`)}>Continue to workspace</Button>{firstPending && <Button variant="primary" icon="CreditCard" loading={busy === 'pay-now'} onClick={payNow}>Pay now</Button>}<Badge tone="blue">No card required</Badge></div></div></Card>}
+    {active && status === 'trialing' && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">Your 7-day free trial is active</p><p className="mt-1 text-xs muted">Your workspace is ready until {trialDate || 'the trial ends'}. Pay now whenever you are ready — your paid month starts {trialDate || 'when the trial ends'}, so the full trial is unchanged.</p></div><div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={() => window.location.assign(`/${encodeURIComponent(org)}/dashboard`)}>Continue to workspace</Button>{firstPayable && <Button variant="primary" icon="CreditCard" loading={busy === 'pay-now'} onClick={payNow}>Pay now</Button>}<Badge tone="blue">No card required</Badge></div></div></Card>}
     {active && status === 'trialing' && <Card><div className="flex items-start gap-3 p-4"><Icon name="ShieldCheck" size={19}/><div><p className="text-sm font-semibold">Plan changes open after your free trial</p><p className="mt-1 text-xs muted">Your current plan stays in place while you try MYLA. After the trial, you can upgrade right away or schedule a downgrade for the end of the billing period.</p></div></div></Card>}
     {status === 'comped' && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">No payment required</p><p className="mt-1 text-xs muted">Your workspace is active, and no payment is due.</p></div><Badge tone="green">No payment required</Badge></div></Card>}
     {pendingChange && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">{pendingChange.direction === 'upgrade' ? 'Upgrade confirmed' : `${planCards.find((p: any) => p.id === pendingChange.toPlan)?.name || 'New'} plan scheduled`}</p><p className="mt-1 text-xs muted">{pendingChange.status === 'payment_pending'
@@ -167,7 +168,7 @@ export default function BillingPage() {
         <div className="p-4">
           {invoices.length === 0 ? <EmptyState icon="Receipt" title="No invoices yet" description="Invoices appear here when your subscription starts or renews."/> :
             <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b divider muted"><th className="py-2">Invoice</th><th className="py-2">Period</th><th className="py-2">Amount</th><th className="py-2">Status</th><th className="py-2"></th></tr></thead><tbody>
-              {invoices.map((i: any) => <tr key={i.id} className="border-b divider/60"><td className="py-2 font-mono text-[10px]">{i.invoice_number}{i.metadata?.invoiceKind === 'plan_adjustment' && <span className="mt-0.5 block font-sans text-[10px] muted">Plan adjustment</span>}</td><td className="py-2">{new Date(i.period_start).toLocaleDateString('en-GB')}</td><td className="py-2">USD {Number(i.amount_usd).toFixed(2)}</td><td className="py-2"><Badge tone={i.status === 'paid' ? 'green' : i.status === 'failed' ? 'red' : 'amber'}>{i.status}</Badge></td><td className="py-2 text-right">{i.status === 'pending' && <Button size="sm" variant="primary" loading={busy === `pay-${i.id}`} onClick={() => send('billing/pay', { invoiceId: i.id }, `pay-${i.id}`)}>{dpoInvoice(i) ? 'Pay with DPO Pay' : 'Pay with Paynow'}</Button>}</td></tr>)}
+              {invoices.map((i: any) => <tr key={i.id} className="border-b divider/60"><td className="py-2 font-mono text-[10px]">{i.invoice_number}{i.metadata?.invoiceKind === 'plan_adjustment' && <span className="mt-0.5 block font-sans text-[10px] muted">Plan adjustment</span>}</td><td className="py-2">{new Date(i.period_start).toLocaleDateString('en-GB')}</td><td className="py-2">USD {Number(i.amount_usd).toFixed(2)}</td><td className="py-2"><Badge tone={i.status === 'paid' ? 'green' : i.status === 'failed' ? 'red' : 'amber'}>{i.status}</Badge></td><td className="py-2 text-right">{invoiceIsPayable(i, invoices) && <Button size="sm" variant="primary" loading={busy === `pay-${i.id}`} onClick={() => send('billing/pay', { invoiceId: i.id }, `pay-${i.id}`)}>{dpoInvoice(i) ? 'Pay with DPO Pay' : 'Pay with Paynow'}</Button>}</td></tr>)}
             </tbody></table></div>}
           <p className="mt-3 text-[11px] muted">Final charges are shown at checkout. Your data stays safe if a payment is missed.</p>
         </div></Card></div>

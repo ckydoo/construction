@@ -8,6 +8,7 @@ import {
   type BillingInvoice, type BillingProvider, type BillingSubscription,
 } from './billing';
 import { PLAN_MAP, PRICE_BOOK_VERSION, TRIAL_DAYS, planLabel, type PlanId } from './billing-plans';
+import { invoiceIsPayable } from './billing-checkout-safety';
 import { supabaseAdmin } from './supabase';
 
 export type WalletTokens = { subscriptionToken: string; customerToken: string };
@@ -262,15 +263,60 @@ export async function activatePaidInvoice(
   return next;
 }
 
+/** Reopen an unpaid invoice before sending the customer to a gateway.
+ *
+ * A locked workspace had no access, so its month restarts at the time of
+ * payment instead of charging for days it could not use. Reminder timestamps
+ * are filled in so the daily sweep does not run a second grace cycle. */
+export async function reopenInvoiceForCheckout(
+  invoice: BillingInvoice, sub: BillingSubscription, all: BillingInvoice[],
+): Promise<BillingInvoice> {
+  if (!invoiceIsPayable(invoice, all)) billingError('This invoice is no longer awaiting payment.', 409);
+  const restart = sub.status === 'locked' && invoice.metadata?.invoiceKind !== 'plan_adjustment';
+  if (invoice.status === 'pending' && !restart) return invoice;
+  const now = new Date();
+  const at = now.toISOString();
+  const { data, error } = await supabaseAdmin().from('billing_invoices').update({
+    status: 'pending', failed_at: null, failure_reason: null, raw_status: 'Payable now',
+    reminder_upcoming_at: invoice.reminder_upcoming_at || at,
+    reminder_due_at: invoice.reminder_due_at || at,
+    reminder_grace_at: invoice.reminder_grace_at || at,
+    ...(restart ? { period_start: at, period_end: addMonths(now, 1).toISOString(), due_at: at } : {}),
+    metadata: {
+      ...(invoice.metadata || {}), reopenedAt: at,
+      ...(restart ? { originalPeriodStart: invoice.metadata?.originalPeriodStart || invoice.period_start } : {}),
+    },
+  }).eq('id', invoice.id).eq('status', invoice.status).select('*').maybeSingle();
+  if (error) throw new Error(error.message);
+  // A payment notification may have settled the invoice since it was read.
+  if (!data) billingError('This invoice has just been updated. Refresh Billing and try again.', 409);
+  return data as BillingInvoice;
+}
+
 /** A decline/expiry starts the 3-day read-only grace, never a deletion. */
 export async function markInvoiceFailed(invoice: BillingInvoice, reason: string, rawStatus?: string | null): Promise<void> {
   if (invoice.status === 'paid') return;
   const now = new Date();
+  const sub = await getSubscription(invoice.organization_id);
+  const coveredUntil = sub?.status === 'trialing' ? sub.trial_ends_at
+    : sub?.status === 'active' ? sub.current_period_end : null;
+  const covered = Boolean(coveredUntil && new Date(coveredUntil) > now)
+    && invoice.metadata?.invoiceKind !== 'plan_adjustment';
+  // An abandoned checkout must not end a trial or paid month early, nor start a
+  // new grace period for a locked workspace. The invoice stays open to retry.
+  if (sub && (covered || sub.status === 'locked')) {
+    await updateInvoice(invoice.id, { raw_status: rawStatus || 'Failed', failure_reason: reason });
+    await notifyBilling(invoice.organization_id, 'Payment not completed',
+      covered ? 'No payment was taken and your access has not changed. You can try again from Billing.'
+        : 'No payment was taken. Pay the open invoice in Billing to unlock your workspace.',
+      'WARNING', '/billing');
+    await recordBillingEvent(invoice.organization_id, 'payment_failed', invoice.reference, reason);
+    return;
+  }
   await updateInvoice(invoice.id, {
     status: 'failed', failed_at: iso(now), raw_status: rawStatus || 'Failed',
     failure_reason: reason,
   });
-  const sub = await getSubscription(invoice.organization_id);
   if (!sub) return;
   await upsertSubscription(invoice.organization_id, {
     status: 'past_due', grace_until: iso(addDays(now, 3)),

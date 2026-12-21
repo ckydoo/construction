@@ -6,6 +6,7 @@ async function main(){
  const mocks:any={'next/server':{NextResponse:{json:(body:any,opts:any)=>({body,status:opts?.status||200})}},
  '@/lib/billing-api':{billingAdmin:async()=>({a:{orgId:'org',orgSlug:'slug',email:'admin'}}),billingMutationError:()=>null,billingFailure:(e:any)=>({body:{error:e.message},status:e.status||500})},
  '@/lib/billing':{getInvoices:async()=>[{id:'i',gateway:'paynow',plan_id:'STARTER',metadata:{}}],getSubscription:async()=>({organization_id:'org'})},
+ '@/lib/billing-lifecycle':{reopenInvoiceForCheckout:async(i:any)=>i},
  '@/lib/paynow-billing':{startPaynowCheckout:async()=>{external++;return {url:'https://example.test'};}},
  '@/lib/dpo-billing':{startDpoCheckout:async()=>{throw Error('wrong rail');}},
  '@/lib/billing-checkout-guard':{runGuardedBillingCheckout:async(x:any)=>{guardCalls++;assert.equal(x.organizationId,'org');assert.equal(x.invoiceId,'i');assert.equal(x.gateway,'paynow');if(fail)throw Object.assign(Error('blocked'),{status:409});return x.create();}}};
