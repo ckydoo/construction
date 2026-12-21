@@ -13,6 +13,7 @@ import { supabase } from './supabase';
 
 type Done = { ok: true; message: string; employeeId?: string } | { ok: false; error: string; status: number };
 const fail = (error: string, status = 400): Done => ({ ok: false, error, status });
+const crewName = (person: string, job: string) => `${person} – ${job}`;
 const firstError = (errors: Record<string, any>, fallback: string) => String(Object.values(errors)[0] || fallback);
 
 export type JobLink = { projectId: string; employeeId: string; via: 'manager' | 'crews' | 'tasks' | 'timesheets'; recordId: string };
@@ -34,6 +35,7 @@ export async function loadJobAccess(orgId: string) {
   return {
     jobs: rows.filter(r => r.resource === 'projects').map(r => ({ id: String(r.id), label: String(r.title || r.number), closed: r.status === 'CLOSED' })),
     links: jobLinks(rows),
+    titles: new Map(rows.map(r => [String(r.id), String(r.title || '')])),
   };
 }
 
@@ -78,7 +80,7 @@ export async function giveJob(a: AuthCtx, person: { name: string; employeeId: st
   // One person manages a job. Anyone added after that leads a crew on it, so
   // giving a job to a second teammate never takes it away from the first.
   const saved = onJob.some(l => l.via === 'manager')
-    ? await createRecord(a.orgId, a.userId, a.name, getResource('crews')!, { name: `${person.name} – ${job.label}`, crewLeader: employeeId, projectId }, a.config.limits)
+    ? await createRecord(a.orgId, a.userId, a.name, getResource('crews')!, { name: crewName(person.name, job.label), crewLeader: employeeId, projectId }, a.config.limits)
     : await updateRecord(a.orgId, a.userId, a.name, getResource('projects')!, projectId, { manager: employeeId });
   if (!saved.ok) return fail(firstError(saved.errors, 'The job could not be given. Please try again.'), 409);
   return { ok: true, employeeId, message: `${person.name} can now see ${job.label}.` };
@@ -94,8 +96,11 @@ export async function takeJob(a: AuthCtx, person: { name: string; employeeId: st
       const r = await updateRecord(a.orgId, a.userId, a.name, getResource('projects')!, projectId, { manager: null });
       if (!r.ok) return fail(firstError(r.errors, 'The job could not be removed.'), 409);
     } else if (link.via === 'crews') {
-      const r = await deleteRecord(a.orgId, a.userId, a.name, getResource('crews')!, link.recordId);
-      if (!r.ok) return fail(r.error, 409);
+      // Delete only a crew that giveJob made. One the owner set up stays, without its leader.
+      const r = access.titles.get(link.recordId) === crewName(person.name, job.label)
+        ? await deleteRecord(a.orgId, a.userId, a.name, getResource('crews')!, link.recordId)
+        : await updateRecord(a.orgId, a.userId, a.name, getResource('crews')!, link.recordId, { crewLeader: null });
+      if (!r.ok) return fail('error' in r ? r.error : firstError(r.errors, 'The job could not be removed.'), 409);
     }
   }
   // Tasks and time sheets are work history. Leave them and say so.
