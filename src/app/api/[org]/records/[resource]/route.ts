@@ -5,6 +5,8 @@ import { getResource } from '@/lib/resources';
 import { readGuard, writeGuard, capabilityGuard, billingGuard } from '@/lib/guard';
 import { buildScope } from '@/lib/access';
 import { listRecords, createRecord, refOptions } from '@/lib/records';
+import { validateWorkflowCreate } from '@/lib/workflow';
+import { portalDef } from '@/lib/portal';
 import { csvCell } from '@/lib/format';
 import { lineItemsCsv } from '@/lib/csv-line-items';
 
@@ -12,7 +14,7 @@ type Ctx = { params: Promise<{ org: string; resource: string }> };
 async function ctx(p: Promise<{ org: string; resource: string }>) {
   const { org, resource } = await p;
   const a = await apiAuth(org);
-  const def = getResource(resource);
+  const def = a ? portalDef(getResource(resource), a.role) : getResource(resource);
   return { a, def, resource };
 }
 
@@ -81,6 +83,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!def) return NextResponse.json({ error: 'Unknown resource' }, { status: 404 });
   const g = billingGuard(a, { write: true }) || writeGuard(a.config, a.role, resource) || capabilityGuard(a.role, 'records.create'); if (g) return g;
   const body = await req.json();
+  const allowed = validateWorkflowCreate(resource, String(body?.status || ''), a.role);
+  if (!allowed.ok) return NextResponse.json({ error: allowed.error, workflowGuarded: true }, { status: allowed.status });
   const result = await createRecord(a.orgId, a.userId, a.name, def, body, a.config.limits, a.config.tax);
   if (!result.ok) return NextResponse.json({ error: 'Validation failed', errors: result.errors }, { status: result.status || 400 });
   return NextResponse.json({ row: result.row }, { status: 201 });

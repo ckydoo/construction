@@ -249,7 +249,7 @@ export async function POST(req: Request, { params }: Ctx) {
     const made = await createRecord(a.orgId, a.userId, a.name, stepDef, stepPayload, a.config.limits, a.config.tax);
     if (!made.ok) {
       // Keep the flow atomic from the user's point of view: undo the primary.
-      await deleteRecord(a.orgId, a.userId, a.name, targetDef, created.row.id);
+      await deleteRecord(a.orgId, a.userId, a.name, targetDef, created.row.id, undefined, true);
       return NextResponse.json({ error: `Could not create the ${step.label}`, errors: made.errors }, { status: 400 });
     }
     rows.push(made.row);

@@ -14,8 +14,9 @@ import JobBudgetReview from '@/components/JobBudgetReview';
 import {jobResourceVisible,visibleJobSections} from '@/lib/job-sections';
 import CloseProjectDrawer from '@/components/CloseProjectDrawer';
 import { RESOURCE_MAP } from '@/lib/resources';
-import { canWrite, canDelete } from '@/lib/catalog';
+import { canWrite, canDelete, isExternal } from '@/lib/catalog';
 import { resourceFullyEnabled, moduleEnabled, visibleRefTargets, hrefVisible } from '@/lib/module-visibility';
+import { portalDef } from '@/lib/portal';
 import RecordForm, { type RefOptions } from '@/components/RecordForm';
 import { useToast } from '@/components/Providers';
 import { userMessage } from '@/lib/user-message';
@@ -98,10 +99,11 @@ export default function ProjectPage(){
     ...(on('employees')?[['Project manager',p.managerName||'—']] as [string,any][]:[]),
     ['Record currency',recordCur],['Reporting currency',cur],
   ];
+  const outside=isExternal(role); // clients and subcontractors never see the builder's costs
   const kpis:[string,string][]=[
     ['Contract value',formatMoney(d?.contractValue ?? p.contractValue,cur)],
-    ['Cost to date',formatMoney(d?.costToDate ?? p.costToDate,cur)],
-    ['Contract less cost to date (not profit)',formatMoney(margin,cur)],
+    ...(outside?[]:[['Cost to date',formatMoney(d?.costToDate ?? p.costToDate,cur)],
+    ['Contract less cost to date (not profit)',formatMoney(margin,cur)]] as [string,string][]),
   ];
   const billedOn=on('arInvoices'), certifiedOn=on('paymentApps');
   if(billedOn||certifiedOn){
@@ -123,7 +125,7 @@ export default function ProjectPage(){
     {p.status==='CLOSED'&&<Card className="border-slate-300 bg-slate-50 p-3.5 dark:border-ink-700 dark:bg-ink-950/50"><div className="flex flex-wrap items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:text-slate-300"><Icon name="Lock" size={15}/></span><div className="min-w-0 flex-1"><p className="text-sm font-semibold">Closed{p.closedOn?` on ${date(p.closedOn)}`:''}{p.closureType?` · ${({COMPLETION:'Successful completion',CANCELLATION:'Cancellation',ADMINISTRATIVE:'Administrative closure'} as any)[p.closureType]||p.closureType}`:''}</p>{p.closureNote&&<p className="mt-0.5 text-xs muted">{p.closureNote}</p>}</div><Link href={`/${org}/projects/${id}`} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-400">Reopen from register →</Link></div></Card>}
     <Tabs tabs={tabs} active={tab} onChange={setTab}/>
     {tab==='overview'&&<div className="grid gap-4 lg:grid-cols-2">
-      {showSnapshot&&<Card><CardHead title="Financial snapshot" subtitle="Issued invoices only (drafts excluded) · receipts count once cleared · cost matches job profitability"/>
+      {showSnapshot&&<Card><CardHead title="Financial snapshot" subtitle={outside?'Issued invoices only · receipts count once cleared':'Issued invoices only (drafts excluded) · receipts count once cleared · cost matches job profitability'}/>
         <div className="grid grid-cols-2 gap-2.5 p-4">{snapshotRows.map(([l,v])=><div key={l} className="rounded-md border divider bg-slate-50/60 p-3 dark:bg-ink-950/40"><p className="text-[11px] muted">{l}</p><p className="mt-1 text-sm font-semibold tabular-nums">{formatMoney(v,cur)}</p></div>)}</div></Card>}
       {showWallet&&<Card><CardHead title="Client wallet funding" subtitle="Prepaid client funds allocated to this project" action={data?.wallet?.href&&<Link href={`/${org}${data.wallet.href}`} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-400">Open wallet →</Link>}/>
         <div className="space-y-3 p-4"><div className="flex items-end justify-between gap-3"><div><p className="text-[11px] font-semibold uppercase tracking-wider muted">Funded from wallet</p><p className="mt-1 text-2xl font-semibold tracking-tight">{formatMoney(t?.walletFunded,cur)}</p></div><Badge tone="green">{num(t?.walletFundingPct)}% of contract</Badge></div>
@@ -139,7 +141,7 @@ export default function ProjectPage(){
       {data?.sourceDocument&&<Card className="p-4 space-y-2"><h2 className="font-semibold">Original quotation / BoQ</h2><Link className="text-sm underline" href={data.sourceDocument.href}>{data.sourceDocument.number} · {data.sourceDocument.title}</Link><p className="text-xs muted">These are the source document’s current lines, not a frozen baseline. The proposed cost below was carried over when the job was awarded.</p>{data.sourceDocument.items?.length>0&&<details><summary className="cursor-pointer text-sm">View work breakdown</summary><ul className="mt-2 divide-y divider">{data.sourceDocument.items.map((line:any,i:number)=><li key={i} className="py-2 text-sm"><p>{line.description}</p><p className="muted">{line.qty} {line.unit}</p></li>)}</ul></details>}</Card>}
 
       {on('budgets')&&<JobBudgetReview key={id} org={org} project={p} meta={meta} budgets={g.budgets||[]} onSaved={()=>refetch()}/>}
-      {!on('budgets')&&<p className="text-sm muted">Manage the work below. Detailed budgeting is not enabled for your access; you can still use this job.</p>}
+      {!on('budgets')&&!outside&&<p className="text-sm muted">Manage the work below. Detailed budgeting is not enabled for your access; you can still use this job.</p>}
       {['tasks','budgets','changeOrders'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}
     </div>}
     {tab==='documents'&&on('documents')&&<div className="space-y-4">
@@ -150,7 +152,7 @@ export default function ProjectPage(){
     {tab==='money'&&<div className="space-y-4">{['arInvoices','paymentApps','purchaseOrders','apBills','expenses','contracts'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}</div>}
     {tab==='site'&&<div className="space-y-4">{['dailyLogs','meetings','incidents','toolboxTalks'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}</div>}
     {tab==='team'&&<div className="space-y-4">{['timesheets','crews','equipment'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}</div>}
-    {tab==='record'&&<RecordDetail org={org} def={RESOURCE_MAP.projects} row={p} open={false} inline onClose={()=>{}}
+    {tab==='record'&&<RecordDetail org={org} def={portalDef(RESOURCE_MAP.projects,role)} row={p} open={false} inline onClose={()=>{}}
       refs={refs||{}} canEdit={canEdit} canRemove={canRemove}/>}
     {canEdit&&<RecordForm def={RESOURCE_MAP.projects} open={form==='job'} onClose={()=>setForm(null)} initial={p} refs={refs||{}} org={org}
       submitting={save.isPending} serverErrors={formErrors} onSubmit={values=>save.mutate({kind:'job',values})}/>}

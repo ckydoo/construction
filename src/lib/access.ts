@@ -14,6 +14,7 @@ import { resourceFullyEnabled } from './module-visibility';
 import { rowsFor } from './queries';
 import { fetchAll } from './fetch';
 import { supabase } from './supabase';
+import { portalRow, portalRowVisible, type PortalKind } from './portal';
 
 export type Scope = {
   kind: 'client' | 'subcontractor' | 'staff' | null;
@@ -123,8 +124,15 @@ export async function buildScope(a: AuthCtx): Promise<Scope> {
   };
 }
 
+/** The portal rules that apply to this caller, or null for the builder's own team. */
+export function scopePortal(scope?: Scope): PortalKind | null {
+  return scope?.kind === 'client' || scope?.kind === 'subcontractor' ? scope.kind : null;
+}
+
 export function rowAllowed(scope: Scope, resource: string, row: any): boolean {
   if (!scope.kind) return true;
+  const portal = scopePortal(scope);
+  if (portal && !portalRowVisible(portal, resource, row, scope.entityId)) return false;
 
   if (scope.kind === 'client') {
     const own = scope.entityId;
@@ -169,7 +177,7 @@ export async function allowedRecordIds(scope: Scope, orgId: string, resources: s
 
 export async function rowsForScoped(a: AuthCtx, scope: Scope, resource: string, projectId?: string) {
   const rows = await rowsFor(a.orgId, resource, projectId);
-  return scope.kind ? rows.filter(r => rowAllowed(scope, resource, r)) : rows;
+  return scope.kind ? rows.filter(r => rowAllowed(scope, resource, r)).map(r => portalRow(scopePortal(scope), resource, r)) : rows;
 }
 
 /** Wallet tenant scoping. Only owners/admins see every wallet. Assigned staff

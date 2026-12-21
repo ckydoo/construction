@@ -265,7 +265,7 @@ const HR_REGISTERS = ['employees','departments','crews','payRuns','leaveRequests
 const HSE_REGISTERS = ['incidents','inspections','toolboxTalks','ncrs','itps'];
 export const CLIENT_PORTAL_READ = [
   'clients','contacts','projects','tasks','contracts','changeOrders','documents','rfis','submittals',
-  'dailyLogs','meetings','punchLists','permits','arInvoices','paymentApps','payments','budgets',
+  'dailyLogs','meetings','punchLists','permits','arInvoices','paymentApps','payments',
   'units','commissioning','inspections',
 ];
 export const SUB_PORTAL_READ = [

@@ -83,7 +83,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const billed = sumInBase(issuedInvoices, 'total', cfg);
   const received = sumInBase(issuedInvoices, 'amountPaid', cfg);
   const contractValue = sumInBase(activeProjects, 'contractValue', cfg);
-  const costToDate = sumInBase(activeProjects, 'costToDate', cfg);
+  const outside = isExternal(a.role);
+  const costToDate = outside ? undefined : sumInBase(activeProjects, 'costToDate', cfg);
   const progress = activeProjects.length ? Math.round(activeProjects.reduce((t, p) => t + (Number(p.progress) || 0), 0) / activeProjects.length) : 0;
   // Bars come from real issued invoices dated in each month — never from
   // invented values. Months with no invoices render as zero.
@@ -155,9 +156,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     wallets: walletCards.slice(0, 6),
     projects: activeProjects.map(p => ({ id: p.id, name: p.name, code: p.code, type: p.type, progress: Number(p.progress) || 0, health: p.health,
       contractValue: toBase(p.contractValue, p.currency || cfg.base, cfg), currency: p.currency || cfg.base,
-      costToDate: toBase(p.costToDate, p.currency || cfg.base, cfg), endDate: p.endDate, location: p.location,
+      ...(outside ? {} : { costToDate: toBase(p.costToDate, p.currency || cfg.base, cfg) }), endDate: p.endDate, location: p.location,
       fundedAmount: Number(p.fundedAmount) || 0 })),
-    revenueSeries, costBreakdown: costBreakdown,
+    revenueSeries, costBreakdown: outside ? [] : costBreakdown,
     attention,
     notifications: (notifications.data || [])
       .filter((n: any) => (!scope.kind || !n.user_id || n.user_id === a.userId) && hrefVisible(n.href, a.config))

@@ -89,7 +89,7 @@ export default function SearchSelect({
     if(e.key==='ArrowDown'){e.preventDefault();if(!open)setOpen(true);setActive(i=>Math.min(options.length-1,i+1));}
     else if(e.key==='ArrowUp'){e.preventDefault();setActive(i=>Math.max(0,i-1));}
     else if(e.key==='Enter'){e.preventDefault();if(open&&options[active])choose(options[active]);else setOpen(true);}
-    else if(e.key==='Escape'){e.preventDefault();setOpen(false);setTerm('');setDebounced('');}
+    else if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation(); /* close the list, not the form around it */ setOpen(false);setTerm('');setDebounced('');}
     else if(e.key==='Tab'){setOpen(false);setTerm('');setDebounced('');}
   };
 

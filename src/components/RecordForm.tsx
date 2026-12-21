@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Lucide from '@/components/lucide';
 import { RESOURCE_MAP, type ResourceDef, type Field } from '@/lib/resources';
-import { Button, Drawer, Field as FWrap, Icon, Toggle } from './ui';
+import { useUnsavedGuard } from './useUnsavedGuard';
+import { Button, ConfirmDialog, Drawer, Field as FWrap, Icon, Toggle } from './ui';
 import SearchSelect from './SearchSelect';
 import LineItemsEditor from './LineItemsEditor';
 import { visibleFields, type ConfigLike } from '@/lib/module-visibility';
@@ -38,6 +39,8 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   const formRef=useRef<HTMLFormElement>(null);
   const focusPending=useRef(false);
   const [moreOpen,setMoreOpen]=useState(false);
+  const [touched,setTouched]=useState(false);
+  const guard=useUnsavedGuard(open&&touched,onClose);
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const config:ConfigLike|undefined=meta?.config;
   // Until workspace settings arrive, keep every non-hidden field visible. A
@@ -45,7 +48,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   const fields=useMemo(()=>config?visibleFields(def,config):taxVisibleFields(def.fields, undefined).filter(f=>!f.hidden),[def,config]);
   const formSession=useRef({open:false,waitingForTax:false,taxEdited:false});
   useEffect(()=>{
-    if(!open){ formSession.current.open=false; return; }
+    if(!open){ formSession.current.open=false; setTouched(false); return; }
     if(!formSession.current.open){
       formSession.current={open:true,waitingForTax:!initial && meta?.config?.tax===undefined,taxEdited:false};
       setValues({...initialValues(def,initial,defaultProjectId,meta?.config?.tax),...prefill});
@@ -58,7 +61,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     }
   },[open,initial,def,defaultProjectId,meta?.config?.tax,prefill]);
   useEffect(()=>{ if(serverErrors){focusPending.current=true;setErrors(serverErrors);} },[serverErrors]);
-  const set=(k:string,v:any)=>{ if(k==='vatPct') formSession.current.taxEdited=true; setValues(s=>{
+  const set=(k:string,v:any)=>{ setTouched(true); if(k==='vatPct') formSession.current.taxEdited=true; setValues(s=>{
     const next={...s,[k]:v};
     if(def.id==='tasks'&&(k==='plannedStart'||k==='plannedEnd')){ const a=String(next.plannedStart||''),b=String(next.plannedEnd||''); const ok=(x:string)=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(new Date(`${x}T00:00:00Z`).valueOf()); if(ok(a)&&ok(b)){ const days=Math.round((Date.parse(`${b}T00:00:00Z`)-Date.parse(`${a}T00:00:00Z`))/86400000)+1; if(days>=1) next.duration=days; } }
     // Show the same amounts the server works out from the lines when it saves.
@@ -118,8 +121,8 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
       default: return <input className={common} type={f.type==='email'?'email':f.type==='phone'?'tel':'text'} value={v??''} onChange={e=>set(f.key,e.target.value)} placeholder={f.placeholder||`Enter ${f.label.toLowerCase()}`}/>;
     }
   }
-  return <Drawer open={open} onClose={onClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={reviewOnly?'Prepare fields for review. This step does not save the record.':initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
-    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{reviewOnly?'Review proposal':initial?'Save changes':`Create ${def.singular}`} </Button></div></div>}>
+  return <><Drawer open={open} onClose={guard.requestClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={reviewOnly?'Prepare fields for review. This step does not save the record.':initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
+    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-[11px] muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={guard.requestClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon="Save">{reviewOnly?'Review proposal':initial?'Save changes':`Create ${def.singular}`} </Button></div></div>}>
     <form ref={formRef} noValidate onSubmit={submit} className="grid grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4 sm:grid-cols-2">
       {Object.keys(errors).length>0&&<div role="alert" tabIndex={-1} className="rounded-md border border-red-300 p-3 text-sm text-red-700 sm:col-span-2"><p className="font-semibold">Complete the required information before continuing.</p><ul className="mt-1 list-disc pl-4">{Object.entries(errors).map(([key,message])=><li key={key}>{message}{def.fields.some(f=>f.key===key&&f.type==='ref')&&!fields.some(f=>f.key===key)?' Enable the linked module in Settings, or ask an administrator.':''}</li>)}</ul></div>}
       {grouped.main.map(renderField)}
@@ -129,5 +132,5 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
         <div className="grid gap-4 px-3 pb-4 sm:grid-cols-2">{grouped.more.map(renderField)}</div>
       </details>}
     </form>
-  </Drawer>;
+  </Drawer><ConfirmDialog {...guard.dialog}/></>;
 }

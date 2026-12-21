@@ -5,7 +5,7 @@ import {buildScope} from './access';
 import {getRecord,validate,validateRefs} from './records';
 import {visibleFields} from './module-visibility';
 import {recordInvariantErrors} from './record-invariants';
-import {validateWorkflowTransition} from './workflow';
+import {validateWorkflowCreate,validateWorkflowTransition} from './workflow';
 import {financialTotalsPatch,normaliseLines} from './financial';
 export type MylaOperation='create'|'update'|'delete';
 export class MylaActionError extends Error{constructor(message:string,public status=400,public errors?:Record<string,string>){super(message);}}
@@ -36,8 +36,8 @@ export async function prepareMylaAction(a:AuthCtx,input:any){
   if(operation==='update'&&!Object.keys(payload).length)throw new MylaActionError('No changes to review.');
   const merged={...prior,...payload};
   if(operation==='create'&&!merged.status)payload.status=merged.status=def.statusOptions?.[0]||undefined;
-  const transition=validateWorkflowTransition(def.id,String(prior?.status||''),String(merged.status||''),a.role);
-  if(operation==='update'&&!transition.ok)throw new MylaActionError(transition.error,transition.status);
+  const transition=operation==='create'?validateWorkflowCreate(def.id,String(merged.status||''),a.role):validateWorkflowTransition(def.id,String(prior?.status||''),String(merged.status||''),a.role);
+  if(!transition.ok)throw new MylaActionError(transition.error,transition.status);
   const lines=normaliseLines(merged.items);
   const derived=financialTotalsPatch(def.id,merged,lines);
   for(const [key,value] of Object.entries(derived))if(fields.some(f=>f.key===key))payload[key]=value;

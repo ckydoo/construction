@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
-import { canRead, canWrite, canCapability, ROLES, navGroupsFor, resourceNavGroup } from '@/lib/catalog';
+import { canRead, canWrite, canCapability, isExternal, ROLES, navGroupsFor, resourceNavGroup } from '@/lib/catalog';
 import { moduleEnabled, resourceFullyEnabled, hrefVisible } from '@/lib/module-visibility';
 import {mylaResources} from '@/lib/ask-myla';
 import { visibleAIModes } from '@/lib/ai-assistant';
@@ -30,10 +30,10 @@ const SPECIAL = [
   { id:'dashboard', label:'Dashboard', group:'Overview', icon:'LayoutDashboard', href:'/dashboard', module:'dashboard' },
   { id:'ai-assistant', label:'Myla Assistant', group:'Overview', icon:'Sparkles', href:'/ai-assistant' },
   { id:'library', label:'Document library', group:'Jobs & sites', icon:'FolderOpen', href:'/library', module:'documents', resource:'documents' },
-  { id:'three-way-match', label:'Three-way match', group:'Materials & suppliers', icon:'ClipboardCheck', href:'/three-way-match', module:'procurement', alsoModule:'finance', resource:'purchaseOrders' },
+  { id:'three-way-match', label:'Three-way match', group:'Materials & suppliers', icon:'ClipboardCheck', href:'/three-way-match', module:'procurement', alsoModule:'finance', resource:'purchaseOrders', teamOnly:true },
   { id:'wallets', label:'Client wallets', group:'Money & invoices', icon:'CreditCard', href:'/wallets', module:'wallets', cap:'wallet.read' },
   { id:'reports', label:'Reports', group:'Reports & extras', icon:'BarChart3', href:'/reports', module:'reports' },
-  { id:'profitability', label:'Job profitability', group:'Reports & extras', icon:'Gauge', href:'/profitability', module:'reports', resource:'projects' },
+  { id:'profitability', label:'Job profitability', group:'Reports & extras', icon:'Gauge', href:'/profitability', module:'reports', resource:'projects', teamOnly:true },
   { id:'users', label:'Users & roles', group:'Settings', icon:'Users', href:'/users', cap:'settings.view' },
   { id:'settings', label:'Settings', group:'Settings', icon:'Settings', href:'/settings', cap:'settings.view' },
   { id:'support', label:'Help & support', group:'Settings', icon:'HelpCircle', href:'/support' },
@@ -94,6 +94,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
       if((s as any).alsoModule && !moduleEnabled(meta.config,(s as any).alsoModule)) continue;
       if((s as any).resource && !resourceFullyEnabled(meta.config,(s as any).resource)) continue;
       if((s as any).cap && !canCapability(role,(s as any).cap)) continue;
+      if((s as any).teamOnly && isExternal(role)) continue;
       if((s as any).adminOnly && !['OWNER','ADMIN'].includes(role)) continue;
       (groups[s.group] ||= []).push({...s});
     }

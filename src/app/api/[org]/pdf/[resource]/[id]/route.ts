@@ -4,6 +4,7 @@ import { clientPricedLines, unitRate, QUOTE_INTERNAL_FIELDS } from '@/lib/client
 import { taxEnabled } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { portalDef } from '@/lib/portal';
 import { apiAuth } from '@/lib/auth';
 import { getResource } from '@/lib/resources';
 import { getRecord } from '@/lib/records';
@@ -38,7 +39,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const def = getResource(resource);
   if (!def) return NextResponse.json({ error: 'Unknown or disabled resource' }, { status: 404 });
   const auth = a as NonNullable<typeof a>;
-  const defn = def as NonNullable<typeof def>;
+  const defn = portalDef(def as NonNullable<typeof def>, auth.role);
   const g = readGuard(auth.config, auth.role, resource) || capabilityGuard(auth.role, 'exports'); if (g) return g;
   const scope = await buildScope(a);
   const row: any = await getRecord(auth.orgId, resource, id, scope);

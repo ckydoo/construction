@@ -1,3 +1,4 @@
+import { portalDef } from '@/lib/portal';
 import { NextResponse } from 'next/server';
 import { loadJobAccess } from '@/lib/job-access';
 import { apiAuth } from '@/lib/auth';
@@ -27,7 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
   const visible = visibleResources(a);
   const readableDefs = RESOURCES.filter(r => visible.includes(r.id));
   const exposedModules = settingsScope ? MODULES : visibleModuleDefs(a.config);
-  const exposedResources = settingsScope ? RESOURCES : readableDefs;
+  const exposedResources = (settingsScope ? RESOURCES : readableDefs).map(d => portalDef(d, a.role));
   const sb = await supabase();
 
   // Staff and portal accounts see themselves in the team list; only owners and

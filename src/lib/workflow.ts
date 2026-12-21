@@ -220,6 +220,20 @@ export function resolveWorkflowAction(resource: string, from: string, actionId: 
   return { ok: true as const, rule, action };
 }
 
+/** Statuses anyone who may write can set: a draft, a request still waiting, or one turned down. */
+function needsNoApproval(rule: WorkflowRule, status: string): boolean {
+  const s = String(status || '').toUpperCase();
+  return !s || s === 'DRAFT' || rule.pending.includes(s) || rule.actions.some(a => a.to === s && (a.tone === 'red' || a.tone === 'slate'));
+}
+const APPROVER_ONLY = 'Your role cannot approve this. Save it as a draft or send it for approval.';
+
+/** A new record may only start out approved, or past approval, if the person could have approved it. */
+export function validateWorkflowCreate(resource: string, status: string, role: string) {
+  const rule = workflowRule(resource);
+  if (!rule || needsNoApproval(rule, status) || rule.actions[0].roles.includes(role)) return { ok: true as const };
+  return { ok: false as const, status: 403 as const, error: APPROVER_ONLY };
+}
+
 /** Used by the generic PATCH route so a status dropdown cannot bypass approvals. */
 /** True when `to` is a status the user may pick from `from` for this resource. Resources without a defined rule keep all options. */
 const PROJECT_STATUSES_MINUS_CLOSED = ['BID','PLANNING','ACTIVE','ON_HOLD','COMPLETED'];
@@ -321,6 +335,9 @@ export function validateWorkflowTransition(resource: string, from: string, to: s
       error: `A ${ruleName} in ${String(from || '').toUpperCase()} can only move to ${allowed.join(', ')}. Submit it for approval first.`,
     };
   }
+  // A draft or rejected record cannot step over the approver to an approved state.
+  if (rule && needsNoApproval(rule, from) && !needsNoApproval(rule, target) && !rule.actions[0].roles.includes(role))
+    return { ok: false as const, guarded: true as const, status: 403 as const, error: APPROVER_ONLY };
   return { ok: true as const, guarded: false as const };
 }
 

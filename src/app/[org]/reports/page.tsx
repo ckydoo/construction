@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, orgApi } from '@/lib/client';
+import { canRead, isExternal } from '@/lib/catalog';
 import { money, num, pct } from '@/lib/format';
 import { resourceFullyEnabled, moduleEnabled } from '@/lib/module-visibility';
 import { Card, CardHead, Button, Icon, Badge, Skeleton, EmptyState, Field } from '@/components/ui';
@@ -53,7 +54,7 @@ export default function ReportsPage(){
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
   const mod=(id:string)=>moduleEnabled(config,id);
-  const available=REPORTS.map(g=>({...g,items:g.items.filter(i=>on(i.resource))})).filter(g=>g.items.length);
+  const available=REPORTS.map(g=>({...g,items:g.items.filter(i=>on(i.resource)&&canRead(meta?.role||'',i.resource))})).filter(g=>g.items.length);
   const groups=['All',...available.map(g=>g.group)];
   const items=available.flatMap(g=>g.items.map(i=>({...i,group:g.group}))).filter(i=>group==='All'||i.group===group);
   const defs=(meta?.resources||[]).filter((d:any)=>on(d.id));
@@ -75,7 +76,7 @@ export default function ReportsPage(){
     </Card>}
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="lg:col-span-2 overflow-hidden"><CardHead title="Money billed over time" subtitle="Issued client invoices by month (excludes drafts)"/><div className="p-4 text-ink-500 dark:text-slate-400">{isLoading?<Skeleton className="h-[170px]"/>:<BarChart data={ov?.revenueSeries||[]} height={170} currency={base}/>}</div></Card>
-      <Card className="overflow-hidden"><CardHead title="Where costs went" subtitle="Job actual cost · same basis as Job profitability; excludes costs without a job"/><div className="p-4">{isLoading?<Skeleton className="h-[160px]"/>:ov?.costBreakdown?.length?<DonutChart data={ov.costBreakdown} size={140} currency={base}/>:<EmptyState compact icon="PieChart" title="No cost data"/>}</div></Card>
+      {!isExternal(meta?.role||'')&&<Card className="overflow-hidden"><CardHead title="Where costs went" subtitle="Job actual cost · same basis as Job profitability; excludes costs without a job"/><div className="p-4">{isLoading?<Skeleton className="h-[160px]"/>:ov?.costBreakdown?.length?<DonutChart data={ov.costBreakdown} size={140} currency={base}/>:<EmptyState compact icon="PieChart" title="No cost data"/>}</div></Card>}
     </div>
     <Card><CardHead title="Make your own list" subtitle="Choose a list, filter it, then download"/>
       <div className="grid gap-4 p-4 sm:grid-cols-3">

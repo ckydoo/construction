@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { canRead, canWrite } from '@/lib/catalog';
+import { canRead, isExternal, canWrite } from '@/lib/catalog';
 import { apiGet, orgApi } from '@/lib/client';
 import { num, ago, pct, money } from '@/lib/format';
 import { resourceFullyEnabled, moduleEnabled, hrefVisible, auditResourceVisible } from '@/lib/module-visibility';
@@ -45,8 +45,9 @@ export default function DashboardPage(){
   // Starter workspaces do not have procurement/ordering switched on. Asking for
   // three-way match data before those sections exist produces a forbidden 403
   // and a noisy console error on an otherwise clean first-run dashboard.
-  const showProfitability=mod('reports')&&on('projects');
-  const showThreeWay=mod('procurement')&&mod('finance')&&on('purchaseOrders')&&on('apBills');
+  const outside=isExternal(role);
+  const showProfitability=!outside&&mod('reports')&&on('projects');
+  const showThreeWay=!outside&&mod('procurement')&&mod('finance')&&on('purchaseOrders')&&on('apBills');
   const {data:workQueue}:any=useQuery({queryKey:['work-items',org],queryFn:()=>apiGet(orgApi(org,'work-items')),staleTime:30_000,enabled:dashboardDataAllowed&&mod('dashboard')});
   const {data:profitability}:any=useQuery({queryKey:['profitability',org],queryFn:()=>apiGet(orgApi(org,'profitability')),staleTime:60_000,enabled:dashboardDataAllowed&&showProfitability});
   const {data:threeWay}:any=useQuery({queryKey:['three-way-match',org],queryFn:()=>apiGet(orgApi(org,'three-way-match')),staleTime:60_000,enabled:dashboardDataAllowed&&showThreeWay});
@@ -111,7 +112,7 @@ export default function DashboardPage(){
     <div className="grid gap-4 lg:grid-cols-3">
       {showFinance&&<Card className="lg:col-span-2 overflow-hidden"><CardHead title="Money billed" subtitle="Last 6 months · issued invoices (excludes drafts)" action={<Badge tone="green">{formatMoney(k?.billed,base,true)} total</Badge>}/>
         <div className="p-4 text-ink-500 dark:text-slate-400">{isLoading?<Skeleton className="h-[180px]"/>:series.length?<BarChart data={series} height={180} currency={base} personal/>:<EmptyState compact icon="BarChart3" title="No invoices yet"/>}</div></Card>}
-      {on('projects')&&<Card className="overflow-hidden"><CardHead title="Where the money went" subtitle="Job actual cost · same basis as Job profitability"/>
+      {on('projects')&&!outside&&<Card className="overflow-hidden"><CardHead title="Where the money went" subtitle="Job actual cost · same basis as Job profitability"/>
         <div className="p-4">{isLoading?<div className="space-y-3">{Array.from({length:5}).map((_,i)=><Skeleton key={i} className="h-5"/>)}</div>:data?.costBreakdown?.length?<DonutChart data={data.costBreakdown} size={148} currency={base} personal/>:<EmptyState compact icon="PieChart" title="No recognised job costs"/>}</div></Card>}
     </div>
     <div className="grid gap-4 lg:grid-cols-3">

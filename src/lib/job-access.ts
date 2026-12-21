@@ -71,7 +71,7 @@ export async function giveJob(a: AuthCtx, person: { name: string; employeeId: st
     if (!made.ok) return fail(firstError(made.errors, 'The staff record could not be created.'));
     employeeId = String(made.row.id);
     if (!(await person.save(employeeId))) {
-      await deleteRecord(a.orgId, a.userId, a.name, getResource('employees')!, employeeId);
+      await deleteRecord(a.orgId, a.userId, a.name, getResource('employees')!, employeeId, undefined, true);
       return fail('The teammate could not be linked to a staff record. Please try again.', 409);
     }
   }
