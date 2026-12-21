@@ -1,0 +1,463 @@
+/* Card subscriptions end to end: the production routes, webhook, sweep and
+ * migrations, against an in-memory PostgreSQL built from every migration and a
+ * fake Dodo that follows its documented behaviour. Contacts nothing real. */
+import assert from 'node:assert/strict';
+import { createHmac, randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { PGlite } from '@electric-sql/pglite';
+import { citext } from '@electric-sql/pglite/contrib/citext';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
+
+const DAY = 86_400_000;
+const nodeRequire = createRequire(path.resolve('scripts/dodo-subscriptions-qa.ts'));
+const db = new PGlite({ extensions: { citext, pg_trgm, pgcrypto, uuid_ossp } });
+const secretBytes = Buffer.from('test-only-webhook-secret');
+const products: Record<string, number> = { pdt_starter: 600, pdt_pro: 1400, pdt_ent: 2600 };
+const env: any = {
+  BILLING_ENABLED: 'true', PAYNOW_INTEGRATION_ID: '1', PAYNOW_INTEGRATION_KEY: 'key', DODO_LIVE_BILLING_ENABLED: 'true',
+  DODO_LIVE_API_KEY: 'dodo_live_fake', DODO_LIVE_WEBHOOK_SECRET: `whsec_${secretBytes.toString('base64')}`,
+  DODO_LIVE_PRODUCT_STARTER: 'pdt_starter', DODO_LIVE_PRODUCT_PRO: 'pdt_pro', DODO_LIVE_PRODUCT_ENTERPRISE: 'pdt_ent',
+  VERCEL: '1', VERCEL_ENV: 'production',
+};
+
+/* ---- Supabase client over the in-memory database ---- */
+const ident = (name: string) => { assert.match(name, /^[a-z_0-9]+$/); return `"${name}"`; };
+const plain = (v: any) => v && typeof v === 'object' && !(v instanceof Date) && typeof v.toISOString !== 'function' ? JSON.stringify(v) : v?.toISOString ? v.toISOString() : v;
+async function query(sql: string, args: any[]) {
+  try { return { rows: (await db.query<any>(sql, args.map(plain))).rows, error: null as any }; }
+  catch (e: any) { return { rows: [], error: { code: e.code, message: e.message } }; }
+}
+function from(table: string) {
+  const args: any[] = [], where: string[] = [];
+  const arg = (v: any) => `$${args.push(v)}`;
+  let op = 'select', value: any = {}, conflict = '', ignore = false, order = '', limit = '', one = false;
+  const run = async () => {
+    const filter = where.length ? ` where ${where.join(' and ')}` : '';
+    const keys = Object.keys(value).filter(k => value[k] !== undefined);
+    let sql = `select to_jsonb(t) r from public.${ident(table)} t${filter}${order}${limit}`;
+    if (op === 'update') sql = `update public.${ident(table)} t set ${keys.map(k => `${ident(k)}=${arg(value[k])}`)}${filter} returning to_jsonb(t) r`;
+    if (op === 'insert' || op === 'upsert') {
+      sql = `insert into public.${ident(table)} as t (${keys.map(ident)}) values (${keys.map(k => arg(value[k]))})`;
+      if (op === 'upsert') sql += ` on conflict (${conflict.split(',').map(ident)}) do ${ignore ? 'nothing' : `update set ${keys.map(k => `${ident(k)}=excluded.${ident(k)}`)}`}`;
+      sql += ' returning to_jsonb(t) r';
+    }
+    const { rows, error } = await query(sql, args);
+    const list = rows.map((r: any) => r.r);
+    return { data: error ? null : one ? list[0] || null : list, error };
+  };
+  const q: any = {
+    select: () => q,
+    eq: (k: string, v: any) => { where.push(`t.${ident(k)}=${arg(v)}`); return q; },
+    neq: (k: string, v: any) => { where.push(`t.${ident(k)}<>${arg(v)}`); return q; },
+    lte: (k: string, v: any) => { where.push(`t.${ident(k)}<=${arg(v)}`); return q; },
+    is: (k: string, v: any) => { assert.equal(v, null); where.push(`t.${ident(k)} is null`); return q; },
+    in: (k: string, v: any[]) => { where.push(`t.${ident(k)} in (${v.map(arg)})`); return q; },
+    or: (text: string) => {
+      const m = /^(\w+)\.is\.null,(\w+)\.lt\.(.+)$/.exec(text)!;
+      where.push(`(t.${ident(m[1])} is null or t.${ident(m[2])}<${arg(m[3])})`); return q;
+    },
+    order: (k: string, o: any) => { order = ` order by t.${ident(k)}${o?.ascending === false ? ' desc' : ''}`; return q; },
+    limit: (n: number) => { limit = ` limit ${Number(n)}`; return q; },
+    insert: (v: any) => { op = 'insert'; value = v; return q; },
+    update: (v: any) => { op = 'update'; value = v; return q; },
+    upsert: (v: any, o: any) => { op = 'upsert'; value = v; conflict = o.onConflict; ignore = Boolean(o.ignoreDuplicates); return q; },
+    single: () => { one = true; return q; }, maybeSingle: () => { one = true; return q; },
+    then: (ok: any, bad: any) => run().then(ok, bad),
+  };
+  return q;
+}
+async function rpc(name: string, input: any) {
+  const keys = Object.keys(input);
+  const { rows, error } = await query(`select public.${ident(name)}(${keys.map((k, i) => `${ident(k)} => $${i + 1}`)}) r`, keys.map(k => input[k]));
+  return { data: rows[0]?.r ?? null, error };
+}
+
+/* ---- Fake Dodo ---- */
+const dodo = { sessions: {} as any, subs: {} as any, pays: {} as any, calls: [] as string[], fail: '' as '' | 'timeout' | 'refuse', loseReply: false, n: 0 };
+const month = (d: Date, k = 1) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() + k); return x; };
+function charge(s: any, type: string, amount: number, at: Date, extra: any = {}) {
+  const id = `pay_${++dodo.n}`;
+  const tax = Math.round(amount * 0.15);
+  dodo.pays[id] = {
+    payment_id: id, subscription_id: s.subscription_id, status: 'succeeded', currency: 'USD', total_amount: amount + tax, tax,
+    charge_type: type, created_at: at.toISOString(), refund_status: null, is_update_payment_method: false,
+    service_periods: [{ subscription_id: s.subscription_id, starts_at: at.toISOString(), ends_at: month(at).toISOString() }], ...extra,
+  };
+  return id;
+}
+/** The customer finishes the hosted checkout. */
+function complete(sessionId: string, at = new Date()) {
+  const session = dodo.sessions[sessionId];
+  const trial = session.subscription_data?.trial_period_days || 0;
+  const s: any = {
+    subscription_id: `sub_${++dodo.n}`, product_id: session.product_cart[0].product_id, quantity: 1, on_demand: false, status: 'active',
+    payment_frequency_count: 1, payment_frequency_interval: 'Month', cancel_at_next_billing_date: false, metadata: session.metadata,
+    created_at: at.toISOString(), next_billing_date: (trial ? new Date(at.getTime() + trial * DAY) : month(at)).toISOString(),
+  };
+  dodo.subs[s.subscription_id] = s;
+  if (!trial) charge(s, 'new', products[s.product_id], at);
+  return s;
+}
+function renew(s: any) {
+  if (s.scheduled) { s.product_id = s.scheduled; delete s.scheduled; }
+  const at = new Date(s.next_billing_date);
+  s.next_billing_date = month(at).toISOString();
+  s.status = 'active';
+  return charge(s, 'renewal', products[s.product_id], at);
+}
+async function dodoFetch(url: string, init: any) {
+  const u = new URL(url), [, kind, id, action, extra] = u.pathname.split('/');
+  assert.equal(u.origin, 'https://live.dodopayments.com');
+  assert.equal(init.headers.Authorization, 'Bearer dodo_live_fake');
+  const body = init.body ? JSON.parse(init.body) : null;
+  const reply = (value: any, status = 200) => ({ ok: status < 300, status, text: async () => (value === null ? '' : JSON.stringify(value)) });
+  if (init.method !== 'GET') {
+    dodo.calls.push(`${init.method} ${u.pathname}`);
+    if (dodo.fail === 'timeout') throw new Error('timeout');
+    if (dodo.fail === 'refuse') return reply({}, 422);
+  }
+  const answer = (() => {
+    if (kind === 'products') return reply({ product_id: id, is_recurring: true, price: {
+      type: 'recurring_price', currency: 'USD', price: products[id], payment_frequency_count: 1, payment_frequency_interval: 'Month',
+      subscription_period_interval: 'Year', subscription_period_count: 10, tax_inclusive: false, trial_period_days: 0 } });
+    if (kind === 'checkouts') {
+      const sessionId = `cks_${++dodo.n}`; dodo.sessions[sessionId] = body;
+      return reply({ session_id: sessionId, checkout_url: `https://checkout.dodopayments.com/session/${sessionId}` });
+    }
+    if (kind === 'payments' && !id) return reply({ items: Object.values(dodo.pays)
+      .filter((p: any) => p.subscription_id === u.searchParams.get('subscription_id') && u.searchParams.get('page_number') === '0')
+      .map(({ tax: _t, service_periods: _s, ...p }: any) => p) });
+    if (kind === 'payments') return reply(dodo.pays[id]);
+    if (kind === 'subscriptions' && !id) return reply({ items: Object.values(dodo.subs) });
+    const s = dodo.subs[id];
+    if (init.method === 'PATCH') Object.assign(s, body);
+    if (action === 'update-payment-method') return reply({ payment_link: 'https://checkout.dodopayments.com/card/1' });
+    if (action === 'change-plan' && extra === 'scheduled') { delete s.scheduled; return reply(null); }
+    if (action === 'change-plan') {
+      assert.equal(body.on_payment_failure, 'prevent_change');
+      if (body.effective_at === 'next_billing_date') s.scheduled = body.product_id;
+      else {
+        assert.equal(body.proration_billing_mode, 'prorated_immediately_keep_cycle');
+        charge(s, 'plan_change', Math.round((products[body.product_id] - products[s.product_id]) / 2), new Date());
+        s.product_id = body.product_id;
+      }
+      return reply({ payment_id: null });
+    }
+    return reply(s);
+  })();
+  if (init.method !== 'GET' && dodo.loseReply) throw new Error('timeout');
+  return answer;
+}
+
+/* ---- Load the production modules ---- */
+const notices: string[] = [], alerts: string[] = [];
+let actor: any;
+const stubs: Record<string, any> = {
+  supabase: { supabaseAdmin: () => ({ from, rpc }), hasServiceKey: () => true }, email: { appBaseUrl: () => 'https://app.test' },
+  'notification-service': { adminUserIds: async () => [], notifyUsersByCategory: async (_o: any, _u: any, _c: any, title: string) => { notices.push(title); }, orgSlug: async () => 'slug', queueCategoryEmails: async () => {} },
+  monitor: { recordMonitorEvent: async (e: any) => { alerts.push(e.message); } },
+  auth: { apiAuth: async () => actor },
+  'next/server': { NextResponse: { json: (body: any, o: any) => ({ body, status: o?.status || 200 }) } },
+};
+const cache: Record<string, any> = {};
+const quiet = { ...console, error: () => {} };
+function load(file: string): any {
+  if (cache[file]) return cache[file];
+  const exports = (cache[file] = {} as any);
+  const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
+  vm.runInNewContext(code, {
+    exports, module: { exports }, console: quiet, Date, URL, URLSearchParams, Buffer, AbortSignal, Response, Request, process: { env }, fetch: dodoFetch,
+    require: (name: string) => {
+      const base = name.split('/').pop()!;
+      if (stubs[name]) return stubs[name];
+      if (!name.startsWith('.') && !name.startsWith('@/')) return nodeRequire(name);
+      if (stubs[base]) return stubs[base];
+      return load(`${name.startsWith('@/') ? path.join('src', name.slice(2)) : path.join(path.dirname(file), name)}.ts`);
+    },
+  });
+  return exports;
+}
+const cardRoute = load('src/app/api/[org]/billing/card/route.ts');
+const billingRoute = load('src/app/api/[org]/billing/route.ts');
+const payRoute = load('src/app/api/[org]/billing/pay/route.ts');
+const webhookRoute = load('src/app/api/webhooks/dodo/live/route.ts');
+const lifecycle = load('src/lib/billing-lifecycle.ts');
+const { runBillingSweep } = load('src/lib/billing-cron.ts');
+const { readDodoPayment } = load('src/lib/dodo-billing.ts');
+const { isZimbabwe, dodoLiveConfig } = load('src/lib/dodo-live-config.ts');
+
+/* ---- Helpers ---- */
+const ctx = { params: Promise.resolve({ org: 'slug' }) };
+const post = (route: any, body: any) => route.POST({ url: 'https://app.test/api/slug/billing', json: async () => body }, ctx);
+const card = (action: string, extra: any = {}) => post(cardRoute, { action, agreeRecurring: true, ...extra });
+const get = async () => (await billingRoute.GET({}, ctx)).body;
+const rows = async (sql: string, ...args: any[]) => (await db.query<any>(sql, args)).rows;
+const sub = async () => (await rows('select * from billing_subscriptions where organization_id=$1', actor.orgId))[0];
+const invoices = async () => rows('select * from billing_invoices where organization_id=$1 order by created_at', actor.orgId);
+const set = (sql: string, ...args: any[]) => db.query(`update billing_subscriptions set ${sql} where organization_id='${actor.orgId}'`, args);
+const later = (days: number) => new Date(Date.now() + days * DAY);
+const near = (a: any, b: any, days = 0.01) => assert.ok(Math.abs(new Date(a).getTime() - new Date(b).getTime()) <= days * DAY, `${new Date(a).toISOString()} should be near ${new Date(b).toISOString()}`);
+const after = (s: any, days: number) => new Date(new Date(s.next_billing_date).getTime() + days * DAY);
+let eventId = 0;
+async function webhook(type: string, data: any, id = `evt_${++eventId}`, badSignature = false) {
+  const body = JSON.stringify({ type, data }), stamp = String(Math.floor(Date.now() / 1000));
+  const sig = createHmac('sha256', badSignature ? Buffer.from('wrong') : secretBytes).update(`${id}.${stamp}.${body}`).digest('base64');
+  return (await webhookRoute.POST(new Request('https://myla.test/api/webhooks/dodo/live', {
+    method: 'POST', body, headers: { 'webhook-id': id, 'webhook-timestamp': stamp, 'webhook-signature': `v1,${sig}` } }))).status;
+}
+const changed = (s: any) => webhook('subscription.updated', { subscription_id: s.subscription_id });
+const sessionOf = (url: string) => url.split('/').pop()!;
+
+async function workspace(country = 'ZA') {
+  const id = randomUUID();
+  await db.query("insert into organizations (id,name,slug,country) values ($1,'Test',$2,$3)", [id, id, country]);
+  actor = { orgId: id, orgSlug: 'slug', userId: null, role: 'OWNER', email: 'a@example.test', name: 'A' };
+}
+/** A workspace on its free trial, as onboarding leaves it. */
+async function onTrial(country?: string) {
+  await workspace(country);
+  assert.equal((await post(billingRoute, { action: 'startTrial', planId: 'STARTER' })).status, 200);
+}
+async function subscribe() {
+  const r = await card('subscribe');
+  assert.equal(r.status, 200, r.body.error);
+  const s = complete(sessionOf(r.body.url));
+  assert.equal(await webhook('subscription.active', { subscription_id: s.subscription_id }), 200);
+  return s;
+}
+/** A paying customer, partway through a month Dodo has collected. */
+async function paying() {
+  await onTrial();
+  await set("status='locked', trial_ends_at=now()-interval '10 days', current_period_end=now()+interval '20 days'");
+  return subscribe();
+}
+
+async function main() {
+  await db.exec(readFileSync('scripts/fixtures/supabase-stub.sql', 'utf8'));
+  for (const f of readdirSync('supabase/migrations').sort())
+    await db.exec(`set search_path = public, extensions; ${readFileSync(`supabase/migrations/${f}`, 'utf8')}`);
+
+  // Who is offered cards, and what is refused.
+  for (const c of [null, '', 'zw', ' Zimbabwe ', 'ZWE']) assert.equal(isZimbabwe(c), true);
+  for (const c of ['ZA', 'South Africa', 'OTHER']) assert.equal(isZimbabwe(c), false);
+  await onTrial('ZW');
+  assert.equal((await get()).card.available, false);
+  assert.equal((await card('subscribe')).status, 409);
+  await onTrial('South Africa');
+  assert.equal((await get()).card.available, true);
+  assert.equal((await card('subscribe', { agreeRecurring: false })).status, 400);
+  actor.role = 'MEMBER'; assert.equal((await card('subscribe')).status, 403); actor.role = 'OWNER';
+  env.DODO_LIVE_BILLING_ENABLED = 'false';
+  assert.equal((await get()).card.available, false);
+  assert.equal((await card('subscribe')).status, 503);
+  env.DODO_LIVE_BILLING_ENABLED = 'true';
+  env.DODO_BILLING_TEST_MODE = 'true'; assert.equal(dodoLiveConfig().environment, 'live', 'test mode is refused on Vercel'); delete env.DODO_BILLING_TEST_MODE;
+  await set("status='comped'"); assert.equal((await card('subscribe')).status, 409);
+  const price = products.pdt_starter; products.pdt_starter = 700;
+  await set("status='trialing'"); assert.equal((await card('subscribe')).status, 503, 'a wrong Dodo price is refused');
+  products.pdt_starter = price; alerts.length = 0;
+
+  // Subscribing during the trial: nothing charged, trial never shortened.
+  await onTrial();
+  const trialEnd = (await sub()).trial_ends_at;
+  const first = await card('subscribe');
+  assert.equal(dodo.sessions[sessionOf(first.body.url)].subscription_data.trial_period_days, 7);
+  assert.equal((await card('subscribe')).body.url, first.body.url, 'a second click reuses the same checkout');
+  let s = complete(sessionOf(first.body.url));
+  assert.equal(await webhook('subscription.active', { subscription_id: s.subscription_id }, 'evt_bad', true), 401);
+  assert.equal((await sub()).gateway, 'paynow');
+  assert.equal(await webhook('subscription.active', { subscription_id: s.subscription_id }), 200);
+  assert.equal((await sub()).gateway, 'dodo'); assert.equal((await sub()).status, 'trialing');
+  assert.ok((await sub()).trial_ends_at >= trialEnd); near((await sub()).trial_ends_at, s.next_billing_date);
+  assert.deepEqual((await invoices()).map(i => i.status), ['cancelled'], 'the Paynow invoice is withdrawn');
+  assert.equal((await card('subscribe')).status, 409);
+  assert.equal((await post(payRoute, { invoiceId: (await invoices())[0].id })).status, 409);
+  let view = await get();
+  assert.equal(view.card.mandate, true); near(view.card.nextChargeAt, s.next_billing_date);
+  assert.equal((await post(billingRoute, { action: 'changePlan', planId: 'PRO' })).status, 409, 'no plan change before the first charge');
+  // The first charge arrives; the same event twice records it once.
+  await runBillingSweep(after(s, 0.1));
+  assert.equal((await sub()).status, 'trialing', 'a day is allowed for the charge to be confirmed');
+  const firstPay = renew(s);
+  assert.equal(await webhook('payment.succeeded', { payment_id: firstPay }, 'evt_pay'), 200);
+  assert.equal(await webhook('payment.succeeded', { payment_id: firstPay }, 'evt_pay'), 200);
+  assert.equal(await webhook('subscription.renewed', { subscription_id: s.subscription_id }), 200);
+  let paid = (await invoices()).filter(i => i.status === 'paid');
+  assert.equal(paid.length, 1); assert.equal(paid[0].amount_usd, '6.00'); assert.equal(paid[0].metadata.dodoTaxMinor, 90);
+  near((await sub()).current_period_end, s.next_billing_date);
+  await runBillingSweep(new Date(new Date(paid[0].period_start).getTime() + 2 * DAY));
+  assert.equal((await sub()).status, 'active');
+  assert.equal((await invoices()).length, 2, 'the sweep creates no Paynow invoice');
+
+  // Partway through a trial, Dodo's whole days end after ours: the customer
+  // keeps that gap for free. Simultaneous events still record one payment.
+  await onTrial(); await set('trial_ends_at=$1', later(2.4)); s = await subscribe();
+  near(s.next_billing_date, later(3)); near((await sub()).trial_ends_at, s.next_billing_date); assert.equal((await sub()).status, 'trialing');
+  const both = renew(s);
+  assert.deepEqual(await Promise.all([webhook('payment.succeeded', { payment_id: both }), webhook('subscription.renewed', { subscription_id: s.subscription_id })]), [200, 200]);
+  assert.equal((await invoices()).filter(i => i.status === 'paid').length, 1);
+  // The card is added on the last day but checkout finishes after the trial ended.
+  await onTrial(); await set('trial_ends_at=$1', later(0.5)); const slow = await card('subscribe');
+  await runBillingSweep(later(0.6)); assert.equal((await sub()).status, 'grace');
+  s = complete(sessionOf(slow.body.url)); await changed(s);
+  assert.equal((await sub()).status, 'trialing'); near((await sub()).trial_ends_at, s.next_billing_date);
+
+  // Locked, then subscribes: pays at once and unlocks only after payment.
+  await onTrial();
+  await set("status='locked', trial_ends_at=now()-interval '10 days', current_period_end=now()+interval '20 days'");
+  const locked = await card('subscribe');
+  assert.equal(dodo.sessions[sessionOf(locked.body.url)].subscription_data, undefined);
+  s = complete(sessionOf(locked.body.url));
+  const held = Object.values<any>(dodo.pays).pop(); held.status = 'processing';
+  await changed(s);
+  assert.equal((await sub()).status, 'locked', 'an active subscription is not proof of payment');
+  held.status = 'succeeded';
+  await webhook('payment.succeeded', { payment_id: held.payment_id });
+  assert.equal((await sub()).status, 'active'); near((await sub()).current_period_end, s.next_billing_date);
+
+  // Renewal, lost webhook: the daily sweep records it.
+  let due = after(s, 0); renew(s);
+  await runBillingSweep(new Date(due.getTime() + 0.2 * DAY));
+  assert.equal((await sub()).status, 'active'); near((await sub()).current_period_end, s.next_billing_date);
+  // A failed renewal: read-only, then locked, then restored by a new card.
+  due = after(s, 0); s.status = 'on_hold';
+  await runBillingSweep(new Date(due.getTime() + 0.2 * DAY));
+  assert.equal((await sub()).status, 'past_due'); near((await sub()).grace_until, new Date(due.getTime() + 3 * DAY));
+  assert.equal((await get()).card.needsCard, true);
+  assert.match((await card('updateCard')).body.url, /^https:\/\/checkout\.dodopayments\.com\//);
+  await runBillingSweep(new Date(due.getTime() + 3.1 * DAY));
+  assert.equal((await sub()).status, 'locked');
+  renew(s); await runBillingSweep(new Date(due.getTime() + 5 * DAY));
+  assert.equal((await sub()).status, 'active');
+  assert.equal((await invoices()).filter(i => i.status === 'paid').length, 3);
+
+  // Dodo unreachable: nobody is locked on a guess.
+  const outage = after(s, 10); const key = s.subscription_id; delete dodo.subs[key];
+  const counts = await runBillingSweep(outage);
+  assert.ok(counts.errors >= 1); assert.equal((await sub()).status, 'active'); dodo.subs[key] = s;
+
+  // Finished checkout, no webhook at all: found on return, or by the sweep.
+  for (const recover of [() => card('refresh'), () => runBillingSweep()]) {
+    await onTrial(); complete(sessionOf((await card('subscribe')).body.url));
+    await recover(); assert.equal((await sub()).gateway, 'dodo');
+  }
+  // Another workspace's subscription cannot be claimed.
+  const mine = await sub(); await onTrial();
+  await card('refresh', { subscriptionId: s.subscription_id });
+  assert.equal((await sub()).gateway, 'paynow'); assert.equal(mine.gateway, 'dodo');
+  const theirs = Object.values<any>(dodo.subs).find(x => x.metadata.myla_attempt_id === mine.metadata.dodoAttemptId);
+  theirs.cancel_at_next_billing_date = true; await card('refresh', { subscriptionId: theirs.subscription_id });
+  assert.equal((await rows('select cancelled_at from billing_subscriptions where organization_id=$1', mine.organization_id))[0].cancelled_at, null);
+
+  // Checkout creation fails: the customer can simply try again.
+  for (const fail of ['timeout', 'refuse'] as const) {
+    await onTrial(); dodo.fail = fail;
+    assert.equal((await card('subscribe')).status, 502); dodo.fail = '';
+    assert.equal((await card('subscribe')).status, 200);
+  }
+  // Two clicks at the same moment make one checkout.
+  await onTrial();
+  const race = await Promise.all([card('subscribe'), card('subscribe')]);
+  assert.equal(new Set(race.filter(r => r.status === 200).map(r => r.body.url)).size, 1);
+  assert.equal((await rows("select count(*)::int n from dodo_checkout_attempts where organization_id=$1 and state<>'closed'", actor.orgId))[0].n, 1);
+
+  // An expired link is replaced; if both are somehow finished, support is told.
+  const oldLink = (await rows('select checkout_session_id from dodo_checkout_attempts where organization_id=$1 and state=$2', actor.orgId, 'session_open'))[0].checkout_session_id;
+  await db.query("update dodo_checkout_attempts set created_at=now()-interval '2 days' where organization_id=$1", [actor.orgId]);
+  const fresh = await card('subscribe'); assert.notEqual(sessionOf(fresh.body.url), oldLink);
+  s = complete(oldLink); await changed(s);
+  assert.equal((await sub()).gateway, 'dodo', 'a late completion still counts');
+  alerts.length = 0; const second = complete(sessionOf(fresh.body.url)); assert.equal(await changed(second), 200);
+  assert.ok(alerts.some(a => /two Dodo subscriptions/.test(a)));
+
+  // Cancel, keep, cancel again; access lasts to the end of the paid month.
+  s = await paying();
+  dodo.loseReply = true; // Dodo accepts the change but the reply is lost.
+  assert.equal((await post(billingRoute, { action: 'cancel' })).status, 200); dodo.loseReply = false;
+  assert.equal(s.cancel_at_next_billing_date, true); assert.ok((await sub()).cancelled_at);
+  assert.equal((await post(billingRoute, { action: 'keepSubscription' })).status, 200);
+  assert.equal((await sub()).cancelled_at, null);
+  dodo.fail = 'timeout';
+  assert.equal((await post(billingRoute, { action: 'cancel' })).status, 502, 'an unconfirmed cancellation is not reported as done');
+  dodo.fail = ''; assert.equal((await sub()).cancelled_at, null);
+  await post(billingRoute, { action: 'cancel' });
+  await runBillingSweep(after(s, -1)); assert.equal((await sub()).status, 'active');
+  s.status = 'cancelled'; await runBillingSweep(after(s, 0.2));
+  assert.equal((await sub()).status, 'cancelled'); assert.equal((await get()).card.mandate, false);
+  // Coming back later starts a new subscription, charged today.
+  const again = await subscribe();
+  assert.equal((await sub()).status, 'active'); near((await sub()).current_period_end, again.next_billing_date, 1.1);
+  await changed(s); assert.equal((await sub()).status, 'active', 'news about the old subscription changes nothing');
+
+  // Upgrade now, downgrade at the next billing date.
+  s = await paying(); const end = (await sub()).current_period_end;
+  assert.equal((await post(billingRoute, { action: 'changePlan', planId: 'PRO' })).body.message, 'Pro is active now.');
+  assert.equal((await post(billingRoute, { action: 'changePlan', planId: 'ENTERPRISE' })).status, 409, 'one change at a time');
+  assert.equal((await sub()).plan_id, 'PRO'); near((await sub()).current_period_end, end);
+  assert.deepEqual((await invoices()).filter(i => i.metadata.invoiceKind === 'plan_adjustment').map(i => i.amount_usd), ['4.00']);
+  await db.query('update dodo_checkout_attempts set plan_change_requested_at=null where organization_id=$1', [actor.orgId]);
+  assert.equal((await post(billingRoute, { action: 'changePlan', planId: 'STARTER' })).status, 200);
+  assert.equal((await sub()).plan_id, 'PRO'); assert.equal((await sub()).pending_plan_id, 'STARTER');
+  assert.equal((await post(billingRoute, { action: 'cancelPlanChange' })).status, 200);
+  assert.equal(s.scheduled, undefined); assert.equal((await sub()).pending_plan_id, null);
+  await post(billingRoute, { action: 'changePlan', planId: 'STARTER' });
+  due = after(s, 0.1); renew(s); await runBillingSweep(due);
+  assert.equal((await sub()).plan_id, 'STARTER'); assert.equal((await sub()).pending_plan_id, null);
+  assert.equal((await invoices()).pop().amount_usd, '6.00');
+
+  // Money that does not match is never recorded, and Dodo is asked to resend.
+  alerts.length = 0; const odd = charge(s, 'renewal', 650, new Date(s.next_billing_date));
+  assert.equal(await webhook('payment.succeeded', { payment_id: odd }), 503);
+  assert.ok(alerts.some(a => /needs review/.test(a))); delete dodo.pays[odd];
+  const check = charge(s, 'new', 0, new Date(), { is_update_payment_method: true });
+  assert.equal(await webhook('payment.succeeded', { payment_id: check }), 200, 'a card check is not a payment');
+  // Refunds are shown on the invoice.
+  const last = (await invoices()).filter(i => i.status === 'paid').pop();
+  dodo.pays[last.gateway_reference].refund_status = 'full';
+  assert.equal(await webhook('refund.succeeded', { payment_id: last.gateway_reference }), 200);
+  assert.equal((await rows('select status from billing_invoices where id=$1', last.id))[0].status, 'refunded');
+
+  // An old Paynow link paid after moving to a card is recorded and flagged.
+  await onTrial(); s = await subscribe(); alerts.length = 0;
+  const old = (await invoices())[0];
+  await lifecycle.activatePaidInvoice(old, { gateway: 'paynow' });
+  assert.equal((await sub()).gateway, 'dodo'); assert.equal((await sub()).status, 'trialing'); assert.equal(alerts.length, 1);
+  // A trial paid early through Paynow is respected before the card is charged.
+  await onTrial(); await lifecycle.activatePaidInvoice((await invoices())[0], { gateway: 'paynow' });
+  const prepaid = (await sub()).current_period_end; s = await subscribe();
+  assert.ok(new Date(s.next_billing_date) >= prepaid); near((await sub()).current_period_end, s.next_billing_date);
+  assert.equal((await sub()).status, 'trialing');
+  await runBillingSweep(later(10)); assert.equal((await sub()).status, 'active');
+  // Complimentary status survives provider news.
+  await set("status='comped'"); s.status = 'on_hold'; await runBillingSweep(after(s, 9)); assert.equal((await sub()).status, 'comped');
+
+  // Dodo events for anything else are accepted and ignored.
+  dodo.subs.sub_other = { subscription_id: 'sub_other', metadata: {} };
+  assert.equal(await webhook('subscription.active', { subscription_id: 'sub_other' }), 200);
+  assert.equal(await webhook('dispute.opened', {}), 200);
+
+  // A plan-change charge that happens to equal a plan price adds no time.
+  const start = new Date('2026-01-01T00:00:00Z'), lap = { subscription_id: 'sub_1', starts_at: start.toISOString(), ends_at: month(start).toISOString() };
+  const p = { status: 'succeeded', subscription_id: 'sub_1', currency: 'USD', total_amount: 1400, tax: null, charge_type: 'plan_change', created_at: start.toISOString(), service_periods: [lap] };
+  assert.equal(readDodoPayment(p, 'sub_1', 'ENTERPRISE', lap.ends_at).kind, 'adjustment');
+  assert.equal(readDodoPayment(p, 'sub_1', 'PRO', start.toISOString()).kind, 'period');
+  assert.equal(typeof readDodoPayment({ ...p, currency: 'EUR' }, 'sub_1', 'PRO', null), 'string');
+
+  // Browsers cannot reach any of this directly.
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`set role ${role}`);
+    await assert.rejects(() => db.query("select observe_dodo_subscription('live',null,null,null,null,null,null,null,null)"), /permission denied/);
+    await assert.rejects(() => db.query("select settle_dodo_payment('live',null,null,null,null,null,null,null,null,null,null,null)"), /permission denied/);
+    await assert.rejects(() => db.query('select * from dodo_checkout_attempts'), /permission denied/);
+    await db.exec('reset role');
+  }
+  await db.close();
+  console.log('Dodo card subscription checks passed');
+}
+main().catch(e => { console.error(e); process.exitCode = 1; });

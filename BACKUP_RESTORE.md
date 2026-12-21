@@ -54,7 +54,7 @@ This path has not been rehearsed on Supabase itself. Rehearse it on a spare proj
 
 1. Set maintenance mode on, so nobody adds work that would be lost.
 2. Create a **new** Supabase project in the same region. Never restore over the live one.
-3. Build the schema from `supabase/migrations`, leaving out `20261203000000` to `20261207000000` (see `SUPABASE.md`).
+3. Build the schema from `supabase/migrations`, leaving out `20261203000000` and `20261222000000` (see `SUPABASE.md`).
 4. Clear the rows the migrations added, then load `auth` data, then `public` data, with `pg_restore --data-only`.
 5. Run `scripts/backup/fingerprint.sql` on the new project and compare it with `fingerprint.txt` from the backup.
 6. Point the Vercel environment variables at the new project, redeploy, and check sign-in, one invoice and `/api/health`.

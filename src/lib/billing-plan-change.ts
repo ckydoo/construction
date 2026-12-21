@@ -5,7 +5,7 @@
 import {
   billingError, findOrCreateInvoice, getInvoices, getSubscription, invoiceGateway,
   iso, notifyBilling, recordBillingEvent, updateInvoice, upsertSubscription,
-  type BillingInvoice, type BillingSubscription,
+  type BillingInvoice, type BillingProvider, type BillingSubscription,
 } from './billing';
 import {
   PLAN_CHANGE_POLICY, PLAN_MAP, PRICE_BOOK_VERSION, isPlanId, planAmountFixed,
@@ -91,7 +91,7 @@ async function repriceInvoice(invoice: BillingInvoice, toPlan: PlanId): Promise<
     metadata: { ...(invoice.metadata || {}), reissuedAt: now.toISOString() },
   });
   const { invoice: replacement } = await findOrCreateInvoice({
-    orgId: invoice.organization_id, planId: toPlan, gateway: invoice.gateway,
+    orgId: invoice.organization_id, planId: toPlan, gateway: invoice.gateway as BillingProvider,
     periodStart: invoice.period_start, periodEnd: invoice.period_end,
     dueAt: invoice.due_at, amountUsd: Number(amount), metadata,
   });

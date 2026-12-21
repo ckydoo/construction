@@ -9,12 +9,13 @@ import {
 } from './billing';
 import { createSubscriptionInvoice } from './billing-lifecycle';
 import { applyDuePlanChanges } from './billing-plan-change';
+import { sweepDodoSubscriptions } from './dodo-billing';
 import { attemptDpoRenewal, revokeDpoCard } from './dpo-billing';
 
 type SweepCounts = {
   scanned: number; firstInvoices: number; renewalInvoices: number;
   recurringCharges: number; reminders: number; graceStarted: number;
-  locked: number; planChangesApplied: number; errors: number;
+  locked: number; planChangesApplied: number; dodoSynced: number; errors: number;
 };
 
 function pendingInvoices(all: BillingInvoice[]): BillingInvoice[] {
@@ -24,11 +25,16 @@ function pendingInvoices(all: BillingInvoice[]): BillingInvoice[] {
 export async function runBillingSweep(now = new Date()): Promise<SweepCounts> {
   const counts: SweepCounts = {
     scanned: 0, firstInvoices: 0, renewalInvoices: 0, recurringCharges: 0,
-    reminders: 0, graceStarted: 0, locked: 0, planChangesApplied: 0, errors: 0,
+    reminders: 0, graceStarted: 0, locked: 0, planChangesApplied: 0, dodoSynced: 0, errors: 0,
   };
   if (!billingActive()) return counts;
   const cfg = billingConfig();
   const admin = supabaseAdmin();
+  // Isolated so a card-provider problem cannot stop the Paynow invoices below.
+  try {
+    const dodo = await sweepDodoSubscriptions(now);
+    counts.dodoSynced = dodo.synced; counts.errors += dodo.errors;
+  } catch (e) { counts.errors++; console.error('[dodo-sweep]', e); }
   const { data, error } = await admin.from('billing_subscriptions')
     .select('*').in('status', ['trialing','active','past_due','grace','switch_pending','cancelled','locked']);
   if (error) throw new Error(error.message);
@@ -37,22 +43,8 @@ export async function runBillingSweep(now = new Date()): Promise<SweepCounts> {
     counts.scanned++;
     try {
       const orgId = String(raw.organization_id);
-      // Dodo renews externally: the legacy sweep must not create Paynow/DPO
-      // invoices or charges for that workspace. Lifecycle reconciliation is
-      // required separately before Dodo can be enabled.
-      if (raw.gateway === 'dodo') {
-        // Never create a second gateway invoice for a Dodo mandate. If a
-        // scheduled cancellation reaches the end of the paid period before a
-        // terminal provider observation, lock access pending reconciliation;
-        // do not claim the mandate ended or release its checkout fence.
-        const end = raw.current_period_end ? new Date(raw.current_period_end) : null;
-        if (raw.cancelled_at && end && Number.isFinite(end.getTime()) && end <= now && raw.status === 'active') {
-          const terminal = ['cancelled','expired'].includes(raw.metadata?.dodoTerminalStatus);
-          await upsertSubscription(orgId, {status:terminal ? 'cancelled' : 'locked'});
-          if (!terminal) counts.locked++;
-        }
-        continue;
-      }
+      // Dodo collects and renews these itself; sweepDodoSubscriptions follows them.
+      if (raw.gateway === 'dodo') continue;
       counts.planChangesApplied += await applyDuePlanChanges(orgId, now);
       let sub = await getSubscription(orgId);
       if (!sub) continue;
@@ -105,7 +97,7 @@ export async function runBillingSweep(now = new Date()): Promise<SweepCounts> {
             if (fallback.created) counts.firstInvoices++;
           }
           await notifyBilling(orgId, 'Your first subscription invoice is ready',
-            `Pay USD ${Number(invoice.amount_usd).toFixed(2)} by Paynow${invoice.metadata?.dpo ? ' or the selected DPO Pay fallback' : ''}. Your workspace is read-only for three days; nothing is deleted.`,
+            `Pay USD ${Number(invoice.amount_usd).toFixed(2)} in Billing. Your workspace is read-only for three days; nothing is deleted.`,
             'WARNING', '/billing');
           await recordBillingEvent(orgId, 'first_invoice_created', invoice.reference,
             'No-card trial ended; the prepay invoice is now due.');
@@ -171,7 +163,7 @@ export async function runBillingSweep(now = new Date()): Promise<SweepCounts> {
         if (due <= addDays(now, 7) && !invoice.reminder_upcoming_at) {
           await updateInvoice(invoice.id, { reminder_upcoming_at: iso(now) });
           await notifyBilling(orgId, 'Subscription invoice due soon',
-            `Your USD ${Number(invoice.amount_usd).toFixed(2)} MYLA invoice is due ${due.toLocaleDateString('en-GB')}. ${dpoInvoice ? 'DPO Pay fallback checkout is available in Billing.' : 'Paynow is the primary customer-present rail; no silent autodebit is taken.'}`,
+            `Your USD ${Number(invoice.amount_usd).toFixed(2)} MYLA invoice is due ${due.toLocaleDateString('en-GB')}. You can pay it in Billing; nothing is taken automatically.`,
             'WARNING', '/billing');
           counts.reminders++;
         }

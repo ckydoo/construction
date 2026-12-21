@@ -8,7 +8,7 @@ async function main() {
  const sub={organization_id:'org',status:'trialing'};
  const billing:any={getSubscription:async()=>sub,billingError:(message:string,status:number)=>{throw Object.assign(new Error(message),{status});},
    notifyBilling:async()=>{notifications++;},recordBillingEvent:async()=>{events++;},updateInvoice:async()=>{updates++;},upsertSubscription:async()=>{updates++;}};
- const mocks:any={'./billing':billing,'./billing-plans':{PLAN_MAP:{},TRIAL_DAYS:7},'./billing-checkout-safety':{invoiceIsPayable:()=>true},'./supabase':{supabaseAdmin:()=>({rpc:async(name:string,params:any)=>{assert.equal(name,'settle_verified_billing_invoice');calls++;args=params;return response;}})}};
+ const mocks:any={'./billing':billing,'./monitor':{recordMonitorEvent:async()=>{}},'./billing-plans':{PLAN_MAP:{},TRIAL_DAYS:7},'./billing-checkout-safety':{invoiceIsPayable:()=>true},'./supabase':{supabaseAdmin:()=>({rpc:async(name:string,params:any)=>{assert.equal(name,'settle_verified_billing_invoice');calls++;args=params;return response;}})}};
  const exports:any={}, env={BILLING_ATOMIC_SETTLEMENT_ENABLED:'true'};
  vm.runInNewContext(ts.transpileModule(readFileSync('src/lib/billing-lifecycle.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
   {exports,require:(name:string)=>{assert.ok(name in mocks,name);return mocks[name];},process:{env},Date});
