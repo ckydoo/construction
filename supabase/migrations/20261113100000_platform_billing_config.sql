@@ -389,15 +389,15 @@ begin
 end $$;
 
 -- Seed the staged configuration. No runtime billing behaviour changes.
+-- The platform owner's auth user exists only in production. In any other
+-- database the admin row is skipped and the audit columns are left null, so
+-- these migrations can build an empty project.
 select set_config('platform.config.note', 'Initial staged platform billing configuration seed.', true);
 
 insert into public.platform_admins (user_id, email, created_by, updated_by)
-values (
-  '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a',
-  'codzlabzim53@gmail.com',
-  '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a',
-  '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'
-) on conflict (user_id) do update
+select '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a', 'codzlabzim53@gmail.com', '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a', '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'
+where exists (select 1 from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a')
+on conflict (user_id) do update
   set email = excluded.email, revoked_at = null, revoked_by = null,
       updated_by = excluded.updated_by;
 
@@ -406,7 +406,7 @@ insert into public.platform_settings (
   active_gateway, pricing_model, maintenance_mode, updated_by
 ) values (
   1, false, 14, 3, 'USD', false, 'dpo', 'tiered', false,
-  '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'
+  (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a')
 ) on conflict (id) do nothing;
 
 insert into public.gateway_config (
@@ -419,14 +419,14 @@ insert into public.gateway_config (
  '/api/webhooks/dpo?source=return',
  '/api/webhooks/dpo',
  '{"merchant_approved":false,"payout_confirmed":false,"tokenisation_approved":false,"push_url_registered":false,"hosted_url_confirmed":false,"vat_tax_decided":false}'::jsonb,
- '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),
+ (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a')),
 ('paynow', false, 'shadow',
  null, null, null, '/api/webhooks/paynow',
  '{"merchant_approved":false,"payout_confirmed":false,"vat_tax_decided":false}'::jsonb,
- '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),
+ (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a')),
 ('mock', false, 'shadow', null, null, null, null,
  '{}'::jsonb,
- '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a')
+ (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'))
 on conflict (gateway) do nothing;
 
 insert into public.pricing_plans (
@@ -435,19 +435,19 @@ insert into public.pricing_plans (
   is_active, created_by, updated_by
 ) values
 ('STARTER','Starter',9.00,null,'monthly',5,10,false,1,now(),true,
- '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a','61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),
+ (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),(select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a')),
 ('PRO','Pro',29.00,null,'monthly',25,null,true,2,now(),true,
- '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a','61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),
+ (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),(select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a')),
 ('ENTERPRISE','Enterprise',99.00,null,'monthly',null,null,true,3,now(),true,
- '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a','61aa66b8-b5d6-4aac-ba46-e348fd5ee37a')
+ (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),(select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'))
 on conflict (plan_id, effective_from) do nothing;
 
 insert into public.organization_billing_overrides (
   organization_id, comped, comped_reason, created_by, updated_by, note
 )
 select id, true, 'grandfather_all',
-       '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a',
-       '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a',
+       (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),
+       (select id from auth.users where id = '61aa66b8-b5d6-4aac-ba46-e348fd5ee37a'),
        'Existing organisation remains comped under the original subscription contract.'
 from public.organizations
 where slug in ('kestrel-ridge','codzlabzim-construct')

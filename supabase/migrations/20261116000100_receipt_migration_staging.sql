@@ -1,0 +1,1 @@
+create table public.receipt_migration_staging (name text primary key, sql_text text not null); alter table public.receipt_migration_staging enable row level security; revoke all on public.receipt_migration_staging from public, anon, authenticated; grant insert on public.receipt_migration_staging to service_role; notify pgrst, 'reload schema';

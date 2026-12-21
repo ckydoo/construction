@@ -1,0 +1,1 @@
+alter table public.platform_settings add column if not exists demo_enabled boolean not null default false; comment on column public.platform_settings.demo_enabled is 'Platform-owner switch: when false (default), all demo/sample-data UI and API paths are hidden and refused. maintenance_mode already exists on this row.';
