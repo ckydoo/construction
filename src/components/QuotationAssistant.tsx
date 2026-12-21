@@ -23,7 +23,7 @@ export default function QuotationAssistant({org,embedded=false,onBusyChange,onDi
   }
   if(!meta)return <p className="muted">Loading workspace…</p>;
   if(!allowed)return <Card className="p-5">AI quotation drafting is unavailable for your current permissions, account setup or billing status.</Card>;
-  if(editing&&result)return <><div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">AI draft — verify all quantities, prices and scope. Zero prices and quantities of one may be placeholders. Nothing has been saved yet.</div><QuoteStudio org={org} mode="create" initialDraft={result.draft}/></>;
+  if(editing&&result)return <><Card className="mb-4 space-y-3 p-4"><p className="text-sm font-medium">AI draft: verify all quantities, prices and scope. Nothing has been saved yet.</p><details open><summary className="cursor-pointer text-sm font-medium">Things to check before saving</summary><div className="mt-3 space-y-3"><ReviewNotes result={result}/><p className="text-xs muted">These notes are not added to the quotation and are cleared when you leave this page.</p></div></details></Card><QuoteStudio org={org} mode="create" initialDraft={result.draft}/></>;
   return <div className="mx-auto max-w-3xl space-y-5">
     {!embedded&&<div><h1 className="heading flex items-center gap-2"><Icon name="Sparkles" size={24}/>Myla Assistant</h1><p className="mt-2 muted">Describe the job. Review a proposed work breakdown. Finish in the quotation editor.</p></div>}
     <Card className="space-y-4 p-5 sm:p-8">
@@ -33,13 +33,19 @@ export default function QuotationAssistant({org,embedded=false,onBusyChange,onDi
       {!!error&&<p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
     </Card>
     {result&&<Card className="space-y-4 p-5 sm:p-8"><h2 className="text-lg font-semibold">{result.draft.name}</h2>
-      <div className="space-y-2">{result.draft.items.map((line,i)=><div key={i} className="rounded border divider p-3"><p className="font-medium">{line.description}</p><p className="text-sm muted">Proposed quantity: {line.qty} {line.unit} · Unit price: {result.draft.currency} {line.unitPrice.toFixed(2)}</p><p className="text-xs muted">{line.detail}</p></div>)}</div>
+      <div className="space-y-2">{result.draft.items.map((line,i)=><div key={i} className="rounded border divider p-3"><p className="font-medium">{line.description}</p><p className="text-sm muted">Proposed quantity: {line.qty} {line.unit} · {line.unitPrice>0?`Unit price: ${result.draft.currency} ${line.unitPrice.toFixed(2)}`:'Price needed'}</p></div>)}</div>
       <p className="whitespace-pre-wrap text-sm">{result.draft.scope}</p>
-      {!!result.questions.length&&<section><h3 className="font-semibold">Missing details</h3><ul className="list-disc pl-5 text-sm">{result.questions.map((q,i)=><li key={i}>{q}</li>)}</ul><p className="mt-2 text-xs muted">Add answers above or fill them in when you edit the quotation.</p></section>}
-      {!!result.assumptions.length&&<section><h3 className="font-semibold">Check these assumptions</h3><ul className="list-disc pl-5 text-sm">{result.assumptions.map((q,i)=><li key={i}>{q}</li>)}</ul></section>}
-      <ul className="list-disc pl-5 text-sm text-amber-800 dark:text-amber-200">{result.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul>
+      <ReviewNotes result={result}/>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>I’ve reviewed the draft. I’ll check quantities and prices in the editor.</label>
       <Button variant="primary" disabled={!reviewed} onClick={()=>setEditing(true)}>Review in quotation editor</Button>
     </Card>}
   </div>;
+}
+/** Review notes stay beside the editor; they are never part of the quotation. */
+function ReviewNotes({result}:{result:Result}){
+  return <>
+    {!!result.questions.length&&<section><h3 className="font-semibold">Missing details</h3><ul className="list-disc pl-5 text-sm">{result.questions.map((q,i)=><li key={i}>{q}</li>)}</ul></section>}
+    {!!result.assumptions.length&&<section><h3 className="font-semibold">Check these assumptions</h3><ul className="list-disc pl-5 text-sm">{result.assumptions.map((q,i)=><li key={i}>{q}</li>)}</ul></section>}
+    <ul className="list-disc pl-5 text-sm text-amber-800 dark:text-amber-200">{result.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul>
+  </>;
 }
