@@ -49,13 +49,13 @@ ZIMRA requires VAT-registered operators to issue [fiscal tax invoices](https://w
 | Two-step sign-in | OPEN | No account uses it. |
 | Leaked-password check | OPEN | Off in Supabase. |
 | Unused database functions from the first build | Low risk | Supabase flags them as callable by anyone. The four inspected refuse callers who are not signed-in members. Remove them with the unused schemas after launch. |
-| Email sender records (SPF, DMARC) | Not checked | Listed as owed on 2026-11-17. |
+| Email sender records (DKIM, SPF, DMARC) | PARTIAL | Checked in public DNS on 2026-12-21. Both Brevo DKIM keys resolve. DMARC is published but only monitors (`p=none`). There is no SPF record on myla.co.zw. |
 
 ## Running the service
 
 | Item | State | Note |
 | --- | --- | --- |
-| Support address | OPEN | The site shows a personal Gmail address. |
+| Support address | OPEN | The site shows a personal Gmail address. myla.co.zw has no mail (MX) records, so an address such as support@myla.co.zw cannot receive email until a mailbox or forwarding is set up. |
 | Incident steps | DONE | [LAUNCH_OPS.md](LAUNCH_OPS.md) section 4. |
 | Weekly review of errors | OPEN | Steps in `LAUNCH_OPS.md` section 1. |
 
