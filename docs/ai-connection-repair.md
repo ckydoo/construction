@@ -53,3 +53,11 @@ This section supersedes the free fallback described above. It is not live until 
 `RELEASED_AI_DRAFT_MODES` now contains `quotation` only. Project plans, work reports and customer messages stay hidden. Existing role, module, billing and review checks still apply, and only the quotation editor's Save action creates a record. The function and database need no change for this step.
 
 Quotation drafting still needs one live acceptance test: generate a draft, open it in the editor, add prices and save it as a draft. To switch it off again, remove `quotation` from that list and deploy.
+
+## First live quotation draft, and the fixes it led to
+
+Two live drafts succeeded on 21 December 2026 (20:46 and 20:48 UTC, 10.0s and 8.5s, function version 11). They showed that internal review notes reached text that prints on the client's PDF.
+
+- Questions, assumptions and pricing notes no longer go into the quotation's scope or line details. They stay in a panel above the editor and are not saved.
+- The editor counts only items with a price as priced, and says how many still need one instead of calling the quotation clean.
+- The prompt now asks about gate, door and window openings, and requires an empty quantity when a dimension is missing. This part needs `ai-quotation` redeployed.

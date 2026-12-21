@@ -72,6 +72,7 @@ export default function QuoteStudio({
   const totals = quoteTotals(draft);
   const statuses = RESOURCE_MAP.estimates.statusOptions || ['DRAFT'];
   const liveValidation = validateQuoteDraft(draft, draft.status !== 'DRAFT');
+  const unpriced = totals.lines.filter(l=>l.unitPrice===0).length;
   const progress = Math.round(((step + 1) / QUOTE_STEPS.length) * 100);
   const backHref = `/${org}/m/estimates`;
 
@@ -206,7 +207,7 @@ export default function QuoteStudio({
     <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-ink-800"><div className="h-full rounded-full bg-brand-500 transition-all duration-500" style={{width:`${progress}%`}}/></div>
     {display.preference&&display.currency!==draft.currency&&<p className="mt-2 text-[10px] leading-relaxed muted">Viewing amounts in {display.currency}; the quotation will be saved in {draft.currency}.</p>}
     <div className="mt-4 space-y-2 text-xs">
-      <div className="flex justify-between"><span className="muted">Items priced</span><span className="font-semibold tabular-nums">{totals.lines.length}</span></div>
+      <div className="flex justify-between"><span className="muted">Items priced</span><span className="font-semibold tabular-nums">{totals.lines.length-unpriced} of {totals.lines.length}</span></div>
       <div className="flex justify-between"><span className="muted">Cost subtotal</span><span className="font-semibold tabular-nums">{formatMoney(totals.subtotal,draft.currency)}</span></div>
       <div className="flex justify-between"><span className="muted">Added to cost ({totals.markupPct}%)</span><span className="tabular-nums">{formatMoney(totals.markupAmount,draft.currency)}</span></div>
       <div className="flex justify-between border-t divider pt-2 text-base"><span className="font-semibold">Quotation total</span><span className="font-bold tabular-nums text-brand-700 dark:text-brand-300">{formatMoney(totals.total,draft.currency)}</span></div>
@@ -319,7 +320,7 @@ export default function QuoteStudio({
           <QuotePreview draft={draft} clientLabel={clientLabel} orgName={orgName}/>
           <Card className="p-4"><CardHead title="Ready to save" subtitle="Choose where this quotation sits in your workflow."/>
             <div className="grid gap-4 p-4 sm:grid-cols-2"><Field label="Status" hint="Drafts can be saved without a client. Ready-to-send quotes need one."><select className="select" value={draft.status} onChange={e=>setStatus(e.target.value)}>{statuses.map(s=><option key={s} value={s}>{s.replace(/_/g,' ')}</option>)}</select></Field>
-              <div className="rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40"><p className="text-[10px] font-semibold uppercase tracking-wide muted">Before you save</p><div className="mt-2 space-y-1.5">{Object.keys(liveValidation).length?Object.values(liveValidation).map((v,i)=><p key={i} className="flex gap-2 text-[11px] text-amber-700 dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{v}</p>):<p className="flex gap-2 text-[11px] text-emerald-700 dark:text-emerald-300"><Icon name="CheckCircle2" size={13} className="mt-0.5 shrink-0"/>Everything needed for a clean quotation is in place.</p>}</div></div></div>
+              <div className="rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40"><p className="text-[10px] font-semibold uppercase tracking-wide muted">Before you save</p><div className="mt-2 space-y-1.5">{Object.keys(liveValidation).length?Object.values(liveValidation).map((v,i)=><p key={i} className="flex gap-2 text-[11px] text-amber-700 dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{v}</p>):unpriced?<p className="flex gap-2 text-[11px] text-amber-700 dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{unpriced===1?'1 item has':`${unpriced} items have`} no price yet. You can still save a draft.</p>:<p className="flex gap-2 text-[11px] text-emerald-700 dark:text-emerald-300"><Icon name="CheckCircle2" size={13} className="mt-0.5 shrink-0"/>Everything needed for a clean quotation is in place.</p>}</div></div></div>
           </Card>
         </div>}
 

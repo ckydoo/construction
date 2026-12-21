@@ -24,9 +24,11 @@ const suggestion=parseSuggestion({name:'Job',scope:'Proposed work',questions:['W
 const result=prepareAIDraft(suggestion,[],'USD');
 assert.equal(result.draft.status,'DRAFT');assert.equal(result.draft.markup,0);
 assert.equal(result.draft.items[0].unitPrice,0);assert.equal(result.draft.items[0].qty,1);
-assert.match(result.draft.scope,/wall height/);assert.equal(result.warnings.length,3);
+assert.equal(result.warnings.length,3);assert.match(result.warnings[2],/^Brickwork: quantity missing/);
+// The PDF prints scope and line details, so internal review notes must stay out of both.
+assert.equal(result.draft.scope,'Proposed work');assert.equal(result.draft.items[0].detail,'');
 const priced=prepareAIDraft({...suggestion,items:[{description:'Brickwork',unit:'wrong unit',qty:2,rateId:'rate-0'}]},[{id:'rate-0',description:'Company brickwork',unit:'m2',unitPrice:12.5}],'USD');
-assert.equal(priced.draft.items[0].total,25);assert.equal(priced.draft.items[0].unit,'m2');
+assert.equal(priced.draft.items[0].total,25);assert.equal(priced.draft.items[0].detail,'');assert.match(priced.warnings[1],/saved rate “Company brickwork”/);assert.equal(priced.draft.items[0].unit,'m2');
 assert.equal(parseSuggestion({...suggestion,items:[{description:'Bad quantity',qty:Infinity}]}).items[0].qty,null);
 assert.throws(()=>parseSuggestion({items:[]}));assert.throws(()=>parseSuggestion({items:[null]}));
 

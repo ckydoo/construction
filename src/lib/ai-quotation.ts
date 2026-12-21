@@ -21,12 +21,15 @@ export function parseSuggestion(raw: unknown): AISuggestion {
 }
 export function prepareAIDraft(suggestion: AISuggestion, rates: AIRate[], currency: string): {draft: QuoteDraft; warnings: string[]} {
   const warnings = ['AI-generated draft: verify every quantity, rate, scope and exclusion before saving or sending.'];
-  const items = suggestion.items.map((item,i) => {
+  // Line details and scope print on the client's PDF. Review notes therefore
+  // travel separately as warnings, questions and assumptions.
+  const items = suggestion.items.map(item => {
     const rate = rates.find(r=>r.id===item.rateId);
-    if (!rate) warnings.push(`Item ${i+1}: price missing. Zero is a placeholder, not a free item.`);
-    if (item.qty===null) warnings.push(`Item ${i+1}: quantity missing. One is a placeholder, not a measurement.`);
+    if (!rate) warnings.push(`${item.description}: price missing. Zero is a placeholder, not a free item.`);
+    else warnings.push(`${item.description}: priced from your saved rate “${rate.description}”. Confirm the rate and unit suit the work.`);
+    if (item.qty===null) warnings.push(`${item.description}: quantity missing. One is a placeholder, not a measurement.`);
     const qty=item.qty??1, unitPrice=rate?.unitPrice??0;
-    return {description:item.description, detail:rate?`Rate source: ${rate.description}. Confirm this rate and unit suit the work.`:'Price required — AI has not priced this item.', unit:rate?.unit||item.unit, qty, unitPrice, total:Math.round(qty*unitPrice*100)/100, category:'materials' as const};
+    return {description:item.description, detail:'', unit:rate?.unit||item.unit, qty, unitPrice, total:Math.round(qty*unitPrice*100)/100, category:'materials' as const};
   });
-  return {draft:{...blankQuoteDraft(),name:suggestion.name,currency,status:'DRAFT',markup:0,scope:[suggestion.scope, suggestion.assumptions.length ? 'Assumptions to verify:\n'+suggestion.assumptions.join('\n') : '', suggestion.questions.length ? 'Unresolved questions:\n'+suggestion.questions.join('\n') : ''].filter(Boolean).join('\n\n'),items},warnings};
+  return {draft:{...blankQuoteDraft(),name:suggestion.name,currency,status:'DRAFT',markup:0,scope:suggestion.scope,items},warnings};
 }
