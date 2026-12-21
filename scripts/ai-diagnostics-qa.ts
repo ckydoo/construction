@@ -28,3 +28,17 @@ async function main(){
  console.log('PASS quotation and writing diagnostics: safe codes for authentication, endpoint, setup, generation, limit, invalid workspace, transport and malformed responses. Mocked only.');
 }
 main().catch(e=>{console.error(e);process.exit(1);});
+
+// Each layer must outlast the one it calls, or a slow valid draft is lost.
+{
+ const timeouts=(path:string)=>[...readFileSync(path,'utf8').matchAll(/AbortSignal\.timeout\((\d+)\)/g)].map(m=>Number(m[1]));
+ const edge=readFileSync('supabase/functions/ai-quotation/index.ts','utf8');
+ const primary=Number(edge.match(/requestModel\(model,false,(\d+)\)/)![1]),backup=Number(edge.match(/requestModel\(fallbackModel,true,(\d+)\)/)![1]);
+ const worst=timeouts('supabase/functions/ai-quotation/index.ts')[0]+primary+backup;
+ for(const [route,component] of [['draft','AIAssistant'],['quotation','QuotationAssistant'],['actions/draft','MylaActions']]){
+  const path=`src/app/api/[org]/ai/${route}/route.ts`,server=timeouts(path)[0],browser=timeouts(`src/components/${component}.tsx`)[0];
+  const limit=Number(readFileSync(path,'utf8').match(/maxDuration\s*=\s*(\d+)/)![1])*1000;
+  if(!(worst<server&&server<browser&&browser<limit))throw new Error(`${route}: time limits must satisfy ${worst} < ${server} < ${browser} < ${limit}`);
+ }
+ console.log('PASS drafting time limits: function < route < browser < platform.');
+}

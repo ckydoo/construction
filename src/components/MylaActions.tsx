@@ -20,7 +20,7 @@ export default function MylaActions({org,onBusyChange,onDirtyChange,intent}:{int
  useEffect(()=>{if(intent&&!lock.current&&!proposal&&!form){setOperation(intent.operation);setResource(intent.resource);setTarget('');setDraft(null);setResultLink('');setMessage('Complete the fields below; no changes have been made.');}},[intent]); // do not overwrite an open review
  const def=defs.find(d=>d.id===resource);
  function working(v:boolean){lock.current=v;setBusy(v);onBusyChange(v);}
- async function send(path:string,body:any){const res=await fetch(orgApi(org,path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});const data=await res.json();if(!res.ok){setErrors(data.errors);throw new Error(data.error||'Request failed.');}return data;}
+ async function send(path:string,body:any){const res=await fetch(orgApi(org,path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(75000)});const data=await res.json();if(!res.ok){setErrors(data.errors);throw new Error(data.error||'Request failed.');}return data;}
  async function draftRequest(){
   if(!intent?.request||lock.current||form||proposal)return;working(true);setMessage('');setDraft(null);setTarget('');
   try{const data=await send('ai/actions/draft',{question:intent.request,resource,operation,consent:true});setDraft(data.draft);onDirtyChange(true);

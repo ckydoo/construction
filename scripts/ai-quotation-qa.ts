@@ -94,15 +94,15 @@ async function main(){
   const fetcher=(async(url:any,init:any)=>{
    if(String(url).includes('/rpc/')){reservations++;return Response.json(true);}
    const sent=JSON.parse(init.body);models.push(sent.model);
-   assert.deepEqual(sent.provider.max_price,models.length===1?{prompt:0.4,completion:1.6}:{prompt:0,completion:0});
+   assert.deepEqual(sent.provider.max_price,models.length===1?{prompt:0.4,completion:1.6}:{prompt:0.15,completion:0.6});
    assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);
    assert.equal(sent.max_tokens,2500);assert.ok(init.signal);
    if(models.length===1&&firstStatus!==200)return Response.json({error:'private provider detail'},{status:firstStatus});
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});
   }) as typeof fetch;
   const result=await edge(env,'Bearer server-test',fetcher,body);
-  const fallback=[402,404,408,429,500,502,503,504].includes(firstStatus);
-  assert.deepEqual(models,fallback?['openai/gpt-4.1-mini','nvidia/nemotron-3.5-super-vl:free']:['openai/gpt-4.1-mini']);
+  const fallback=[404,408,429,500,502,503,504].includes(firstStatus);
+  assert.deepEqual(models,fallback?['openai/gpt-4.1-mini','mistralai/mistral-small-2603']:['openai/gpt-4.1-mini']);
   assert.equal(result.status,firstStatus===200||fallback?200:502);assert.equal(reservations,1);
  }
  let attempts=0;

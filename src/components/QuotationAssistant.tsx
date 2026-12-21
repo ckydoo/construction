@@ -17,7 +17,7 @@ export default function QuotationAssistant({org,embedded=false,onBusyChange,onDi
   async function generate(){
     if(locked.current||prompt.trim().length<20)return;locked.current=true;setBusy(true);onBusyChange?.(true);setError('');setResult(null);setReviewed(false);
     try{
-      const response=await fetch(orgApi(org,'ai/quotation'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,consent:true}),signal:AbortSignal.timeout(60000)});
+      const response=await fetch(orgApi(org,'ai/quotation'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,consent:true}),signal:AbortSignal.timeout(75000)});
       const body=await response.json();if(!response.ok)throw new Error(body.error||'AI is unavailable.');setResult(body);
     }catch(e){setError(e instanceof Error&&e.name!=='TimeoutError'?e.message:'The request timed out. No quotation was saved.');}finally{locked.current=false;setBusy(false);onBusyChange?.(false);}
   }

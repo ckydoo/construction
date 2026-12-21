@@ -37,3 +37,13 @@ User explicitly replaced the free-only requirement with paid primary/free fallba
 - Paid endpoint metadata advertised JSON support and the approved prices at inspection. Account-specific privacy/guardrail compatibility is not proved by public metadata; the free endpoint may remain unavailable under the account policy.
 
 Verification: actual Edge handler executed with mocked fetch for paid success, eligible/ineligible fallback statuses, bounded failure, quota once, privacy/price caps, backend credentials and safe errors. AI quotation, diagnostics, Ask Myla suites and TypeScript passed. Deployment ACTIVE is not successful inference evidence. No live model call or authenticated browser retest was possible through the available tools. Retest with a custom lookup, not a built-in preset or intentionally refused financial-summary request.
+
+## Backup model replacement and drafting time limits
+
+This section supersedes the free fallback described above. It is not live until `ai-quotation` is redeployed.
+
+- First confirmed live answer: 21 December 2026, 20:09 UTC. The free-text question "Find quotation EST-0001" returned HTTP 200 from function version 10 and reserved one request. The four drafting modes are still untested live.
+- The free backup, `nvidia/nemotron-3.5-super-vl:free`, conflicts with `data_collection: deny`. OpenRouter lists NVIDIA, its only provider, as training on and retaining prompts.
+- New backup: `mistralai/mistral-small-2603`, capped at USD 0.15 per million input tokens and USD 0.60 per million output tokens. OpenRouter lists its endpoint as not training on or retaining prompts. The privacy setting is unchanged.
+- The backup is now paid and shares the OpenRouter balance, so HTTP 402 no longer triggers it.
+- The function can take about 55 seconds (10s usage check, 25s primary, 20s backup). The drafting routes now wait 65 seconds and the browser waits 75 seconds, so a slow valid draft is not cut off.
