@@ -30,10 +30,11 @@ console.log('AI UX source regression checks passed: no browser dialogs, inline s
 
 const full={modules:['estimating','projects','fieldOps','crm'],resources:['estimates','projects','dailyLogs','clients']};
 assert.equal(availableAIModes('OWNER',full).length,4); // Implementation/permissions preserved.
-assert.deepEqual(RELEASED_AI_DRAFT_MODES,[]);
-assert.deepEqual(visibleAIModes('OWNER',full),[]);
+assert.deepEqual(RELEASED_AI_DRAFT_MODES,['quotation']);
+assert.deepEqual(visibleAIModes('OWNER',full),['quotation']);
+assert.deepEqual(visibleAIModes('OWNER',{...full,resources:['projects','dailyLogs','clients']}),[]); // Release never bypasses permissions.
 assert.match(assistant,/modes.length>1/);
 for(const path of ['src/components/AIAssistant.tsx','src/components/AppShell.tsx','src/app/[org]/ai-assistant/page.tsx']){
  const content=readFileSync(path,'utf8');assert.match(content,/visibleAIModes/);assert.doesNotMatch(content,/availableAIModes/);assert.match(content,/mylaResources/);
 }
-console.log('PASS Ask-only release: hidden drafting modes across assistant, page and sidebar; drafting logic preserved.');
+console.log('PASS quotation-only drafting release: other modes stay hidden across assistant, page and sidebar; drafting logic preserved.');
