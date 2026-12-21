@@ -38,7 +38,7 @@ export default function SettingsPage(){
   const {demo}=usePlatformPublic();
   const {data:meta,isLoading}:any=useQuery({queryKey:['meta-settings',org],queryFn:()=>apiGet(orgApi(org,'meta?scope=settings'))});
   const [form,setForm]=useState<any>({}); const [companyForm,setCompanyForm]=useState<any>({}); const [saving,setSaving]=useState(false);
-  const [invite,setInvite]=useState<any>({name:'',email:'',role:'VIEWER',entityId:'',staffEmployeeId:'',temporaryPassword:''});
+  const [invite,setInvite]=useState<any>({name:'',email:'',role:'VIEWER',entityId:'',staffEmployeeId:'',projectId:'',temporaryPassword:''});
   const [type,setType]=useState(''), [size,setSize]=useState(''), [quals,setQuals]=useState<string[]>([]);
   const [confirm,setConfirm]=useState<null|{title:string;desc:string;action:string;body?:any;method?:'PATCH'|'POST'}>(null);
   const [busy,setBusy]=useState(false); const [msg,setMsg]=useState('');
@@ -65,6 +65,8 @@ export default function SettingsPage(){
   const grouped=useMemo(()=>{const g:Record<string,any[]>={};for(const m of meta?.modules||[])(g[m.group]||=[]).push(m);
     const ordered:Record<string,any[]>={};for(const name of SECTION_GROUP_ORDER)if(g[name])ordered[name]=g[name];
     for(const [name,mods] of Object.entries(g))if(!ordered[name])ordered[name]=mods;return ordered;},[meta]);
+  const openJobs=(meta?.jobAccess?.jobs||[]).filter((j:any)=>!j.closed);
+  const jobsOf=(employeeId?:string|null)=>{const ids=new Set((meta?.jobAccess?.links||[]).filter((l:any)=>employeeId&&l.employeeId===employeeId).map((l:any)=>l.projectId));return (meta?.jobAccess?.jobs||[]).filter((j:any)=>ids.has(j.id));};
   const caps:string[]=meta?.permissions?.capabilities||[];
   const companyAdmin=['OWNER','ADMIN'].includes(meta?.role);
   const visibleTabs=TABS.filter(t=>t.id!=='users'&&(t.id!=='company'||companyAdmin));
@@ -205,27 +207,27 @@ export default function SettingsPage(){
         <Field label="Full name"><input className="input" value={invite.name} onChange={e=>setInvite({...invite,name:e.target.value})} placeholder="Jane Moyo"/></Field>
         <Field label="Work email"><input className="input" type="email" value={invite.email} onChange={e=>setInvite({...invite,email:e.target.value})} placeholder="jane@company.co.zw"/></Field>
         <Field label="Role"><select className="select" value={invite.role} onChange={e=>setInvite({...invite,role:e.target.value})}>{ROLES.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></Field>
-        <Button variant="primary" loading={busy} icon="UserPlus" onClick={()=>send('invite',invite,'POST').then(r=>{if(r?.ok)setInvite({name:'',email:'',role:'VIEWER',entityId:'',staffEmployeeId:'',temporaryPassword:''});})}>Send invitation</Button>
+        <Button variant="primary" loading={busy} icon="UserPlus" onClick={()=>send('invite',invite,'POST').then(r=>{if(r?.ok)setInvite({name:'',email:'',role:'VIEWER',entityId:'',staffEmployeeId:'',projectId:'',temporaryPassword:''});})}>Send invitation</Button>
       </div>
       <div className="border-t divider px-4 py-3"><Field label="Temporary password (optional)" hint="For a new user without email access only. At least 12 characters; share privately. They must sign in and accept within seven days. Existing accounts cannot be assigned a password here."><input className="input" type="password" autoComplete="new-password" minLength={12} value={invite.temporaryPassword} onChange={e=>setInvite({...invite,temporaryPassword:e.target.value})}/></Field></div>
       {invite.role.endsWith('_EXTERNAL')&&<div className="border-t divider px-4 py-3"><Field label="Link to client (portal scope)" hint="Portal users only see this client's records, projects and wallet."><select className="select" value={invite.entityId} onChange={e=>setInvite({...invite,entityId:e.target.value})}><option value="">Select a client…</option>{(meta.clients||[]).map((c:any)=><option key={c.id} value={c.id}>{c.label}</option>)}</select></Field></div>}
-      {!invite.role.endsWith('_EXTERNAL')&&!isFullAccess(invite.role)&&<div className="border-t divider px-4 py-3"><Field label="Link to staff member (job assignment)" hint="This account will see its department plus the jobs assigned to this staff member."><select className="select" value={invite.staffEmployeeId} onChange={e=>setInvite({...invite,staffEmployeeId:e.target.value})}><option value="">No job assignment yet…</option>{(meta.employees||[]).map((e:any)=><option key={e.id} value={e.id}>{e.label}</option>)}</select></Field></div>}
+      {!invite.role.endsWith('_EXTERNAL')&&!isFullAccess(invite.role)&&<div className="grid gap-4 border-t divider px-4 py-3 sm:grid-cols-2"><Field label="Job they will work on" hint={openJobs.length?'They only see the jobs you give them. You can add more under Team members.':'Add a job first, or give them one later under Team members.'}><select className="select" value={invite.projectId} onChange={e=>setInvite({...invite,projectId:e.target.value})}><option value="">No job yet…</option>{openJobs.map((j:any)=><option key={j.id} value={j.id}>{j.label}</option>)}</select></Field>{(meta.employees||[]).length>0&&<Field label="Existing staff record (optional)" hint="Choose this person if they are already in your staff list."><select className="select" value={invite.staffEmployeeId} onChange={e=>setInvite({...invite,staffEmployeeId:e.target.value})}><option value="">Not in the staff list yet</option>{(meta.employees||[]).map((e:any)=><option key={e.id} value={e.id}>{e.label}</option>)}</select></Field>}</div>}
       <div className="border-t divider px-4 py-3 text-[11px] leading-relaxed muted">{meta.invitationEmailConfigured ? "New teammates choose a password; existing users sign in to accept. Invitations expire after seven days, and access starts only after acceptance." : "Email delivery is not configured. Invitations will be queued and may be sent later once email is configured. No access is granted until acceptance."}</div>
       </Card>}
       {caps.includes('users.manage')&&<Card><CardHead title="Pending invitations" subtitle="Links expire after seven days. Resending invalidates the previous link."/><div className="divide-y divider">{(meta.pendingInvites||[]).length===0?<p className="p-4 text-xs muted">No pending invitations.</p>:(meta.pendingInvites||[]).map((i:any)=><div key={i.id} className="flex flex-wrap items-center gap-3 p-4"><div className="min-w-0 flex-1"><p className="text-sm font-medium">{i.name} · {roleLabel(i.role)}</p><p className="text-xs muted">{i.email} · {i.offline_user_id?'Temporary password · ':''}{new Date(i.expires_at).getTime()<=Date.now()?'Expired':`Expires ${date(i.expires_at)}`}</p></div><Button variant="outline" size="sm" loading={busy} onClick={()=>send('resendInvite',{inviteId:i.id},'POST')}>{i.offline_user_id?'Renew invitation':'Resend invitation'}</Button><Button variant="ghost" size="sm" loading={busy} onClick={()=>send('cancelInvite',{inviteId:i.id},'POST')}>Cancel</Button></div>)}</div></Card>}
       <Card className="overflow-hidden"><CardHead title="Team members" subtitle={caps.includes('users.manage')?`${meta.users.length} ${meta.users.length===1?'person':'people'} in this workspace`:'Your own account in this workspace'}/>
         <div className="divide-y divider">{meta.users.map((u:any)=>{
           const clientName=(meta.clients||[]).find((c:any)=>c.id===u.entityId)?.label;
-          const staffName=(meta.employees||[]).find((e:any)=>e.id===u.staffEmployeeId)?.label;
+          const jobs=jobsOf(u.staffEmployeeId);
           const scopeText=!caps.includes('users.manage')
             ?'Role set by an owner or administrator'
             :u.role.endsWith('_EXTERNAL')
               ?(clientName?`Client: ${clientName}`:'No client linked yet')
               :isFullAccess(u.role)?'Whole company access'
-              :(staffName?`Jobs: ${staffName}`:'No job assignment yet');
+              :(jobs.length?`${jobs.length} job${jobs.length===1?'':'s'}`:'Sees no jobs yet');
           return <div key={u.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
           <span className="flex h-9 w-9 items-center justify-center rounded-md text-xs font-semibold text-white" style={{background:u.avatarColor}}>{u.name.split(' ').map((w:string)=>w[0]).slice(0,2).join('')}</span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-[260px]">
             <p className="text-sm font-medium">{u.name}</p>
             <p className="truncate text-[11px] muted">{u.email}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -233,6 +235,7 @@ export default function SettingsPage(){
               <span className="text-[10px] font-semibold uppercase tracking-wide muted">Current role</span>
               <span className="text-[11px] muted">· {scopeText}</span>
             </div>
+            {caps.includes('users.manage')&&!u.role.endsWith('_EXTERNAL')&&!isFullAccess(u.role)&&jobs.length>0&&<ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label={`Jobs ${u.name} can see`}>{jobs.map((j:any)=><li key={j.id} className="inline-flex max-w-full items-center gap-1 rounded-md border divider px-2 py-1 text-[11px]"><span className="truncate">{j.label}</span><button type="button" disabled={busy} aria-label={`Remove ${u.name} from ${j.label}`} onClick={()=>send('takeJob',{userId:u.id,projectId:j.id})} className="muted hover:text-red-600"><Icon name="X" size={12}/></button></li>)}</ul>}
           </div>
           {caps.includes('users.manage')&&<div className="flex flex-wrap items-center gap-2">
             <div><label className="label" htmlFor={`role-${u.id}`}>Change role</label>
@@ -241,9 +244,14 @@ export default function SettingsPage(){
             {u.role.endsWith('_EXTERNAL')&&<div><label className="label" htmlFor={`scope-${u.id}`}>Assigned client</label>
               <select id={`scope-${u.id}`} className="select w-auto min-w-[160px]" value={u.entityId||''} disabled={!caps.includes('users.manage')}
                 onChange={e=>send('setScope',{userId:u.id,entityId:e.target.value||null})}><option value="" disabled>Choose a client…</option>{(meta.clients||[]).map((c:any)=><option key={c.id} value={c.id}>{c.label}</option>)}</select></div>}
-            {!u.role.endsWith('_EXTERNAL')&&!isFullAccess(u.role)&&<div><label className="label" htmlFor={`staff-${u.id}`}>Job assignment</label>
-              <select id={`staff-${u.id}`} className="select w-auto min-w-[180px]" value={u.staffEmployeeId||''} disabled={!caps.includes('users.manage')}
-                onChange={e=>send('setStaffEmployee',{userId:u.id,employeeId:e.target.value||null})}><option value="">No job assigned yet…</option>{(meta.employees||[]).map((e:any)=><option key={e.id} value={e.id}>{e.label}</option>)}</select></div>}
+            {!u.role.endsWith('_EXTERNAL')&&!isFullAccess(u.role)&&<>
+              <div><label className="label" htmlFor={`job-${u.id}`}>Give a job</label>
+                <select id={`job-${u.id}`} className="select w-auto min-w-[180px]" value="" disabled={busy}
+                  onChange={e=>e.target.value&&send('giveJob',{userId:u.id,projectId:e.target.value})}><option value="">{openJobs.length?'Choose a job…':'No open jobs yet'}</option>{openJobs.filter((j:any)=>!jobs.some((x:any)=>x.id===j.id)).map((j:any)=><option key={j.id} value={j.id}>{j.label}</option>)}</select></div>
+              {(meta.employees||[]).length>0&&<div><label className="label" htmlFor={`staff-${u.id}`}>Staff record</label>
+                <select id={`staff-${u.id}`} className="select w-auto min-w-[160px]" value={u.staffEmployeeId||''}
+                  onChange={e=>send('setStaffEmployee',{userId:u.id,employeeId:e.target.value||null})}><option value="">Not linked</option>{(meta.employees||[]).map((e:any)=><option key={e.id} value={e.id}>{e.label}</option>)}</select></div>}
+            </>}
           </div>}
           {caps.includes('users.manage')&&u.role!=='OWNER'&&u.id!==meta.user.id&&<Button variant="ghost" size="sm" className="text-red-600" icon="Trash2" onClick={()=>setConfirm({title:`Remove ${u.name}?`,desc:'Their workspace access and sessions will be revoked.',action:'removeUser',body:{userId:u.id},method:'PATCH'})}>Remove</Button>}
           <span className="hidden text-[11px] muted sm:block">Joined {date(u.joined)}</span></div>;})}</div></Card>
