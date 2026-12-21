@@ -47,3 +47,9 @@ This section supersedes the free fallback described above. It is not live until 
 - New backup: `mistralai/mistral-small-2603`, capped at USD 0.15 per million input tokens and USD 0.60 per million output tokens. OpenRouter lists its endpoint as not training on or retaining prompts. The privacy setting is unchanged.
 - The backup is now paid and shares the OpenRouter balance, so HTTP 402 no longer triggers it.
 - The function can take about 55 seconds (10s usage check, 25s primary, 20s backup). The drafting routes now wait 65 seconds and the browser waits 75 seconds, so a slow valid draft is not cut off.
+
+## Quotation drafting switched on
+
+`RELEASED_AI_DRAFT_MODES` now contains `quotation` only. Project plans, work reports and customer messages stay hidden. Existing role, module, billing and review checks still apply, and only the quotation editor's Save action creates a record. The function and database need no change for this step.
+
+Quotation drafting still needs one live acceptance test: generate a draft, open it in the editor, add prices and save it as a draft. To switch it off again, remove `quotation` from that list and deploy.
