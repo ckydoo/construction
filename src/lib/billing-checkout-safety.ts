@@ -12,3 +12,24 @@ export function hasProviderCheckout(invoice: {
 }
 
 export const CHECKOUT_SWITCH_BLOCKED = 'An existing payment checkout may still be payable. Contact support to reconcile it before switching payment methods.';
+
+type PayableInvoice = {
+  id: string; status: string; period_start: string; period_end: string;
+  metadata?: Record<string, any> | null;
+};
+
+/** An unpaid invoice stays payable after a decline or the end of grace; paying
+ * it is how a locked workspace is restored. A failed invoice is excluded once
+ * another paid or open invoice covers any part of the same period. */
+export function invoiceIsPayable(invoice: PayableInvoice, all: PayableInvoice[]): boolean {
+  if (invoice.status === 'pending') return true;
+  if (invoice.status !== 'failed') return false;
+  if (invoice.metadata?.invoiceKind === 'plan_adjustment') return true;
+  const start = new Date(invoice.period_start).getTime();
+  const end = new Date(invoice.period_end).getTime();
+  return !all.some(other => other.id !== invoice.id
+    && ['pending', 'paid'].includes(other.status)
+    && other.metadata?.invoiceKind !== 'plan_adjustment'
+    && new Date(other.period_start).getTime() < end
+    && new Date(other.period_end).getTime() > start);
+}
