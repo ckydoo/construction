@@ -1,5 +1,9 @@
 # Accountant review pack — MYLA Construction ERP
 
+> **Superseded 2026-12-21.** The owner holds a shorter pack, written from the current code, with eight
+> questions and a worked example. Send that one. This version is kept for its extra detail; its
+> margin and cash definitions (1.2 to 1.4) are out of date.
+
 Prepared 2026-11-13. Audience: qualified accountant/tax adviser. Owner to attach
 sample data exports and sign the final page only after every section is confirmed.
 Nothing in this document is legal/financial advice; treat all calculations as UNVERIFIED

@@ -1,57 +1,65 @@
-# MYLA Construction ERP — launch readiness master checklist
+# MYLA launch checklist
 
-Status date: 2026-11-15. Production: `myla.co.zw` / `app.myla.co.zw`, latest deployment
-`dpl_3w42NyyfrkeCfpGg6b7P9RXaFpGK` (commit `10e4410`), READY/PROMOTED.
-(Prior: `dpl_8hrvUUHGdAo4M9dab1zDH49bypXN` / `ebdc929` in-house monitoring; `dpl_7crFWKbxzzhr1Qts2LopxnCaqGod` / `e7d8346` env-gated healthchecks.io pings; `dpl_7hN3HmW5SjpAA5GCVDYi5NqgRxFs` / `9d53591` before that.)
-This file is the index. Each gate links to its working document. No gate is closed
-by a build or a unit test alone.
+Checked 2026-12-21 against the code on `main`, the live site, Supabase and Vercel. The 2026-11-15 version is in the git history.
 
-Legend: DONE = verified in production · PARTIAL = implemented/tested but not fully verified · OPEN = work required.
+**DONE** means confirmed live. **BUILT** means in the code and tested, but not proven live. **OPEN** means still to do.
 
-## Gate 0 — Foundations already in production (verified)
-- DONE: Site served by Vercel; TLS for both aliases; deploy process via git push + manual `create_deployment` (push alone does NOT deploy).
-- DONE: Supabase Postgres (Construction, ref `oeadisqfuyhelppinaxw`, eu-west-1), RLS enabled; service-role RPCs for receipts (v2) are `SECURITY DEFINER`, executable only by `service_role`.
-- DONE: Atomic receipt↔billing authorization deployed (`d5f4913`); over-allocation live probe rejected with zero persisted writes.
-- DONE: Offline temporary-password invitations deployed; create/accept/resend/reuse/expiry/cancel flows passed scripted production checks with cleanup; cancel now removes unused temporary auth accounts (`f12490c`).
-- DONE: Production SMTP for app-outbox email set 2026-11-13 06:50 UTC; delivers (five `sent` rows incl. one billing). Old 42-email billing backlog deliberately cancelled and stays cancelled.
-- PARTIAL: Fresh controlled billing test queued 2026-11-13 (`billing-delivery-test-2026-11-13-v1`) — expect delivery at 05:00 UTC notifications sweep; confirm inbox receipt.
+## Must close before a public launch
 
-## Gate 1 — Round-2 open engineering items (owner: eng) — see ROUND2-REPAIR-CHECKLIST.md
-- OPEN: 1 Receipt allocation authoritative gate — done & deployed, but concurrency at commit instant, full gateway matrix, retry/idempotency in live traffic, audit reconciliation, and historical-data plan remain.
-- PARTIAL: 2 Timesheets/variations — approved-timesheet date edit returns 409 live; authenticated creation/submit/approve path passes as test OWNER. Restricted-role denial and legacy-data checks still open.
-- OPEN: 3 Tax defaults & margin definition — implemented (tax off default, owner/admin configurable); **accountant sign-off required** (see ACCOUNTANT_REVIEW_PACK.md).
-- OPEN: 4 Quote-to-job proposed baseline — implemented; authenticated E2E open.
-- OPEN: 5 Stale lists — local fix prepared; live save/convert verification open.
-- PARTIAL: 6 Fractional quantities — 2.5 verified in storage, line CSV, drawer and invoice PDF (INV-0007). Other document types pending.
-- PARTIAL: 7 CSV usability — parent CSV (Record ID) + scoped line-item CSV verified live incl. formula escaping. Child CSV **not implemented**; live role-permission/E2E open.
-- PARTIAL: 8 Conversion tracker — chain/lineage/hints/empty-state verified live (quote→job, $100 proposed cost, sourceId). Role/permission matrix open.
-- PARTIAL: 9 Invoice wording/artifacts — PDF inspected (INV-0007): branding, line math, VAT 0, layout OK. Quotes/POs/statements uninspected; accountant review pending.
-- PARTIAL: 10 Dates — init-once fix shipped; approved-timesheet edits rejected (409); receipts with missing/invalid dates rejected (4xx). Keyboard/calendar reproduction by a human still open.
-- OPEN: 11 Full QA & release — scenario retest, security tests, migration validation, backup/rollback plan, disclosed release report.
+| Item | State | Who | What closes it |
+| --- | --- | --- | --- |
+| Backups | OPEN | Owner | Supabase's Free plan makes none. Follow the setup in [BACKUP_RESTORE.md](BACKUP_RESTORE.md). |
+| Restore test | BUILT | Owner, then engineering | The check passes on a stand-in database. It needs one passing run against live. |
+| Accountant sign-off | OPEN | Accountant | Answers to the eight questions in the review pack. |
+| "Tax invoice" heading | OPEN | Accountant, then engineering | Invoices print "TAX INVOICE" when VAT is on, but do not come from a fiscal device. See below. |
+| Terms and privacy notice | OPEN | Lawyer | Short pages are live at `/legal/terms` and `/legal/privacy`. They do not cover fees, refunds, liability, data ownership or transfers abroad. |
+| Data protection registration | OPEN | Owner | Confirm with POTRAZ what registration or licence applies. Data is held in Ireland. |
+| Paynow | Marked working by the owner | Owner | No successful payment is recorded in the database yet. Check the first customer payment. |
+| Security review | OPEN | Independent reviewer | Scope is in [SECURITY_REVIEW_BACKUP_PLAN.md](SECURITY_REVIEW_BACKUP_PLAN.md). |
+| Pilot | OPEN | Owner | Two or three builders, as in [DESIGN_PARTNER_PILOT.md](DESIGN_PARTNER_PILOT.md). |
+| Final go or no-go | OPEN | Owner | Record the decision here. |
 
-## Gate 2 — Accountant review (owner: accountant + eng) — ACCOUNTANT_REVIEW_PACK.md
-OPEN: Definitions and sign-off for tax defaults, margin/profit, cash gap, cash received,
-allocation/reversal rules, fractional rounding, invoice artifacts.
-**Until signed off, financial figures in the app must not be presented as definitive.**
+### The "Tax invoice" heading
 
-## Gate 3 — Independent security review & backup/restore (owner: independent reviewer + owner) — SECURITY_REVIEW_BACKUP_PLAN.md
-OPEN: Full role/RLS matrix, billing authorization audit, secrets review, outbox/deliverability,
-plus an actual restore drill with measured RPO/RTO.
+ZIMRA requires VAT-registered operators to issue [fiscal tax invoices](https://www.zimra.co.zw/news/2240-fiscal-tax-) from a fiscal device. A [law firm's summary](https://www.mmmlawfirm.co.zw/taxes-in-zimbabwe-value-added-tax-changes-for-2026/) says that from 1 January 2026 the term "tax invoice" covers only those. MYLA's invoices carry no fiscal details and no client VAT number. Until the accountant answers, do not tell customers that MYLA produces valid tax invoices.
 
-## Gate 4 — Launch ops (owner: owner) — LAUNCH_OPS.md
-- PARTIAL: Monitoring/alerting — owner chose in-house over third-party. Shipped: `monitor_events` table (RLS, service-role only), cron heartbeat rows, global `onRequestError` error logging, public `/api/health`. Disclosed limits: no push/page alerting, no external uptime probe (a total outage pages nobody), message-only errors, relies on manual weekly review. See LAUNCH_OPS.md §1. Gate stays open until the weekly review is calendared and run.
-- OPEN: Terms of Service & Privacy Policy (draft outline provided; requires qualified legal/tax advice — Zimbabwe Data Protection Act [Cap 11:12], POTRAZ registration, no US-hosted marketing without review).
-- OPEN: Support process (intake, SLA, escalation), incident runbook (SEV definitions, rollback = Vercel instant rollback + Supabase PITR), customer comms templates.
-- OPEN: Status/maintenance comms channel for customers; data residency statement (eu-west-1); data-subject request process.
+## Engineering
 
-## Gate 5 — Public-launch gate (do not flip until 1–4 closed)
-- OPEN: One observed real Paynow payment end-to-end in production ($1 watched transaction), `PAYNOW_RESULT_URL` pointed at `https://myla.co.zw/api/webhooks/paynow` not the `.vercel.app` domain.
-- OPEN: Confirm production billing email lifecycle in real inboxes (overdue, locked, payment received).
-- OPEN: Manual offline-onboarding browser run-through by a human (Turnstile).
-- OPEN: Load/concurrency smoke (k6 or similar) at target launch scale.
-- OPEN: Go/no-go sign-off (owner + accountant + security reviewer) recorded here.
+| Item | State | Evidence or gap |
+| --- | --- | --- |
+| Site, sign-in and database up | DONE | Live check 2026-12-21. |
+| Daily billing and notification jobs | DONE | A success recorded on each of the last 20 days, and no errors. |
+| Alerts when the site breaks | BUILT | `site-check.yml` checks hourly and opens an issue assigned to the owner. |
+| Browser security headers | BUILT | Added in `next.config.mjs`; live after the next deploy. |
+| Repo rebuilds the live database | DONE | See `SUPABASE.md`. |
+| Known vulnerable packages | DONE | `npm audit` found none on 2026-12-21. |
+| Automated checks | DONE | 79 of 81 `*-qa.ts` scripts pass offline. `isolation-qa.ts` needs live credentials. `user-copy-qa.ts` fails on out-of-date patterns and a missing browser. |
+| Light load | DONE | 900 requests to three public pages, 20 at a time, all succeeded; 95% within 1.3 s. |
+| Load on signed-in pages | OPEN | Not tested. Needs a test workspace. |
+| Billing emails | PARTIAL | Trial started, trial ending, invoice ready and workspace locked were sent. Overdue and payment received have not been. |
+| Receipts, allocation and reversal | DONE | Verified live in November. Simultaneous use by several people was tested only on a local database. |
+| Roles and separation between companies | PARTIAL | 30 of 30 live checks passed on 2026-11-17. Not re-run since; not every role was covered. |
+| Quote to job, lists updating, dates | PARTIAL | Checked live through the API. A person still needs to click through them once. |
+| Quotation, order and statement PDFs | OPEN | Only invoices and quotations have been checked. |
 
-## Email verification note
-The five `sent` outbox rows of 2026-11-13 prove delivery works. The 42 cancelled
-billing emails must stay cancelled (owner request). Never "turn on" email by clearing
-`cancelled` rows; new sends go through the normal lifecycle.
+## Security settings
+
+| Item | State | Note |
+| --- | --- | --- |
+| Two-step sign-in | OPEN | No account uses it. |
+| Leaked-password check | OPEN | Off in Supabase. |
+| Unused database functions from the first build | Low risk | Supabase flags them as callable by anyone. The four inspected refuse callers who are not signed-in members. Remove them with the unused schemas after launch. |
+| Email sender records (SPF, DMARC) | Not checked | Listed as owed on 2026-11-17. |
+
+## Running the service
+
+| Item | State | Note |
+| --- | --- | --- |
+| Support address | OPEN | The site shows a personal Gmail address. |
+| Incident steps | DONE | [LAUNCH_OPS.md](LAUNCH_OPS.md) section 4. |
+| Weekly review of errors | OPEN | Steps in `LAUNCH_OPS.md` section 1. |
+
+## Decided
+
+- Dodo billing is parked. Its live flags stay off and its migrations stay unapplied.
+- The 42 billing emails cancelled in November stay cancelled.
