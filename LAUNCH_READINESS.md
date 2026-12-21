@@ -10,8 +10,8 @@ Checked 2026-12-21 against the code on `main`, the live site, Supabase and Verce
 | --- | --- | --- | --- |
 | Backups | OPEN | Owner | Supabase's Free plan makes none. Follow the setup in [BACKUP_RESTORE.md](BACKUP_RESTORE.md). |
 | Restore test | BUILT | Owner, then engineering | The check passes on a stand-in database. It needs one passing run against live. |
-| Accountant sign-off | OPEN | Accountant | Answers to the eight questions in the review pack. |
-| "Tax invoice" heading | OPEN | Accountant, then engineering | Invoices print "TAX INVOICE" when VAT is on, but do not come from a fiscal device. See below. |
+| Accountant sign-off | DEFERRED | Accountant | Left out for now by the owner on 2026-12-21; not done. Still needed: answers to the eight questions in the review pack. |
+| "Tax invoice" heading | DEFERRED | Accountant, then engineering | Left out for now by the owner on 2026-12-21; not fixed. Invoices print "TAX INVOICE" when VAT is on, but do not come from a fiscal device. See below. |
 | Terms and privacy notice | OPEN | Lawyer | Short pages are live at `/legal/terms` and `/legal/privacy`. They do not cover fees, refunds, liability, data ownership or transfers abroad. |
 | Data protection registration | OPEN | Owner | Confirm with POTRAZ what registration or licence applies. Data is held in Ireland. |
 | Paynow | Marked working by the owner | Owner | No successful payment is recorded in the database yet. Check the first customer payment. |
@@ -61,5 +61,5 @@ ZIMRA requires VAT-registered operators to issue [fiscal tax invoices](https://w
 
 ## Decided
 
-- Dodo billing is parked. Its live flags stay off and its migrations stay unapplied.
+- Dodo billing, for international customers, was picked up again by the owner on 2026-12-21. Until that work is finished, its live flags stay off and its migrations stay unapplied.
 - The 42 billing emails cancelled in November stay cancelled.
