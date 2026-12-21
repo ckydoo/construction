@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { loadJobAccess } from '@/lib/job-access';
 import { apiAuth } from '@/lib/auth';
 import { supabase, supabaseAdmin } from '@/lib/supabase';
 import { MODULES, ROLES, COMPANY_TYPES, COMPANY_SIZES, permissionsFor, isExternal } from '@/lib/catalog';
@@ -90,7 +91,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
     pendingInvites = pending.data || [];
   }
   return NextResponse.json({
-    ...(settingsScope && ['OWNER','ADMIN'].includes(a.role) ? {pendingInvites} : {}),
+    ...(settingsScope && ['OWNER','ADMIN'].includes(a.role) ? {pendingInvites, jobAccess: await loadJobAccess(a.orgId).then(({jobs,links})=>({jobs,links}))} : {}),
     org: { id: a.orgId, name: a.orgName, slug: a.orgSlug, legalName: a.org.legalName, regNumber: a.org.regNumber,
       country: a.org.country, baseCurrency: a.org.baseCurrency, companyType: a.org.companyType, size: a.org.size,
       headcount: a.org.headcount, plan: a.config.plan, limits: a.config.limits,

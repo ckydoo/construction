@@ -14,6 +14,7 @@ import { planModuleIds } from '@/lib/billing-plans';
 import { seedDemo, clearDemo } from '@/lib/seed-service';
 import { getPlatformPublic } from '@/lib/platform-public';
 import { fetchAll } from '@/lib/fetch';
+import { giveJob, takeJob } from '@/lib/job-access';
 
 const adminOnly = (role: string) => ['OWNER', 'ADMIN'].includes(role);
 
@@ -118,7 +119,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ org: s
     if (error) return NextResponse.json({ error: error.message }, { status: 403 });
     return NextResponse.json({ ok: true, config: cfg, message: b.pack === 'full' && ids.length < MODULES.length ? `Enabled all ${ids.length} sections included in your plan. Visit Billing for more sections.` : `Enabled ${ids.length} sections.` });
   }
-  if (b.action === 'setRole' || b.action === 'setScope' || b.action === 'setStaffEmployee' || b.action === 'removeUser') {
+  if (b.action === 'setRole' || b.action === 'setScope' || b.action === 'setStaffEmployee' || b.action === 'giveJob' || b.action === 'takeJob' || b.action === 'removeUser') {
     const g = capabilityGuard(a.role, 'users.manage'); if (g) return g;
     const userId = String(b.userId || '');
     const { data: target } = await sb.from('memberships').select('*')
@@ -157,6 +158,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ org: s
       const { error } = await sb.from('memberships').update({ entity_id: entityId }).eq('id', target.id);
       if (error) return NextResponse.json({ error: error.message }, { status: 403 });
       return NextResponse.json({ ok: true, message: entityId ? 'Portal access scoped to a client' : 'Portal scope cleared' });
+    }
+    if (b.action === 'giveJob' || b.action === 'takeJob') {
+      if (target.role.endsWith('_EXTERNAL')) return NextResponse.json({ error: 'Portal accounts use a client link, not a job' }, { status: 400 });
+      if (adminOnly(target.role)) return NextResponse.json({ error: 'Owners and administrators already see every job' }, { status: 400 });
+      const { data: profile } = await sb.from('profiles').select('name').eq('id', userId).maybeSingle();
+      const person = {
+        name: String(profile?.name || 'Teammate'), employeeId: target.staff_employee_id as string | null,
+        save: async (id: string) => {
+          const { data } = await sb.from('memberships').update({ staff_employee_id: id }).eq('id', target.id).select('id');
+          return !!data?.length;
+        },
+      };
+      const r = await (b.action === 'giveJob' ? giveJob : takeJob)(a, person, String(b.projectId || ''));
+      return r.ok ? NextResponse.json({ ok: true, message: r.message }) : NextResponse.json({ error: r.error }, { status: r.status });
     }
     if (b.action === 'setStaffEmployee') {
       if (target.role.endsWith('_EXTERNAL')) return NextResponse.json({ error: 'Portal accounts use a client link, not a staff assignment' }, { status: 400 });
@@ -269,10 +284,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ org: st
       if(offlineUserId) await admin.auth.admin.deleteUser(offlineUserId);
       return NextResponse.json({error:'Could not create the invitation. A pending invitation may already exist.'},{status:409});
     }
-    if(offlineUserId) return NextResponse.json({ok:true,message:'Account prepared. Share the temporary password securely; the user must sign in and accept within seven days.'});
+    let jobNote='';
+    if(b.projectId && !external && !adminOnly(role)) {
+      const given=await giveJob(a,{name,employeeId:staffEmployeeId,save:async id=>{
+        const {data}=await admin.from('workspace_invites_v2').update({staff_employee_id:id}).eq('id',inv.id).select('id');
+        return !!data?.length;
+      }},String(b.projectId)).catch(()=>null);
+      jobNote=given?.ok?' They will see their job when they accept.':' The job could not be given yet; choose it under Team members after they accept.';
+    }
+    if(offlineUserId) return NextResponse.json({ok:true,message:'Account prepared. Share the temporary password securely; the user must sign in and accept within seven days.'+jobNote});
     let delivery=null;try {delivery=await sendWorkspaceInvite(inv,a.orgName,a.orgSlug,next.token);} catch { /* keep pending */ }
     const status=delivery?.delivered?'sent':delivery?.queued?'queued':'unavailable';
-    return NextResponse.json({ok:true,deliveryStatus:status,message:status==='sent'?'Invitation sent to the email provider. Access begins only after acceptance.':status==='queued'?'Invitation queued, but delivery is not yet confirmed.':'Invitation created but email could not be queued; use Resend invitation.'});
+    return NextResponse.json({ok:true,deliveryStatus:status,message:(status==='sent'?'Invitation sent to the email provider. Access begins only after acceptance.':status==='queued'?'Invitation queued, but delivery is not yet confirmed.':'Invitation created but email could not be queued; use Resend invitation.')+jobNote});
   }
   if (b.action === 'seedDemo') {
     if (!(await getPlatformPublic()).demo) return NextResponse.json({ error: 'Demo mode is off for this platform.' }, { status: 403 });
