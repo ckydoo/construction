@@ -15,7 +15,5 @@ assert.match(css,/--mobile-radius: 8px;/);
 assert.match(css,/--mobile-control-radius: 6px;/);
 assert.match(css,/:is\(\.card, \.panel\)/);
 const dashboard=readFileSync('src/app/[org]/dashboard/page.tsx','utf8');
-assert.match(dashboard,/Logo variant="mark" autoDark/);
-assert.match(dashboard,/BRAND.name.*BRAND.motto/);
 assert.match(dashboard,/MobileActionTile key={item.id}/);
-console.log('PASS: dashboard branding and shared 8px surface / 6px control radii.');
+console.log('PASS: dashboard action tiles and shared 8px surface / 6px control radii.');

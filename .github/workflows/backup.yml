@@ -1,0 +1,95 @@
+name: Backup and restore check
+
+# Every day: back up the live database, restore the backup into a throwaway
+# server on the runner, and compare the two. The live database is only read.
+# Setup and recovery steps: BACKUP_RESTORE.md.
+on:
+  schedule:
+    - cron: "41 0 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/backup.yml"
+      - "scripts/backup/**"
+      - "scripts/fixtures/backup-sample.sql"
+      - "scripts/fixtures/supabase-stub.sql"
+      - "supabase/migrations/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-${{ github.event_name }}-${{ github.ref }}
+
+env:
+  PG_BIN: /usr/lib/postgresql/17/bin
+
+jobs:
+  self-test:
+    name: Self-test on made-up data
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL 17
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-17
+      - run: scripts/backup/self-test.sh
+
+  backup:
+    name: Live backup
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the setup
+        id: setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB_URL" ]; then
+            echo "::warning::No backup was made: the SUPABASE_DB_URL secret is not set. See BACKUP_RESTORE.md."
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          # Anyone can download files from a public repository's runs, so
+          # customer data is only kept, encrypted, once the repository is private.
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          if [ "$private" = true ] && [ -n "$PASSPHRASE" ]; then echo "keep=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::The restore check will run, but the backup will not be kept. That needs a private repository and the BACKUP_PASSPHRASE secret."; fi
+      - name: Install PostgreSQL 17
+        if: steps.setup.outputs.ready
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-17
+      - name: Back up, restore and compare
+        if: steps.setup.outputs.ready
+        env:
+          SOURCE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ steps.setup.outputs.keep && secrets.BACKUP_PASSPHRASE || '' }}
+        run: scripts/backup/backup-restore-check.sh backups
+      - name: Keep the encrypted backup for 30 days
+        if: steps.setup.outputs.keep
+        uses: actions/upload-artifact@v4
+        with:
+          name: database-backup
+          path: backups/*.tar.enc
+          retention-days: 30
+          if-no-files-found: error
+      - if: always() && steps.setup.outputs.ready
+        uses: ./.github/actions/alert
+        with:
+          title: The daily database backup is failing
+          body: >-
+            The backup could not be made, or the restored copy did not match the live database.
+            Treat the newest backup as unproven until this is fixed. See BACKUP_RESTORE.md.
+          status: ${{ job.status }}
+          token: ${{ github.token }}

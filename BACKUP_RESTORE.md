@@ -1,96 +1,64 @@
-# Backup & restore — MYLA / Construction (production)
+# Backup and restore
 
-Last updated: 2026-11-17. Applies to Supabase project `oeadisqfuyhelppinaxw` ("Construction", eu-west-1).
+Applies to the live Supabase project "Construction" (`oeadisqfuyhelppinaxw`). Updated 2026-12-21.
 
-## Status at a glance
+## Where things stand
 
-| Capability | State |
-|---|---|
-| Logical data backup (public schema) created | ✅ 2026-11-17, 42 tables / 10,280 rows / 7.7 MB |
-| Backup verified (hash + row count + JSONL parse) | ✅ `scripts/verify-logical-backup.mjs` — VERIFY OK |
-| Backup cross-checked against live production | ✅ per-table row counts match a direct DB count taken the same hour |
-| Restore drill executed (target database actually loaded) | ❌ NOT done — owner chose logical-only (no scratch project, no DDL on prod) |
-| `auth.*` schema backup (users, password hashes) | ❌ Not taken (owner scope: public only). Relies on Supabase daily backup/PITR |
-| Storage bucket objects | ❌ Not backed up. Relies on Supabase Storage redundancy + app-level re-upload |
-| Schema DDL export (`pg_dump --schema-only`) | ❌ Not possible now — `SUPABASE_DB_PASSWORD` in .env is empty |
-| Replay of repo migrations reproduces prod schema | ⚠️ Unverified — prod has 69 recorded migrations vs 24 files in `supabase/migrations/` (baseline 0001–0005 is presumably a squash; never proven on a blank DB) |
-| Supabase daily backup / PITR enabled on the project | ❓ Owner to confirm in dashboard (Database → Backups); not visible via API |
+- **Supabase makes no backups of this project.** It is on the Free plan, and Supabase only backs up Pro, Team and Enterprise projects ([Supabase docs](https://supabase.com/docs/guides/platform/backups)).
+- The one export ever made (2026-11-17) lived in a temporary workspace, left out sign-in accounts, and was never restored.
+- `.github/workflows/backup.yml` replaces it. Once the setup below is done, it runs every day: it backs up the database, restores the backup into a throwaway server on the runner, and compares the two.
+- The check has passed on a stand-in database built from this repo's migrations. It has **not yet run against the live database**, because it needs the connection string.
 
-**Bottom line:** we now hold a verified point-in-time *logical* snapshot of every
-production table, and a guarded restore loader to replay it. We have **not**
-proven an end-to-end restore. Do not describe backups as "proven" until the
-runbook below is executed against a scratch project.
+## Setup (once, by the owner)
 
-## The artifact (this workspace)
+1. In Supabase, open **Project settings → Database** and reset the database password. The app does not use this password, so nothing stops working.
+2. Press **Connect** at the top of the project and copy the **Session pooler** address (port 5432). Put the new password into it. The direct address does not work from GitHub, and neither does the transaction pooler (port 6543).
+3. In GitHub, open **Settings → Secrets and variables → Actions** and add:
+   - `SUPABASE_DB_URL`: the address from step 2.
+   - `BACKUP_PASSPHRASE`: a long random passphrase. Save it in a password manager too. **Without it the backups cannot be opened.**
+4. Make the repository private (**Settings → General → Change visibility**). Until then the check runs but no backup is kept, because anyone can download files from a public repository's runs.
+5. Open **Actions → Backup and restore check → Run workflow**.
 
-- Path: `backups/logical-2026-11-17T10-16-39-248Z/` (git-ignored, **contains live production data** — handle as customer PII/financial data; copy to encrypted off-box storage and delete from the sandbox when done)
-- Format: one `<table>.jsonl` per table + `manifest.json` with per-table row counts, byte sizes and SHA-256 hashes
-- Manifest SHA-256: `bf4fa1a2deef279e6dd3dbbf3424fc64360279ba5be15de36dde23568e5af473`
-- Re-verify any time: `node scripts/verify-logical-backup.mjs backups/logical-2026-11-17T10-16-39-248Z`
-- Re-create (read-only against prod): `node scripts/export-logical-backup.mjs`
-- 10,280 rows is small — a scheduled weekly export is cheap and worthwhile.
+If a run fails, GitHub opens an issue assigned to the repository owner.
 
-Row counts at capture time (2026-11-17): records 3,933 · audit_logs 4,633 · comments 562 ·
-email_outbox 81 · notifications 286 · wallet_transactions 144 · invitations 120 ·
-sequences 174 · memberships 14 · organizations 6 · profiles 23 (+ 27 smaller/empty tables).
+## What is checked
 
-## What this does NOT back up
+`scripts/backup/backup-restore-check.sh` reads the live database in one read-only transaction. It can only restore to a temporary server that it creates and deletes; there is no option to restore anywhere else. It then compares:
 
-1. **`auth.*`** — Supabase Auth users (incl. password hashes), sessions, identities.
-   Public tables reference `auth.users(id)` everywhere (`profiles.id`, `memberships.user_id`, …),
-   so any restore MUST recreate auth users with the same UUIDs before reloading public data.
-   The supported path is Supabase's built-in daily backup / PITR, which restores auth coherently.
-2. **Storage bucket objects** (R2/S3 or Supabase Storage attachments) — the `attachments`
-   table's rows are exported, the files are not. Re-sync from the bucket provider or from Supabase Storage.
-3. **Extensions / cron / realtime config** — recreated by migrations + Supabase defaults.
+- every row of every table, including sign-in accounts
+- number sequences
+- access rules, row level security, and what each role may read, write or run
+- functions, triggers, constraints, indexes and views
 
-## Restore runbook (scratch drill — needs owner go-ahead)
+`scripts/backup/self-test.sh` proves the check works: it damages a restored copy in five ways and expects each one to be caught. It runs on every pull request that touches migrations or the backup.
 
-Prerequisites: `supabase` CLI, this repo, `.env` populated, a **scratch** Supabase project
-(eu-west-1, free/pro — create via `create_project` or dashboard), and owner approval to spend
-infra budget. All steps below write only to the scratch project.
+## Not covered
 
-1. **Create scratch project** e.g. `Construction-restore-drill` (note the ref). Never point the loader at prod — it refuses if the URL matches `.env`.
-2. **Replay schema.** Baseline first, then increments, in filename order:
-   `0001_extensions.sql`, `0002_schema.sql`, `0003_rbac.sql`, `0004_storage.sql`, `0005_functions.sql`, then `2026*.sql` in order.
-   Apply via SQL editor or `psql $RESTORE_DB_URL -f <file>`. **Validate** afterwards:
-   ```sql
-   -- expected vs prod (compare to a fresh prod run):
-   select table_name from information_schema.tables where table_schema='public' order by 1;  -- 42 tables
-   select count(*) from information_schema.routines  where routine_schema='public';          -- functions
-   select polname from pg_policy pol join pg_class rel on rel.oid=pol.polrelid order by 1;   -- RLS policies
-   select indexname from pg_indexes where schemaname='public' order by 1;                    -- indexes
-   select extname from pg_extension; select tgname from pg_trigger order by 1;               -- extensions, triggers
-   ```
-   Any diff = schema drift between repo migrations and prod. Fix the migration set (or capture prod's real DDL once `SUPABASE_DB_PASSWORD` is available: `pg_dump --schema-only`) before trusting the drill.
-3. **Recreate auth users first** (same UUIDs are mandatory — public FKs depend on them):
-   for each email in `profiles.jsonl`, call
-   `supabase.auth.admin.createUser({ id, email, email_confirm: true, password: <random> })`
-   (service role; GoTrue accepts the id from the payload), then send password-reset links to all
-   users. Profiles/memberships/records then insert cleanly.
-4. **Load public data** with the guarded loader (untested until this drill):
-   ```bash
-   RESTORE_DRY_RUN=1 RESTORE_SUPABASE_URL=https://<scratch-ref>.supabase.co \
-     RESTORE_SERVICE_ROLE_KEY=<scratch-service-role-key> \
-     node scripts/restore-logical-backup.mjs --dir backups/logical-<stamp>
-   # then, for real:
-   RESTORE_SUPABASE_URL=... RESTORE_SERVICE_ROLE_KEY=... \
-     node scripts/restore-logical-backup.mjs --dir backups/logical-<stamp> --i-confirm-destructive-load
-   ```
-   The loader refuses non-empty targets and never upserts/deletes/DDLs. It inserts in FK-safe order in batches of 500.
-5. **Verify the scratch copy**: row counts vs `manifest.json` (`node scripts/verify-logical-backup.mjs`),
-   plus a login as a recreated user (reset password) and smoke: load dashboard, open a record, client list.
-6. **Record results** here (pass/fail per step). If anything fails, fix forward on the scratch project and re-document.
-7. **Destroy the scratch project** (`delete_project`) once signed off — or pause it to keep the evidence.
-8. **Production incident path** (if this is ever a real recovery): prefer Supabase daily backup / PITR
-   restore of the prod project itself (restores auth+storage coherently) — the logical path above is the
-   fallback for logical corruption / partial recovery, and loses sessions & storage objects.
+- **Uploaded files.** The database holds only their details. There were no uploaded files on 2026-12-21. Before customers start uploading, add a copy of the `buildops-documents` bucket.
+- **Supabase and Vercel settings**, such as sign-in options, email settings and secrets.
+- **More than one backup a day.** Up to 24 hours of work could be lost. Supabase Pro adds its own daily backups, and point-in-time recovery is a paid extra.
 
-## Owner actions owed
+## Opening a backup
 
-1. **Copy the backup off this sandbox** to encrypted storage you control; delete from repo workspace afterwards.
-2. **Confirm RPO posture in Supabase dashboard** (Database → Backups): which daily backups exist, whether PITR is on. If off, enable it — the logical export is a floor, not a ceiling.
-3. **Set `SUPABASE_DB_PASSWORD` in `.env`** (from Supabase dashboard → Database → Reset database password) so a true DDL export (`pg_dump --schema-only`) becomes possible; ask me to add that step to the exporter.
-4. **Storage backup**: confirm bucket (`R2`/`S3_BUCKET`/Supabase Storage) versioning or schedule a sync of the attachments bucket.
-5. **Run the drill** (steps 1–7) before any "your data is safe" marketing claim — and ideally before the design-partner pilots.
-6. **Retention**: keep N≥3 timestamped logical exports (weekly) + Supabase native backups; prune older ones on encrypted storage.
+Download the newest `database-backup` file from **Actions → Backup and restore check**, unzip it, then:
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in myla-<date>.tar.enc -out backup.tar
+mkdir restored && tar -C restored -xf backup.tar
+pg_restore --list restored/database.dump | head
+```
+
+## Recovering for real
+
+This path has not been rehearsed on Supabase itself. Rehearse it on a spare project before relying on it.
+
+1. Set maintenance mode on, so nobody adds work that would be lost.
+2. Create a **new** Supabase project in the same region. Never restore over the live one.
+3. Build the schema from `supabase/migrations`, leaving out `20261203000000` to `20261207000000` (see `SUPABASE.md`).
+4. Clear the rows the migrations added, then load `auth` data, then `public` data, with `pg_restore --data-only`.
+5. Run `scripts/backup/fingerprint.sql` on the new project and compare it with `fingerprint.txt` from the backup.
+6. Point the Vercel environment variables at the new project, redeploy, and check sign-in, one invoice and `/api/health`.
+
+## Older scripts
+
+`export-logical-backup.mjs`, `verify-logical-backup.mjs` and `restore-logical-backup.mjs` are superseded. Their table list is from November and misses eight newer tables.

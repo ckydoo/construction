@@ -34,12 +34,14 @@ What is shipped (commit ebdc929; deployed 2026-11-15 as dpl_8hrvUUHGdAo4M9dab1zD
 - **Housekeeping**: prune quarterly, e.g. `delete from public.monitor_events where created_at
   < now() - interval '90 days';`
 
+- **Outside check** (added 2026-12-21): `.github/workflows/site-check.yml` checks the site, sign-in
+  page, database and daily jobs every hour from GitHub. A failure opens an issue assigned to the
+  owner, which GitHub emails to them, and the issue closes when the check passes again. GitHub may
+  start a check late, and pauses it after 60 days without a commit while the repository is public.
+
 DISCLOSED LIMITS (not a substitute for the items originally scoped):
-- **No push/page/email alerting.** Nobody is notified automatically; detection relies on the
-  weekly review or a human opening `/api/health`.
-- **No external uptime probe.** A total outage (Vercel down / bad deploy / DNS) is invisible
-  to this system — only Vercel's own status would show it. Recommended upgrade: a free
-  UptimeRobot/Better Stack probe on `/api/health` with email alert.
+- **Single errors do not alert.** An error row that leaves the site up is only seen in the
+  weekly review.
 - **Message-only error records** (no stack traces, no breadcrumbs); Postgres/insert failures
   inside the monitoring path are swallowed by design.
 - **No PII scrubbing pipeline** — mitigated by construction (callers may only pass counts and
@@ -85,7 +87,7 @@ are published and linked from the landing page and footer.
   received (check outbox row status: sent/pending/failed + `last_error`; essential mail
   arrives even if muted).
 - Escalation: owner → engineering (revert deploy via Vercel instant rollback) → Supabase
-  support (PITR) for data loss.
+  backup recovery for data loss (BACKUP_RESTORE.md).
 - Customer comms templates: acknowledgement, incident notice, resolution notice,
   maintenance window notice.
 - Feedback loop: tester feedback already exists (TESTER_FEEDBACK.md) — process it monthly.

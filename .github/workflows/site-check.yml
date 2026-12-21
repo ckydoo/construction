@@ -1,0 +1,33 @@
+name: Site check
+
+# An outside check that the live site, its database and its daily jobs work.
+# A failure opens an issue assigned to the owner, which GitHub emails to them.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: site-check
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the live site
+        run: node scripts/site-check.mjs
+      - if: always()
+        uses: ./.github/actions/alert
+        with:
+          title: The live site check is failing
+          body: >-
+            The hourly check could not confirm that the site, its database and its daily jobs are working.
+            Open https://app.myla.co.zw/api/health and follow the incident steps in LAUNCH_OPS.md.
+          status: ${{ job.status }}
+          token: ${{ github.token }}

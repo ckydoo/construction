@@ -1,0 +1,37 @@
+name: Alert by issue
+description: Opens one GitHub issue, assigned to the repository owner, when a job fails. Closes it when the job works again.
+inputs:
+  title:
+    description: Issue title. Also used to find the open issue.
+    required: true
+  body:
+    description: What to do about it.
+    required: true
+  status:
+    description: The job status.
+    required: true
+  token:
+    description: Token with issues write access.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TITLE: ${{ inputs.title }}
+        BODY: ${{ inputs.body }}
+        STATUS: ${{ inputs.status }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        OWNER: ${{ github.repository_owner }}
+      run: |
+        # Only issues opened by this workflow count, so nobody else can silence an alert.
+        number="$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+          --jq 'map(select(.title == env.TITLE))[0].number // empty')"
+        if [ "$STATUS" = success ]; then
+          if [ -n "$number" ]; then gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Working again: $RUN_URL"; fi
+        elif [ "$STATUS" = failure ] && [ -z "$number" ]; then
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --assignee "$OWNER" --body "$BODY
+
+        Run: $RUN_URL"
+        fi
