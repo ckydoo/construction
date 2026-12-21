@@ -38,7 +38,8 @@ assert.ok(recordInvariantErrors('estimates',{submittedDate:'2026-11-18',validUnt
 assert.ok(recordInvariantErrors('estimates',{validUntil:'2026-02-30'}).validUntil);
 assert.deepEqual(recordInvariantErrors('estimates',{submittedDate:'2026-11-18',validUntil:'2026-12-18'}),{});
 
-const draft=blankQuoteDraft();
+// New quotations now start dated; a cleared date must still be stored as null.
+const draft={...blankQuoteDraft(),submittedDate:'',validUntil:''};
 assert.equal(toRecordPayload(draft).submittedDate,null);
 draft.submittedDate='2026-11-18';draft.validUntil='2026-12-18';
 const saved=toRecordPayload(draft);

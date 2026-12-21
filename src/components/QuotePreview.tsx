@@ -6,6 +6,7 @@ import { date } from '@/lib/format';
 import { useDisplayCurrency, useDisplayMoney } from './DisplayCurrencyProvider';
 import { LINE_CATEGORIES } from '@/lib/financial';
 import { quoteTotals, type QuoteDraft } from '@/lib/quote-studio';
+import { clientPricedLines } from '@/lib/client-pricing';
 
 export default function QuotePreview({
   draft, clientLabel = '', orgName = 'Your company',
@@ -15,7 +16,7 @@ export default function QuotePreview({
   const totals = quoteTotals(draft);
   const errors = recordInvariantErrors('estimates', toRecordPayload(draft));
   if (['SUBMITTED','AWARDED'].includes(draft.status) && Object.keys(errors).length) return <div role="alert" className="p-4 text-sm"><h3>Quotation needs review</h3>{Object.entries(errors).map(([key,message])=><p key={key}>{message}</p>)}</div>;
-  const shown = totals.lines.slice(0, 8);
+  const shown = clientPricedLines(totals.lines, totals.total).slice(0, 8);
   const more = totals.lines.length - shown.length;
   return <div className="overflow-hidden rounded-xl border divider bg-white shadow-panel dark:bg-ink-900">
     <div className="relative overflow-hidden bg-ink-900 px-5 py-4 text-white">
@@ -46,15 +47,14 @@ export default function QuotePreview({
           <div className="min-w-0"><p className="truncate font-medium text-ink-800 dark:text-slate-200">{l.description}</p>
             <p className="truncate text-[10px] muted">{l.detail || LINE_CATEGORIES.find(c => c.id === l.category)?.label}</p></div>
           <span className="text-right tabular-nums muted">{l.qty}</span><span className="text-right tabular-nums muted">{l.unit||"—"}</span>
-          <span className="text-right font-medium tabular-nums">{formatMoney(l.qty * l.unitPrice, draft.currency)}</span>
+          <span className="text-right font-medium tabular-nums">{formatMoney(l.total, draft.currency)}</span>
         </div>)}
         {more > 0 && <p className="pt-1 text-[10px] muted">+ {more} more line{more === 1 ? '' : 's'} in the full quotation</p>}
       </div>
       <div className="mt-4 ml-auto max-w-[260px] space-y-1.5 rounded-lg border divider bg-slate-50 p-3 text-xs dark:bg-ink-950/50">
-        <div className="flex justify-between"><span className="muted">Cost subtotal</span><span className="font-semibold tabular-nums">{formatMoney(totals.subtotal, draft.currency)}</span></div>
-        <div className="flex justify-between"><span className="muted">Added to cost ({totals.markupPct}%)</span><span className="tabular-nums">{formatMoney(totals.markupAmount, draft.currency)}</span></div>
-        <div className="flex justify-between border-t divider pt-1.5 text-sm"><span className="font-semibold">Quotation total</span><span className="font-bold tabular-nums text-brand-700 dark:text-brand-300">{formatMoney(totals.total, draft.currency)}</span></div>
+        <div className="flex justify-between text-sm"><span className="font-semibold">Quotation total</span><span className="font-bold tabular-nums text-brand-700 dark:text-brand-300">{formatMoney(totals.total, draft.currency)}</span></div>
       </div>
+      {totals.markupAmount > 0 && <p className="mt-2 text-right text-[10px] muted">This is what your client sees. Your {totals.markupPct}% markup is included in each price and is not shown.</p>}
       {draft.scope && <div className="mt-4 border-t divider pt-3"><p className="text-[10px] font-semibold uppercase tracking-wide muted">Work details & terms</p><p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-ink-700 dark:text-slate-300">{draft.scope}</p></div>}
     </div>
   </div>;

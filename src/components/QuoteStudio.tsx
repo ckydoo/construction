@@ -14,7 +14,7 @@ import { resourceFullyEnabled } from '@/lib/module-visibility';
 import {
   BUILT_IN_QUOTE_TEMPLATES, QUOTE_STEPS, blankQuoteDraft, quoteDraftFromRow,
   quoteDraftFromTemplate, quoteTotals, templatePayloadFromDraft, toRecordPayload,
-  validateQuoteDraft, type QuoteDraft, type QuoteTemplate,
+  validateQuoteDraft, quoteReadiness, quoteStepFor, withDefaultDates, type QuoteDraft, type QuoteTemplate,
 } from '@/lib/quote-studio';
 import {
   Badge, Button, Card, CardHead, ConfirmDialog, Field, Icon, Skeleton,
@@ -35,14 +35,14 @@ const SCOPE_SNIPPETS = [
 ];
 
 export default function QuoteStudio({
-  org, mode, recordId, initialRow, initialDraft,
+  org, mode, recordId, initialRow, initialDraft, startAtReview = false,
 }: {
-  org: string; mode: 'create' | 'edit'; recordId?: string; initialRow?: any; initialDraft?: QuoteDraft;
+  org: string; mode: 'create' | 'edit'; recordId?: string; initialRow?: any; initialDraft?: QuoteDraft; startAtReview?: boolean;
 }) {
   const router = useRouter(); const qc = useQueryClient(); const toast = useToast();
   const formatMoney=useDisplayMoney(); const display=useDisplayCurrency();
-  const [draft, setDraft] = useState<QuoteDraft>(() => initialRow ? quoteDraftFromRow(initialRow) : initialDraft ? {...initialDraft,status:'DRAFT'} : blankQuoteDraft());
-  const [step, setStep] = useState(mode === 'edit' || initialDraft ? 1 : 0);
+  const [draft, setDraft] = useState<QuoteDraft>(() => initialRow ? quoteDraftFromRow(initialRow) : initialDraft ? withDefaultDates({...initialDraft,status:'DRAFT'}) : blankQuoteDraft());
+  const [step, setStep] = useState(startAtReview ? 4 : mode === 'edit' || initialDraft ? 1 : 0);
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<QuoteTemplate | null>(null);
   const [deleteFor, setDeleteFor] = useState<QuoteTemplate | null>(null);
@@ -72,6 +72,7 @@ export default function QuoteStudio({
   const totals = quoteTotals(draft);
   const statuses = RESOURCE_MAP.estimates.statusOptions || ['DRAFT'];
   const liveValidation = validateQuoteDraft(draft, draft.status !== 'DRAFT');
+  const stillNeeded = Object.entries(quoteReadiness(draft)).filter(([key])=>!(key in liveValidation));
   const unpriced = totals.lines.filter(l=>l.unitPrice===0).length;
   const progress = Math.round(((step + 1) / QUOTE_STEPS.length) * 100);
   const backHref = `/${org}/m/estimates`;
@@ -165,7 +166,7 @@ export default function QuoteStudio({
     const nextErrors = validateQuoteDraft(draft, draft.status !== 'DRAFT');
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
-      goStep(nextErrors.items ? 2 : 1);
+      goStep(Math.min(...Object.keys(nextErrors).map(quoteStepFor)));
       toast.push({ tone:'error', title:'A few details are still needed', description:userMessage(Object.values(nextErrors)[0], 'Please check the quotation details and try again.') });
       return;
     }
@@ -284,8 +285,7 @@ export default function QuoteStudio({
             </div>
             <Field label="Work type"><select className="select" value={draft.workType} onChange={e=>setField('workType',e.target.value)}>{PROJECT_TYPES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
             <Field label="Currency"><select className="select" value={draft.currency} onChange={e=>setField('currency',e.target.value)}>{CURRENCIES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
-            <label className="text-sm"><input type="checkbox" checked={draft.noExpiry === true} onChange={e=>{setField('noExpiry',e.target.checked);if(e.target.checked)setField('validUntil','');}}/> No expiry — explicitly agreed</label>
-            <label className="text-sm"><input type="checkbox" checked={draft.submissionReviewed === true} onChange={e=>setField('submissionReviewed',e.target.checked)}/> I have reviewed the scope and quotation amount{errors.submissionReviewed&&<p className="text-red-600">{errors.submissionReviewed}</p>}{errors.scope&&<p className="text-red-600">{errors.scope}</p>}</label>
+            <label className="text-sm sm:col-span-2"><input type="checkbox" checked={draft.noExpiry === true} onChange={e=>{setField('noExpiry',e.target.checked);setField('validUntil',e.target.checked?'':withDefaultDates({...draft,noExpiry:false,validUntil:''}).validUntil);}}/> No expiry — explicitly agreed</label>
             <Field label="Quotation date" error={errors.submittedDate}><input className="input" type="date" value={draft.submittedDate} onChange={e=>setField('submittedDate',e.target.value)}/></Field>
             <Field label="Valid until (not a payment due date)" error={errors.validUntil}><input className="input" type="date" value={draft.validUntil||''} onChange={e=>setField('validUntil',e.target.value)}/></Field>
             <Field label="Revision"><input className="input" type="number" min="0" step="1" value={draft.revision} onChange={e=>setField('revision',Math.max(0,Number(e.target.value)||0))}/></Field>
@@ -305,7 +305,7 @@ export default function QuoteStudio({
 
         {step===3&&<div className="space-y-4">
           <Card className="overflow-hidden"><CardHead title="Work details & terms" subtitle="Say what is included, excluded and how long the price is valid."/>
-            <div className="p-4"><Field label="Plain-language scope"><textarea className="input min-h-[180px] resize-y py-2.5 leading-relaxed" value={draft.scope} onChange={e=>setField('scope',e.target.value)} placeholder="Example: Includes all labour, materials and supervision listed above. Excludes statutory approvals and variations. Valid for 30 days."/></Field>
+            <div className="p-4"><Field label="Plain-language scope" error={errors.scope}><textarea className="input min-h-[180px] resize-y py-2.5 leading-relaxed" value={draft.scope} onChange={e=>setField('scope',e.target.value)} placeholder="Example: Includes all labour, materials and supervision listed above. Excludes statutory approvals and variations. Valid for 30 days."/></Field>
               <div className="mt-3 flex flex-wrap gap-1.5">{SCOPE_SNIPPETS.map(s=><button type="button" key={s.label} onClick={()=>addScope(s.text)} className="rounded-md border divider px-2.5 py-1.5 text-[11px] font-medium text-ink-700 transition hover:border-brand-400 hover:text-brand-700 dark:text-slate-200"><Icon name="Plus" size={11} className="mr-1 inline"/>{s.label}</button>)}<button type="button" onClick={()=>setField('scope','')} className="rounded-md px-2.5 py-1.5 text-[11px] muted hover:bg-slate-100 dark:hover:bg-ink-800">Clear</button></div>
             </div>
           </Card>
@@ -319,8 +319,12 @@ export default function QuoteStudio({
         {step===4&&<div className="space-y-4">
           <QuotePreview draft={draft} clientLabel={clientLabel} orgName={orgName}/>
           <Card className="p-4"><CardHead title="Ready to save" subtitle="Choose where this quotation sits in your workflow."/>
+            <label className="mx-4 mt-4 flex items-start gap-2 rounded-lg border divider p-3 text-sm"><input type="checkbox" className="mt-0.5" checked={draft.submissionReviewed === true} onChange={e=>setField('submissionReviewed',e.target.checked)}/><span>I have reviewed the scope and quotation amount<span className="mt-0.5 block text-[11px] muted">Needed before this quotation can be sent or turned into a job.</span>{errors.submissionReviewed&&<span className="mt-0.5 block text-xs text-red-600">{errors.submissionReviewed}</span>}</span></label>
             <div className="grid gap-4 p-4 sm:grid-cols-2"><Field label="Status" hint="Drafts can be saved without a client. Ready-to-send quotes need one."><select className="select" value={draft.status} onChange={e=>setStatus(e.target.value)}>{statuses.map(s=><option key={s} value={s}>{s.replace(/_/g,' ')}</option>)}</select></Field>
-              <div className="rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40"><p className="text-[10px] font-semibold uppercase tracking-wide muted">Before you save</p><div className="mt-2 space-y-1.5">{Object.keys(liveValidation).length?Object.values(liveValidation).map((v,i)=><p key={i} className="flex gap-2 text-[11px] text-amber-700 dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{v}</p>):unpriced?<p className="flex gap-2 text-[11px] text-amber-700 dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{unpriced===1?'1 item has':`${unpriced} items have`} no price yet. You can still save a draft.</p>:<p className="flex gap-2 text-[11px] text-emerald-700 dark:text-emerald-300"><Icon name="CheckCircle2" size={13} className="mt-0.5 shrink-0"/>Everything needed for a clean quotation is in place.</p>}</div></div></div>
+              <div className="rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40"><p className="text-[10px] font-semibold uppercase tracking-wide muted">Before you save</p><div className="mt-2 space-y-1.5">{[...Object.entries(liveValidation),...stillNeeded].map(([key,v])=><button type="button" key={key} onClick={()=>goStep(quoteStepFor(key))} className="flex gap-2 text-left text-[11px] text-amber-700 hover:underline dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{v}</button>)}
+                {unpriced>0&&<p className="flex gap-2 text-[11px] text-amber-700 dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{unpriced===1?'1 item has':`${unpriced} items have`} no price yet.</p>}
+                {!Object.keys(liveValidation).length&&(stillNeeded.length||unpriced)?<p className="text-[11px] muted">You can save this as a draft now and finish the rest before you send it or turn it into a job.</p>:null}
+                {!Object.keys(liveValidation).length&&!stillNeeded.length&&!unpriced&&<p className="flex gap-2 text-[11px] text-emerald-700 dark:text-emerald-300"><Icon name="CheckCircle2" size={13} className="mt-0.5 shrink-0"/>Everything needed for a clean quotation is in place.</p>}</div></div></div>
           </Card>
         </div>}
 

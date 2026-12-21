@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, Icon, ProgressBar } from '@/components/ui';
 import { resourceFullyEnabled } from '@/lib/module-visibility';
+import { canWrite } from '@/lib/catalog';
 
 type Step = { resource: string; label: string; hint: string; href: string; cta: string };
 
@@ -19,14 +20,14 @@ const KEY = 'myla-quickstart-hidden';
 /** The "first job" guide: five steps from first call to money in the bank.
  *  Progress is derived live from the workspace's own records, so the checklist
  *  ticks itself off as the user works — nothing to fill in by hand. */
-export default function QuickstartCard({ org, counts, config }: { org: string; counts?: Record<string, number> | null; config: any }) {
+export default function QuickstartCard({ org, counts, config, role }: { org: string; counts?: Record<string, number> | null; config: any; role: string }) {
   const storageKey = `${KEY}:${org}`;
   const [mounted, setMounted] = useState(false);
   const [hidden, setHidden] = useState(false);
   useEffect(() => { setMounted(true); try { setHidden(localStorage.getItem(storageKey) === '1'); } catch { /* private mode */ } }, [storageKey]);
   if (!mounted) return null;
 
-  const steps = STEPS.filter(s => { try { return resourceFullyEnabled(config, s.resource); } catch { return true; } });
+  const steps = STEPS.filter(s => canWrite(role, s.resource)).filter(s => { try { return resourceFullyEnabled(config, s.resource); } catch { return true; } });
   if (steps.length === 0) return null;
   const done = steps.filter(s => Number(counts?.[s.resource] || 0) > 0).length;
   const allDone = done === steps.length;
@@ -38,7 +39,7 @@ export default function QuickstartCard({ org, counts, config }: { org: string; c
   if (allDone) {
     return <Card className="flex flex-wrap items-center gap-3 border-emerald-200 bg-emerald-50/60 p-3.5 dark:border-emerald-500/20 dark:bg-emerald-500/5">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-emerald-600 shadow-sm dark:bg-ink-900 dark:text-emerald-300"><Icon name="CheckCircle2" size={20}/></span>
-      <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-ink-900 dark:text-white">Your workspace is getting started</p><p className="mt-0.5 text-xs muted">You have entries in each of the five everyday sections. Open a job to check its progress and payments.</p></div>
+      <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-ink-900 dark:text-white">Your workspace is getting started</p><p className="mt-0.5 text-xs muted">You have entries in each everyday section. Open a job to check its progress and payments.</p></div>
       <button aria-label="Hide this message" title="Hide this message" className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-ink-700 dark:hover:bg-ink-800" onClick={() => { try { localStorage.setItem(storageKey, '1'); } catch {} setHidden(true); }}><Icon name="X" size={16}/></button>
     </Card>;
   }
@@ -46,7 +47,7 @@ export default function QuickstartCard({ org, counts, config }: { org: string; c
   return <Card className="overflow-hidden">
     <div className="flex flex-wrap items-center gap-3 border-b divider bg-brand-50/50 p-3.5 dark:bg-brand-500/5">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-brand-700 shadow-sm dark:bg-ink-900 dark:text-brand-300"><Icon name="Rocket" size={18}/></span>
-      <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-ink-900 dark:text-white">Your first job, start to finish</p><p className="mt-0.5 text-xs muted">Start with the next highlighted step. Checks show which sections already have an entry; they do not mean a job is finished.</p></div>
+      <div className="min-w-0 flex-1 basis-[200px]"><p className="text-sm font-semibold text-ink-900 dark:text-white">Your first job, start to finish</p><p className="mt-0.5 text-xs muted">Start with the next highlighted step. Checks show which sections already have an entry; they do not mean a job is finished.</p></div>
       <div className="flex shrink-0 items-center gap-3"><div className="w-28"><ProgressBar value={(done / steps.length) * 100}/></div><span className="text-xs font-semibold tabular-nums muted">{done} of {steps.length}</span>
         <button aria-label="Hide the first-job guide" title="Hide the first-job guide" className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-ink-700 dark:hover:bg-ink-800" onClick={() => { try { localStorage.setItem(storageKey, '1'); } catch {} setHidden(true); }}><Icon name="X" size={16}/></button>
       </div>

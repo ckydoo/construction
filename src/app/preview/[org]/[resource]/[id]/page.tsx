@@ -1,5 +1,6 @@
 import { recordInvariantErrors } from '@/lib/record-invariants';
 import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
+import { clientPricedLines, unitRate, QUOTE_INTERNAL_FIELDS } from '@/lib/client-pricing';
 import { taxEnabled } from '@/lib/tax-settings';
 import { notFound } from 'next/navigation';
 import { requirePageModule } from '@/lib/page-modules';
@@ -116,8 +117,11 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const showTax = taxEnabled(a.config.tax);
   const docCfg = financialDocConfig(resource, showTax);
   const isFinancial = isFinancialDocument(resource);
-  const lines = documentLines(row, defn, showTax);
-  const totals = financialTotals(row, defn, lines, company);
+  const costLines = documentLines(row, defn, showTax);
+  const quoted = financialTotals(row, defn, costLines, company);
+  // Clients see selling prices, never the builder's cost and markup.
+  const lines = resource === 'estimates' ? clientPricedLines(costLines, quoted.total - quoted.tax) : costLines;
+  const totals = resource === 'estimates' ? financialTotals(row, defn, lines, company) : quoted;
   const docCurrency = totals.currency;
   const status = String(row.status || 'DRAFT').replace(/_/g, ' ');
   const docNo = String(row.number || (showTax && row.taxInvoiceNo) || row.tenderNo || row.certificateNo || row.vendorInvoiceNo || row.reference || '—');
@@ -158,7 +162,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
     ? await getRecord(a.orgId, 'projects', projectId, scope) : null;
   const partyName = String(party?.name || party?.title || (resource==='apBills'?(row.supplierName||'Supplier missing — update this bill'):null) || (partyId ? String(partyId).slice(-8) : 'Valued client'));
   const organisation = String(party?.name || party?.title || company.displayName);
-  const partyAddress = [party?.address, party?.city].filter(Boolean).join(', ') || project?.location || company.address;
+  const partyAddress = [party?.address, party?.city].filter(Boolean).join(', ') || project?.location || (party ? '' : company.address);
   const projectName = String(project?.name || project?.title || (projectId ? String(projectId).slice(-8) : '—'));
   const projectSite = String(project?.location || '');
   const projectCode = String(project?.code || '');
@@ -172,6 +176,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
     'reference', 'taxInvoiceNo', 'tenderNo', 'certificateNo', 'vendorInvoiceNo', 'deliveryNote', 'bankAccount',
     docCfg.dateKey || '', docCfg.amountKey || '', docCfg.netKey || '', docCfg.vatKey || '', docCfg.paidKey || '',
     docCfg.markupKey || '', defn.amountKey || '', defn.dateKey || '', ...docCfg.fallbackKeys,
+    ...(resource === 'estimates' ? QUOTE_INTERNAL_FIELDS : []),
   ]);
   const extraEntries: [string, string][] = [];
   for (const f of visibleFields(defn, a.config)) {
@@ -187,7 +192,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
     ['Organisation', organisation], ['Address', String(partyAddress)], ['Project', projectName],
     ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.noExpiry === true ? 'No expiry' : row.validUntil?date(row.validUntil):'Not set'):dueDate],
     ['Period ending', periodEnd], ['Reference', reference], ['Status', status],
-    ['Currency', docCurrency], ['Email', String(party?.email || company.email)], ['Phone', String(party?.phone || company.phone)],
+    ['Currency', docCurrency], ['Email', String(party ? party.email || '' : company.email)], ['Phone', String(party ? party.phone || '' : company.phone)],
   ].filter(([, v]) => !!v) as [string, string][];
 
   const paymentNoticeParts: string[] = [];
@@ -201,7 +206,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   }
 
   const totalRows: [string, string, boolean][] = [['Subtotal', money(totals.subtotal, docCurrency), false]];
-  if (resource === 'estimates' && Math.abs(totals.total - totals.subtotal - totals.tax) >= 0.005) totalRows.push(['Markup / adjustment', money(totals.total - totals.subtotal - totals.tax, docCurrency), false]);
+  if (resource === 'estimates' && Math.abs(totals.total - totals.subtotal - totals.tax) >= 0.005) totalRows.push(['Adjustment', money(totals.total - totals.subtotal - totals.tax, docCurrency), false]);
   if (showTax && totals.tax) totalRows.push(['VAT', money(totals.tax, docCurrency), false]);
   if (docCfg.showDeposit && totals.deposit > 0) {
     totalRows.push([`Deposit (${company.depositPct}%)`, money(totals.deposit, docCurrency), false]);
@@ -278,7 +283,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
             <td>{l.description}{l.detail && <span className="fp-item-detail">{l.detail}</span>}</td>
             <td>{num(l.qty, 2)}</td>
             <td>{l.unit||"—"}</td>
-            <td>{money(l.unitPrice, docCurrency)}</td>
+            <td>{unitRate(l.unitPrice, docCurrency)}</td>
             <td><strong>{money(l.total, docCurrency)}</strong></td>
           </tr>)}
         </tbody>
