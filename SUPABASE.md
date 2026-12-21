@@ -64,8 +64,8 @@ Later files are dated. Three groups need explaining:
 
 ### Live state (compared 2026-12-21)
 - Applying every file up to and including `20261202000000_dodo_billing_staging.sql` to an empty project gives the live schema.
-- `20261203000000` to `20261207000000` (live Dodo billing) are **not** on the live database. See `docs/dodo-subscriptions-integration.md` before applying them. A full `supabase db reset` includes them, so a local stack has these extra objects.
-- **Do not run `supabase db push` against the live project.** The live history records most of these migrations under different version numbers, so the CLI cannot tell which files are already applied. Do not use `migration repair` or `--include-all` to get past that error: it could re-run old files or apply the Dodo ones.
+- `20261203000000` (atomic Paynow settlement, optional) and `20261222000000` (Dodo card subscriptions) are **not** on the live database. See `docs/dodo-subscriptions-integration.md` before applying the second. It does not need the first. A full `supabase db reset` includes them, so a local stack has these extra objects.
+- **Do not run `supabase db push` against the live project.** The live history records most of these migrations under different version numbers, so the CLI cannot tell which files are already applied. Do not use `migration repair` or `--include-all` to get past that error: it could re-run old files or apply the unapplied ones.
 
 `supabase/seed.sql` is intentionally empty: demo Auth users must be created through the GoTrue Admin API, so seeding is a script (`npm run db:seed`) rather than plain SQL. `supabase db reset` therefore produces a clean schema.
 

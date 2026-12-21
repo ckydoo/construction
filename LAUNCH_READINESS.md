@@ -61,5 +61,5 @@ ZIMRA requires VAT-registered operators to issue [fiscal tax invoices](https://w
 
 ## Decided
 
-- Dodo billing is parked. Its live flags stay off and its migrations stay unapplied.
+- Dodo card payments are for companies outside Zimbabwe; Paynow stays for Zimbabwe. Dodo is built but switched off until the steps in [docs/dodo-subscriptions-integration.md](docs/dodo-subscriptions-integration.md) are done.
 - The 42 billing emails cancelled in November stay cancelled.

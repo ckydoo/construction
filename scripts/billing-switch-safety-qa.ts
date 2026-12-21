@@ -22,7 +22,7 @@ async function main() {
     '@/lib/billing-plan-change':{cancelOpenPlanChange:async()=>{},requestPlanChange:async()=>{}},
     '@/lib/dpo-billing':{revokeDpoCard:async()=>{}}, '@/lib/billing-plans':{isPlanId:()=>true},
     '@/lib/billing-checkout-safety':{hasProviderCheckout,CHECKOUT_SWITCH_BLOCKED},
-    '@/lib/dodo-live-config':{},'@/lib/dodo-provider':{},'@/lib/dodo-live-billing-store':{},'@/lib/dodo-live-cancellation':{},'@/lib/supabase':{},
+    '@/lib/dodo-billing':{hasDodoMandate:()=>false},
   };
   const exports:any={};
   vm.runInNewContext(ts.transpileModule(readFileSync('src/app/api/[org]/billing/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:(name:string)=>{assert.ok(name in mocks,name);return mocks[name];},Date});

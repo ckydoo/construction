@@ -62,7 +62,7 @@ export type BillingInvoice = {
   invoice_number: string;
   reference: string;
   plan_id: PlanId;
-  gateway: BillingProvider;
+  gateway: BillingProvider | 'dodo';
   amount_usd: string | number;
   currency: string;
   status: 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
@@ -319,12 +319,16 @@ export async function getOrgSlug(orgId: string): Promise<string | null> {
   return data?.slug || null;
 }
 
-/** ISO-3166 alpha-2 country from onboarding, for optional DPO customer fields. */
-export async function getOrgCountry(orgId: string): Promise<string | null> {
+/** Country as entered: a code from onboarding, or free text from Settings. */
+export async function getOrgCountryText(orgId: string): Promise<string> {
   const { data, error } = await supabaseAdmin().from('organizations')
     .select('country').eq('id', orgId).maybeSingle();
   if (error) throw new Error(error.message);
-  const country = String(data?.country || '').trim().toUpperCase();
+  return String(data?.country || '').trim();
+}
+/** ISO-3166 alpha-2 country from onboarding, for optional DPO customer fields. */
+export async function getOrgCountry(orgId: string): Promise<string | null> {
+  const country = (await getOrgCountryText(orgId)).toUpperCase();
   return /^[A-Z]{2}$/.test(country) ? country : null;
 }
 

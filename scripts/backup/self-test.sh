@@ -15,7 +15,7 @@ sql() { "$PG_BIN/psql" -X -q -v ON_ERROR_STOP=1 -h "$rig" -U postgres "$@"; }
 sql -f scripts/fixtures/supabase-stub.sql
 for f in supabase/migrations/*.sql; do
   # Dodo live billing is not on the live database; see SUPABASE.md.
-  case "$(basename "$f")" in 2026120[3-7]*_dodo_*|20261203*|20261205*) continue;; esac
+  case "$(basename "$f")" in 20261203*|20261222*) continue;; esac
   sql -1 -c 'set search_path = public, extensions' -f "$f" >/dev/null 2>"$rig/err" || { echo "Migration failed: $f" >&2; head -5 "$rig/err" >&2; exit 1; }
 done
 sql -f scripts/fixtures/backup-sample.sql >/dev/null

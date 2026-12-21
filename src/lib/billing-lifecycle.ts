@@ -9,6 +9,7 @@ import {
 } from './billing';
 import { PLAN_MAP, PRICE_BOOK_VERSION, TRIAL_DAYS, planLabel, type PlanId } from './billing-plans';
 import { invoiceIsPayable } from './billing-checkout-safety';
+import { recordMonitorEvent } from './monitor';
 import { supabaseAdmin } from './supabase';
 
 export type WalletTokens = { subscriptionToken: string; customerToken: string };
@@ -133,6 +134,24 @@ export async function activatePaidInvoice(
     approval?: string | null;
   },
 ): Promise<BillingSubscription | null> {
+  // A Paynow link opened before the customer moved to a card subscription can
+  // still be paid. Record the money, but let Dodo keep deciding access.
+  const carded = await getSubscription(invoice.organization_id);
+  if (carded?.gateway === 'dodo' && carded.metadata?.dodoMandate === 'active') {
+    if (invoice.status === 'paid') return carded;
+    await updateInvoice(invoice.id, {
+      status: 'paid', paid_at: iso(new Date()), raw_status: opts.rawStatus || 'Paid',
+      gateway_reference: opts.gatewayReference || invoice.gateway_reference, cancelled_at: null, failure_reason: null,
+    });
+    await recordBillingEvent(invoice.organization_id, 'double_billing_alert', invoice.reference,
+      `USD ${Number(invoice.amount_usd).toFixed(2)} was paid through ${opts.gateway} while a card subscription is active.`);
+    await recordMonitorEvent({ kind: 'error', source: 'billing', message: 'An older payment link was paid while a card subscription is active; it may need a refund',
+      detail: { organizationId: invoice.organization_id, reference: invoice.reference } });
+    await notifyBilling(invoice.organization_id, 'We are checking a possible double payment',
+      'You paid an older invoice while your card subscription is active. Contact support so any extra charge can be refunded. Your access is not affected.',
+      'ALERT', '/billing');
+    return carded;
+  }
   // Opt-in only: migration and all gateway coordination must be verified before
   // enabling this branch. Never fall back to non-atomic writes if RPC fails.
   if (process.env.BILLING_ATOMIC_SETTLEMENT_ENABLED === 'true') {
@@ -272,6 +291,8 @@ export async function reopenInvoiceForCheckout(
   invoice: BillingInvoice, sub: BillingSubscription, all: BillingInvoice[],
 ): Promise<BillingInvoice> {
   if (sub.status === 'comped') billingError('This workspace is complimentary, so no payment is due.', 409);
+  if (sub.gateway === 'dodo' && sub.metadata?.dodoMandate === 'active')
+    billingError('Your card subscription pays this automatically. Update your card in Billing if a payment failed.', 409);
   if (!invoiceIsPayable(invoice, all)) billingError('This invoice is no longer awaiting payment.', 409);
   const restart = sub.status === 'locked' && invoice.metadata?.invoiceKind !== 'plan_adjustment';
   if (invoice.status === 'pending' && !restart) return invoice;
@@ -301,7 +322,7 @@ export async function markInvoiceFailed(invoice: BillingInvoice, reason: string,
   const sub = await getSubscription(invoice.organization_id);
   const coveredUntil = sub?.status === 'trialing' ? sub.trial_ends_at
     : sub?.status === 'active' ? sub.current_period_end : null;
-  const covered = sub?.status === 'comped' || (Boolean(coveredUntil && new Date(coveredUntil) > now)
+  const covered = sub?.status === 'comped' || (sub?.gateway === 'dodo' && sub.metadata?.dodoMandate === 'active') || (Boolean(coveredUntil && new Date(coveredUntil) > now)
     && invoice.metadata?.invoiceKind !== 'plan_adjustment');
   // An abandoned checkout must not end free access, a trial or a paid month early, nor start a
   // new grace period for a locked workspace. The invoice stays open to retry.
