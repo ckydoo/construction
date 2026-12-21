@@ -54,6 +54,19 @@ All 21 API route files now use the Supabase clients/RPC helpers. The React UI is
 | `0004_storage.sql` | Private `buildops-documents` bucket (12 MiB limit) + SELECT/INSERT/UPDATE/DELETE policies on `storage.objects`. |
 | `0005_functions.sql` | SECURITY DEFINER RPCs: `app_next_number`, `app_log_activity`, `app_notify`, `app_mirror_client_balance`, `app_mirror_project`, `app_wallet_topup`, `app_wallet_allocate`, `app_wallet_reverse`, `app_wallet_invariant`. The ledger, audit log, notifications and sequences have **no direct write policies** — clients can only reach them through these functions. |
 
+Later files are dated. Three groups need explaining:
+
+| File | Contents |
+|---|---|
+| `00000001` to `00000042` (`m1_*`, `m2_*`) | The first build of the product (schemas `iam`, `platform`, `projects`, `finance` and others, plus their `public` functions). Exported from the live migration history (statement text unchanged, separators and a header line added). The current app does not use them, but they are still in the live database, and they set the default function privileges the later files inherit. They must run first. |
+| `00000043_m1_live_direct_changes.sql` | Edits made by hand on live to that first build. |
+| `20261114000100`, `20261116000100`, `20261116000200`, `20261119000100`, `20261119000200` | Owner console, receipt staging table, receipt allocation, `monitor_events`, `platform_settings.demo_enabled`: live objects that had no file here. |
+
+### Live state (compared 2026-12-21)
+- Applying every file up to and including `20261202000000_dodo_billing_staging.sql` to an empty project gives the live schema.
+- `20261203000000` to `20261207000000` (live Dodo billing) are **not** on the live database. See `docs/dodo-subscriptions-integration.md` before applying them. A full `supabase db reset` includes them, so a local stack has these extra objects.
+- **Do not run `supabase db push` against the live project.** The live history records most of these migrations under different version numbers, so the CLI cannot tell which files are already applied. Do not use `migration repair` or `--include-all` to get past that error: it could re-run old files or apply the Dodo ones.
+
 `supabase/seed.sql` is intentionally empty: demo Auth users must be created through the GoTrue Admin API, so seeding is a script (`npm run db:seed`) rather than plain SQL. `supabase db reset` therefore produces a clean schema.
 
 ### RLS model
@@ -87,7 +100,7 @@ SUPABASE_DB_PASSWORD="<database-password>"
 npm run env:check              # never prints secret values
 npx supabase login             # one-time CLI auth
 npx supabase link --project-ref <project-ref>
-npx supabase db push           # applies 0001 → 0005
+npx supabase db push           # NEW, EMPTY project only (see "Live state" above)
 npm run db:seed                # 7 auth users, 616 records, 6 wallets, 4 PDFs
 npm run build && npm run start
 ```
