@@ -200,7 +200,7 @@ export default function OnboardingWizard({initialName,userName}:{initialName:str
               :<Button variant="primary" loading={loading} disabled={planLoading||planError||!provisioning} onClick={finish} icon="Rocket">Open my company</Button>}
           </div>
         </div>
-        <p className="mt-4 text-center text-xs muted">Your 7-day trial and payment options open in Billing next. You can switch sections on or off any time in <strong>Settings</strong>.</p>
+        <p className="mt-4 text-center text-xs muted">Your 7-day free trial starts when you open your company. No payment is needed now. You can switch sections on or off any time in <strong>Settings</strong>.</p>
       </main>
     </div>
   </div>;

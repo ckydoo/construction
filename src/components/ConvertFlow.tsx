@@ -15,6 +15,8 @@ import { RESOURCE_MAP } from '@/lib/resources';
 type Preview = { label: string; value: string }[];
 type Option = {
   blockedReason?: string | null;
+  /** Details to fix on the quotation before it can become a job. */
+  awardIssues?: string[];
   id: string; to: string; label: string; hint: string; icon: string;
   creates: string[]; preview: Preview; also: string[]; sourcePatch: string | null;
   existing: { id: string; number?: string; title?: string; href: string } | null;
@@ -75,9 +77,10 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
       if (r.href) router.push(r.href);
     },
     onError: (e: any) => {
-      setActionError(e.code==='QUOTE_AWARD_INVALID'&&e.details?Object.values(e.details).filter((v):v is string=>typeof v==='string').join(' '):userMessage(e,'We couldn’t create the next record. Please try again.'));
+      const reason=e.code==='QUOTE_AWARD_INVALID'&&e.details?Object.values(e.details).filter((v):v is string=>typeof v==='string').join(' '):userMessage(e,'We couldn’t create the next record. Please try again.');
+      setActionError(reason);
       setBusy(null);
-      toast.push({ tone: 'error', title: 'Could not create the next step', description: userMessage(e, 'We couldn’t create the next record. Please try again.') });
+      toast.push({ tone: 'error', title: 'Could not create the next step', description: reason });
       refetch();
     },
   });
@@ -151,7 +154,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
       <section>
         <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Next step</h3>
-          <Badge tone="blue">{error?'Unavailable':!data?'Loading…':`${data.options.filter(o=>!o.existing&&!o.blockedReason).length} available`}</Badge>
+          <Badge tone="blue">{error?'Unavailable':!data?'Loading…':`${data.options.filter(o=>!o.existing&&!o.blockedReason&&!o.awardIssues?.length).length} available`}</Badge>
         </div>
         {error ? null : isLoading || !data ? <div className="space-y-2"><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
           : !data.options.length ? <Card className="p-4"><p className="caption">No next-step conversions are available for your enabled modules and access. Only modules available in this workspace are shown.</p></Card>
@@ -164,8 +167,10 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
                 {o.existing
                   ? <Link href={o.existing.href} className="btn-outline btn-sm whitespace-nowrap"><Lucide.ExternalLink size={13} />Open {o.existing.number || 'created'}</Link>
                   : o.blockedReason ? <p className="text-xs text-amber-800 dark:text-amber-200">{o.blockedReason}</p>
+                  : o.awardIssues?.length ? <Link href={`/${org}/quotes/${encodeURIComponent(row?.id||'')}/edit?step=review`} className="btn-primary btn-sm whitespace-nowrap"><Lucide.Pencil size={13} />Finish quotation</Link>
                   : <Button size="sm" variant="primary" icon="ArrowRightLeft" loading={busy === o.id} disabled={!!busy||!!partialHref} onClick={() => o.id==='quote-to-job'?setAwardOpen(true):submit(o.id)}>{o.label}</Button>}
               </div>
+              {!o.existing&&!o.blockedReason&&!!o.awardIssues?.length&&<div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"><p className="font-semibold">Finish these on the quotation first</p><ul className="mt-1 list-disc pl-4">{o.awardIssues.map(x=><li key={x}>{x}</li>)}</ul></div>}
               <div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
                 {o.preview.map((p, i) => <div key={`${p.label}-${i}`} className="flex min-w-0 items-baseline gap-1.5 text-[11px]">
                   <span className="shrink-0 muted">{p.label}</span>
@@ -182,7 +187,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
 
       {awardOpen&&<section className="space-y-3 rounded-md border divider p-4" aria-label="Confirm quotation award">
         <h3 className="font-semibold">Confirm client acceptance</h3>
-        <p className="text-sm muted">First save the quotation date and check its scope/amount review. A draft may be awarded after verbal or written acceptance. These acceptance details will be saved in the job scope.</p>
+        <p className="text-sm muted">Record who accepted the quotation and how. These acceptance details will be saved in the job scope.</p>
         <label className="block text-sm">Acceptance method<select className="select mt-1" value={acceptance.method} onChange={e=>setAcceptance(v=>({...v,method:e.target.value}))}><option value="">Choose method…</option><option value="VERBAL">Verbal acceptance</option><option value="WRITTEN">Written acceptance</option></select></label>
         <label className="block text-sm">Client representative who accepted<input className="input mt-1" maxLength={160} value={acceptance.acceptedBy} onChange={e=>setAcceptance(v=>({...v,acceptedBy:e.target.value}))}/></label>
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={acceptance.confirmed} onChange={e=>setAcceptance(v=>({...v,confirmed:e.target.checked}))}/>I confirm the client accepted this quotation’s scope and amount.</label>

@@ -11,6 +11,10 @@ export function quoteAwardErrors(source:Record<string,any>, acceptance:any):Reco
  if(typeof acceptance?.acceptedBy!=='string'||!acceptance.acceptedBy.trim()||acceptance.acceptedBy.trim().length>160)errors.acceptedBy='Enter the client representative who accepted (up to 160 characters).';
  return errors;
 }
+/** Problems saved on the quotation itself, shown before anyone fills in acceptance. */
+export function quoteAwardSourceIssues(source:Record<string,any>):string[]{
+ return Object.values(quoteAwardErrors(source,{confirmed:true,method:'WRITTEN',acceptedBy:'-'}));
+}
 export function quoteAwardScope(source:Record<string,any>,acceptance:any,actor:string,userId:string,at:string):string{
  return [source.scope||'',`Client acceptance — ${acceptance.method==='VERBAL'?'Verbal':'Written'}; accepted by: ${acceptance.acceptedBy.trim()}; recorded by: ${actor} (${userId}); recorded at: ${at}; quotation: ${source.number||source.id}; quotation date: ${source.submittedDate}. Scope and amount reviewed; client acceptance explicitly confirmed.`].filter(Boolean).join('\n\n');
 }

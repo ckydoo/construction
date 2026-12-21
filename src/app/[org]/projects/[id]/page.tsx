@@ -3,8 +3,8 @@ import { taxEnabled } from '@/lib/tax-settings';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
-import { apiGet, orgApi } from '@/lib/client';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { date, pct, num } from '@/lib/format';
 import { useDisplayMoney } from '@/components/DisplayCurrencyProvider';
 import { Card, CardHead, Button, Icon, Badge, StatusPill, Skeleton, Tabs, ProgressBar, EmptyState } from '@/components/ui';
@@ -16,13 +16,22 @@ import CloseProjectDrawer from '@/components/CloseProjectDrawer';
 import { RESOURCE_MAP } from '@/lib/resources';
 import { canWrite, canDelete } from '@/lib/catalog';
 import { resourceFullyEnabled, moduleEnabled, visibleRefTargets, hrefVisible } from '@/lib/module-visibility';
-import type { RefOptions } from '@/components/RecordForm';
+import RecordForm, { type RefOptions } from '@/components/RecordForm';
+import { useToast } from '@/components/Providers';
+import { userMessage } from '@/lib/user-message';
+import { withoutIds } from '@/lib/activity-text';
+import { jobInvoiceDraft } from '@/lib/job-invoice';
+import { localDay } from '@/lib/quote-studio';
 
 export default function ProjectPage(){
   const formatMoney=useDisplayMoney();
   const {org,id}=useParams<{org:string;id:string}>();
   const [tab,setTab]=useState('overview');
   const [closeOpen,setCloseOpen]=useState(false);
+  const [form,setForm]=useState<'job'|'invoice'|null>(null);
+  const [invoiceDraft,setInvoiceDraft]=useState<Record<string,unknown>|undefined>();
+  const [formErrors,setFormErrors]=useState<Record<string,string>|undefined>();
+  const qc=useQueryClient(), toast=useToast();
   const {data,isLoading,refetch}=useQuery({queryKey:['project',org,id],queryFn:()=>apiGet(orgApi(org,`projects/${id}`))});
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const p=data?.project, t=data?.totals, g=data?.grouped||{}, cur=data?.currency||'USD';
@@ -45,6 +54,23 @@ export default function ProjectPage(){
   ] as [string, any, boolean][]).filter(x=>x[2]).map(([l,v])=>[l,v]);
   const showSnapshot=snapshotRows.length>0;
   const showWallet=mod('wallets')&&hrefVisible(data?.wallet?.href,config);
+  const save=useMutation({
+    mutationFn:({kind,values}:{kind:'job'|'invoice'|'start';values:Record<string,any>})=>kind==='invoice'
+      ?apiSend(orgApi(org,'records/arInvoices'),'POST',values)
+      :apiSend(orgApi(org,`records/projects/${id}`),'PATCH',values),
+    onSuccess:async(r:any,{kind})=>{
+      setForm(null);setFormErrors(undefined);
+      toast.push({tone:'success',title:kind==='invoice'?'Draft invoice created':kind==='start'?'Job started':'Job updated',description:kind==='invoice'?`${r?.row?.number||'The invoice'} is under Money. Open it to check and issue it.`:undefined});
+      if(kind==='invoice')setTab('money');
+      await qc.invalidateQueries();
+    },
+    onError:(e:any,{kind})=>{
+      if(kind!=='start')setFormErrors(e.details&&typeof e.details==='object'?e.details:undefined);
+      const details=e.details&&typeof e.details==='object'?Object.values(e.details).filter((v):v is string=>typeof v==='string').join(' '):'';
+      toast.push({tone:'error',title:kind==='invoice'?'Could not create the invoice':'Could not update the job',description:details||userMessage(e,'Please try again.')});
+    },
+  });
+  const openForm=(kind:'job'|'invoice')=>{ setFormErrors(undefined); if(kind==='invoice')setInvoiceDraft(jobInvoiceDraft(p,g.arInvoices||[],localDay(),localDay(30))); setForm(kind); };
   const refTargets=useMemo(()=>visibleRefTargets(RESOURCE_MAP.projects,config),[meta]);
   const refIds=useMemo(()=>{
     const out:Record<string,string[]>={};
@@ -85,9 +111,9 @@ export default function ProjectPage(){
   return <div className="space-y-4">
     <div><Link href={`/${org}/m/projects`} className="inline-flex items-center gap-1.5 text-xs font-medium muted hover:text-brand-600"><Icon name="ArrowLeft" size={13}/>All projects</Link>
       <div className="mt-2 flex flex-wrap items-start justify-between gap-3"><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:text-slate-400"><Icon name="HardHat" size={17}/></span>
-        <div><div className="flex flex-wrap items-center gap-2"><h1 className="heading">{p.name}</h1><StatusPill status={p.status}/><Badge tone={p.health==='ON_TRACK'?'green':p.health==='AT_RISK'?'amber':'red'}>{String(p.health||'').replace(/_/g,' ')}</Badge></div>
-        <p className="mt-1 text-xs muted">{p.type} · {p.location} · {p.code}</p></div></div>
-        <div className="flex gap-2">{on('tasks')&&canWrite(role,'tasks')&&<Link href={`/${org}/m/tasks?new=1&project=${encodeURIComponent(id)}`}><Button icon="Plus">Add task</Button></Link>}{on('rfis')&&canWrite(role,'rfis')&&<Link href={`/${org}/m/rfis?new=1&project=${encodeURIComponent(id)}`}><Button variant="primary" icon="Plus">New RFI</Button></Link>}{canEdit&&p.status!=='CLOSED'&&<Button variant="outline" icon="Lock" onClick={()=>setCloseOpen(true)}>Close project…</Button>}</div></div>
+        <div><div className="flex flex-wrap items-center gap-2"><h1 className="heading">{p.name}</h1><StatusPill status={p.status}/>{p.health&&<Badge tone={p.health==='ON_TRACK'?'green':p.health==='AT_RISK'?'amber':'red'}>{String(p.health).replace(/_/g,' ')}</Badge>}</div>
+        <p className="mt-1 text-xs muted">{[p.type,p.location,p.code].filter(Boolean).join(' · ')}</p></div></div>
+        <div className="flex flex-wrap gap-2">{canEdit&&['BID','PLANNING'].includes(p.status)&&<Button variant="primary" icon="Rocket" loading={save.isPending&&save.variables?.kind==='start'} onClick={()=>save.mutate({kind:'start',values:{status:'ACTIVE',...(p.startDate?{}:{startDate:localDay()})}})}>Start job</Button>}{on('arInvoices')&&canWrite(role,'arInvoices')&&p.status!=='CLOSED'&&<Button icon="FileText" onClick={()=>openForm('invoice')}>Create invoice</Button>}{canEdit&&p.status!=='CLOSED'&&<Button icon="Pencil" onClick={()=>openForm('job')}>Edit job</Button>}{on('tasks')&&canWrite(role,'tasks')&&<Link href={`/${org}/m/tasks?new=1&project=${encodeURIComponent(id)}`}><Button icon="Plus">Add task</Button></Link>}{on('rfis')&&canWrite(role,'rfis')&&<Link href={`/${org}/m/rfis?new=1&project=${encodeURIComponent(id)}`}><Button icon="Plus">New site query</Button></Link>}{canEdit&&p.status!=='CLOSED'&&<Button variant="outline" icon="Lock" onClick={()=>setCloseOpen(true)}>Close project…</Button>}</div></div>
     </div>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {kpis.map(([l,v])=><Card key={l} className="p-3.5"><p className="text-[11px] font-semibold uppercase tracking-wide muted">{l}</p><p className="mt-1.5 text-[18px] font-semibold tabular-nums tracking-tight">{v}</p></Card>)}
@@ -107,7 +133,7 @@ export default function ProjectPage(){
         </div></Card>}
       {[on('tasks'),on('rfis'),on('punchLists'),on('incidents'),on('changeOrders'),on('documents')].some(Boolean)&&<Card><CardHead title="Delivery status" subtitle="Counts across project registers"/>
         <div className="grid grid-cols-2 gap-2.5 p-4">{[['Tasks complete',`${t?.tasksComplete||0} / ${t?.tasksTotal||0}`,on('tasks')],['Open RFIs',(g.rfis||[]).filter((x:any)=>x.status!=='CLOSED').length,on('rfis')],['Open punch items',(g.punchLists||[]).filter((x:any)=>x.status!=='CLOSED').length,on('punchLists')],['Safety incidents',(g.incidents||[]).length,on('incidents')],['Change orders',(g.changeOrders||[]).length,on('changeOrders')],['Documents',(g.documents||[]).length,on('documents')]].filter((x:any)=>x[2]).map(([l,v]:any)=><div key={String(l)} className="flex items-center justify-between rounded-lg border divider px-3 py-2.5"><span className="text-xs muted">{l}</span><span className="text-sm font-semibold tabular-nums">{v}</span></div>)}</div></Card>}
-      {p.scope&&<Card className="lg:col-span-2"><CardHead title="Scope of works"/><p className="p-4 text-sm leading-relaxed muted">{p.scope}</p></Card>}
+      {p.scope&&<Card className="lg:col-span-2"><CardHead title="Scope of works"/><p className="p-4 text-sm leading-relaxed muted whitespace-pre-line">{withoutIds(p.scope)}</p></Card>}
     </div>}
     {tab==='work'&&<div className="space-y-4">
       {data?.sourceDocument&&<Card className="p-4 space-y-2"><h2 className="font-semibold">Original quotation / BoQ</h2><Link className="text-sm underline" href={data.sourceDocument.href}>{data.sourceDocument.number} · {data.sourceDocument.title}</Link><p className="text-xs muted">These are the source document’s current lines, not a frozen baseline. The proposed cost below was carried over when the job was awarded.</p>{data.sourceDocument.items?.length>0&&<details><summary className="cursor-pointer text-sm">View work breakdown</summary><ul className="mt-2 divide-y divider">{data.sourceDocument.items.map((line:any,i:number)=><li key={i} className="py-2 text-sm"><p>{line.description}</p><p className="muted">{line.qty} {line.unit}</p></li>)}</ul></details>}</Card>}
@@ -126,6 +152,10 @@ export default function ProjectPage(){
     {tab==='team'&&<div className="space-y-4">{['timesheets','crews','equipment'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}</div>}
     {tab==='record'&&<RecordDetail org={org} def={RESOURCE_MAP.projects} row={p} open={false} inline onClose={()=>{}}
       refs={refs||{}} canEdit={canEdit} canRemove={canRemove}/>}
+    {canEdit&&<RecordForm def={RESOURCE_MAP.projects} open={form==='job'} onClose={()=>setForm(null)} initial={p} refs={refs||{}} org={org}
+      submitting={save.isPending} serverErrors={formErrors} onSubmit={values=>save.mutate({kind:'job',values})}/>}
+    {canWrite(role,'arInvoices')&&<RecordForm def={RESOURCE_MAP.arInvoices} open={form==='invoice'} onClose={()=>setForm(null)} refs={refs||{}} org={org} defaultProjectId={id} prefill={invoiceDraft}
+      submitting={save.isPending} serverErrors={formErrors} onSubmit={values=>save.mutate({kind:'invoice',values})}/>}
     <CloseProjectDrawer org={org} id={id} open={closeOpen} onClose={()=>setCloseOpen(false)} onClosed={()=>refetch()}/>
   </div>;
 }
