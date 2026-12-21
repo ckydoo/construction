@@ -271,6 +271,7 @@ export async function activatePaidInvoice(
 export async function reopenInvoiceForCheckout(
   invoice: BillingInvoice, sub: BillingSubscription, all: BillingInvoice[],
 ): Promise<BillingInvoice> {
+  if (sub.status === 'comped') billingError('This workspace is complimentary, so no payment is due.', 409);
   if (!invoiceIsPayable(invoice, all)) billingError('This invoice is no longer awaiting payment.', 409);
   const restart = sub.status === 'locked' && invoice.metadata?.invoiceKind !== 'plan_adjustment';
   if (invoice.status === 'pending' && !restart) return invoice;
@@ -300,9 +301,9 @@ export async function markInvoiceFailed(invoice: BillingInvoice, reason: string,
   const sub = await getSubscription(invoice.organization_id);
   const coveredUntil = sub?.status === 'trialing' ? sub.trial_ends_at
     : sub?.status === 'active' ? sub.current_period_end : null;
-  const covered = Boolean(coveredUntil && new Date(coveredUntil) > now)
-    && invoice.metadata?.invoiceKind !== 'plan_adjustment';
-  // An abandoned checkout must not end a trial or paid month early, nor start a
+  const covered = sub?.status === 'comped' || (Boolean(coveredUntil && new Date(coveredUntil) > now)
+    && invoice.metadata?.invoiceKind !== 'plan_adjustment');
+  // An abandoned checkout must not end free access, a trial or a paid month early, nor start a
   // new grace period for a locked workspace. The invoice stays open to retry.
   if (sub && (covered || sub.status === 'locked')) {
     await updateInvoice(invoice.id, { raw_status: rawStatus || 'Failed', failure_reason: reason });

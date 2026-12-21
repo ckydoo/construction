@@ -160,6 +160,14 @@ async function main() {
   assert.equal(invoice().status, 'failed');
   assert.equal((await payNow()).status, 200);
 
+  // A complimentary workspace is not asked to pay, and a late cancellation from
+  // a checkout opened earlier does not take its access away.
+  seed(-13, { status: 'comped' }, { status: 'failed' });
+  assert.equal((await payNow()).status, 409);
+  assert.equal(invoice().status, 'failed');
+  seed(-13, { status: 'comped' }); await webhook('Cancelled');
+  assert.equal(sub().status, 'comped');
+
   // A failed invoice is not payable once another invoice covers the period.
   seed(-13, { status: 'active', current_period_end: at(17) }, { status: 'failed' });
   tables.billing_invoices.push({ ...invoice(), id: 'other', reference: 'OTHER', status: 'paid' });
