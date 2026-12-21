@@ -15,6 +15,11 @@ const documents:Record<string,{title:string;sections:[string,string][]}>={
   ['Hosting and optional AI','The current implementation uses Vercel and Supabase. Optional AI requests are routed through OpenRouter. Review the information you include in a request before sending it.'],
   ['Privacy questions','Use the contact below for questions about your information. If your employer or client manages your workspace, contact its administrator about access to workplace records.'],
  ]},
+ refunds:{title:'Refunds and cancellation',sections:[
+  ['Cancelling','You can cancel your subscription at any time from Billing in your workspace. You keep access until the end of the month you have paid for, and you are not charged again. Your workspace records are not deleted when you cancel.'],
+  ['Refunds','We refund duplicate or mistaken charges in full. We do not refund part of a month you have already paid for.'],
+  ['Asking for a refund','Email us at the address below with your company name, the payment date and the amount. Refunds go back to the payment method you used.'],
+ ]},
 };
 export default async function LegalPage({params}:{params:Promise<{document:string}>}){
  const {document}=await params;const entry=Object.hasOwn(documents,document)?documents[document]:null;if(!entry)notFound();

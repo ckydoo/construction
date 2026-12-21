@@ -2,7 +2,7 @@
 
 Automatic monthly card payments for companies outside Zimbabwe. Companies in Zimbabwe keep using Paynow.
 
-**Status: built and switched off.** The migration is not on the live database and no live credentials are set. It has been tested only against a fake Dodo that follows the public documentation, never against Dodo itself.
+**Status: switched on 2026-12-21, first real payment not yet checked.** It has been tested only against a fake Dodo that follows the public documentation, never against Dodo itself.
 
 ## How it works
 
@@ -29,7 +29,9 @@ The webhook address is `https://myla.co.zw/api/webhooks/dodo/live`.
 
 To try it against Dodo's test mode, run the app locally with a **separate** database, `DODO_BILLING_TEST_MODE=true` and the `DODO_TEST_*` settings. Test mode is refused on Vercel because every deployment there shares the live database.
 
-## Before switching on
+## Switching on
+
+Steps 1 to 4 were done on 2026-12-21. Step 5 is still open.
 
 1. Apply `supabase/migrations/20261222000000_dodo_subscriptions.sql` to the live database. Do not use `supabase db push`; see `SUPABASE.md`.
 2. Set the five credentials for Production and register the webhook.
