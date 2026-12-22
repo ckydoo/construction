@@ -235,7 +235,7 @@ export default function BillingPage() {
 
   return <div className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h1 className="heading">Billing & subscription</h1><p className="caption mt-1">USD 6 / 14 / 26 per organisation per month, everywhere.{terms.length > 1 ? ' Pay quarterly or annually to save.' : ''} Final charges are shown at checkout.</p></div>
+      <div><h1 className="own-title heading">Billing & subscription</h1><p className="caption mt-1">USD 6 / 14 / 26 per organisation per month, everywhere.{terms.length > 1 ? ' Pay quarterly or annually to save.' : ''} Final charges are shown at checkout.</p></div>
       <Badge tone={STATUS_TONES[status] || 'slate'}>{STATUS_LABELS[status] || status}</Badge>
     </div>
 

@@ -223,16 +223,19 @@ try {
     orgId = meta.org.id; ownerId = meta.user.id;
     await page.goto(`${BASE}/${qaSlug}/m/clients`, { waitUntil: 'domcontentloaded' });
     await page.getByText('No clients yet').waitFor({ timeout: 20000 });
-    await page.waitForFunction(() => (document.querySelector('aside')?.textContent || '').includes('Leases & rentals'), null, { timeout: 20000 });
     await page.screenshot({ path: path.join(SHOTS, '20-onboarding-empty.png') });
-    // The grouped sidebar is resource-driven: no-resource capability modules
-    // (portal, integrations) live in config/flags, while modules with registers
-    // expose those registers as nav items.
-    const sidebar = await page.locator('aside').first().textContent() || '';
-    assert(/Leases & rentals/.test(sidebar), 'explicit add-on resource missing from sidebar');
-    assert(/Handover packs/.test(sidebar), 'type-defining resource missing from sidebar');
-    assert(/Plant & equipment/.test(sidebar), 'qualifier-derived resource missing from sidebar');
-    assert(!/Stands & unit sales/.test(sidebar), 'disabled module leaked into sidebar');
+    // Registers appear as tabs inside the menu links; capability modules
+    // (portal, integrations) live in config/flags and have no tab.
+    const tabs = async (resource, area) => {
+      await page.goto(`${BASE}/${qaSlug}/m/${resource}`, { waitUntil: 'domcontentloaded' });
+      const nav = page.getByRole('navigation', { name: `${area} pages` });
+      await nav.waitFor({ timeout: 20000 });
+      return nav.innerText();
+    };
+    assert(/Leases & hire/.test(await tabs('arInvoices', 'Money')), 'explicit add-on resource missing from the Money tabs');
+    assert(/handover/i.test(await tabs('projects', 'Jobs')), 'type-defining resource missing from the Jobs tabs');
+    assert(/Plant/.test(await tabs('purchaseOrders', 'Buying')), 'qualifier-derived resource missing from the Buying tabs');
+    assert(!/Stands & unit sales/.test(await tabs('clients', 'Clients & quotes')), 'disabled module leaked into the menu');
     return `${qaSlug} · ${expected.modules.length} modules · 0 seeded clients`;
   });
 

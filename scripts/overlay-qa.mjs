@@ -286,7 +286,7 @@ const mobileBaseline = await mobilePage.screenshot({ animations: 'disabled' });
 
 await check('mobile navigation fills the viewport and dims the top strip', async () => {
   await clearOverlays(mobilePage);
-  await mobilePage.getByRole('button', { name: 'Open navigation' }).click();
+  await mobilePage.getByRole('button', { name: 'More sections' }).click();
   try {
     return await measureOverlay({
       p: mobilePage, kind: 'mobile-nav', minZ: 50, baseline: mobileBaseline,

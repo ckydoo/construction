@@ -125,13 +125,12 @@ try {
 
   await check('Disabled safety module disappears from sidebar and quick create', async () => {
     await toggle('safety', false);
-    await page.goto(orgUrl('dashboard'));
-    await waitForNav();
-    const nav = await page.locator('aside nav').first().innerText();
-    assert(!nav.includes('Incidents & near misses'), 'sidebar still shows Incidents & near misses');
-    assert(!nav.includes('Toolbox talks'), 'sidebar still shows Toolbox talks');
-    await page.locator('button[aria-label="Quick create"]').click();
-    const quick = await page.locator('div.panel:has-text("Quick create")').first().innerText();
+    await page.goto(orgUrl('m/projects'));
+    await page.getByRole('navigation', { name: 'Jobs pages' }).waitFor({ timeout: 30000 });
+    const nav = await page.getByRole('navigation', { name: 'Jobs pages' }).innerText();
+    assert(!/Safety|Incidents|Toolbox/.test(nav), 'Jobs tabs still show safety pages');
+    await page.locator('[data-testid="topbar-new"]').click();
+    const quick = await page.locator('[data-testid="topbar-quick-panel"]').first().innerText();
     assert(!quick.includes('Incident'), 'quick create still shows Incident');
     await page.keyboard.press('Escape');
     return 'sidebar + quick create';
@@ -197,11 +196,10 @@ try {
     const restoredMeta = await get(owner, 'meta');
     assert(restoredMeta.config.modules.includes('safety'), 'safety module not restored in meta');
     assert(restoredMeta.config.resources.includes('incidents'), 'incidents resource not restored in meta');
-    await page.goto(orgUrl('dashboard'));
-    await page.reload();
-    await waitForNav();
-    const nav = await page.locator('aside nav').first().innerText();
-    assert(nav.includes('Incidents & near misses'), 'sidebar did not restore Incidents & near misses');
+    await page.goto(orgUrl('m/projects'));
+    await page.getByRole('navigation', { name: 'Jobs pages' }).waitFor({ timeout: 30000 });
+    const nav = await page.getByRole('navigation', { name: 'Jobs pages' }).innerText();
+    assert(nav.includes('Safety & permits'), 'Jobs tabs did not restore Safety & permits');
     assert(await gotoStatus('m/incidents') === 200, `/m/incidents did not return`);
     return 'sidebar + record list';
   });
@@ -226,8 +224,8 @@ try {
     assert(await gotoStatus(`projects/${projects[0].id}`) === 404, 'project 360 did not 404');
     await page.goto(orgUrl('dashboard'));
     await page.waitForTimeout(700);
-    await page.locator('button[aria-label="Quick create"]').click();
-    const quick = await page.locator('div.panel:has-text("Quick create")').first().innerText();
+    await page.locator('[data-testid="topbar-new"]').click();
+    const quick = await page.locator('[data-testid="topbar-quick-panel"]').first().innerText();
     assert(!quick.includes('Job'), 'quick create still shows Job with projects disabled');
     await page.keyboard.press('Escape');
     await toggle('projects', true);

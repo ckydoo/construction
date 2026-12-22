@@ -15,5 +15,5 @@ assert.match(css,/--mobile-radius: 8px;/);
 assert.match(css,/--mobile-control-radius: 6px;/);
 assert.match(css,/:is\(\.card, \.panel\)/);
 const dashboard=readFileSync('src/app/[org]/dashboard/page.tsx','utf8');
-assert.match(dashboard,/MobileActionTile key={item.id}/);
-console.log('PASS: dashboard action tiles and shared 8px surface / 6px control radii.');
+assert.match(dashboard,/Needs you today/);
+console.log('PASS: Home sections and shared 8px surface / 6px control radii.');

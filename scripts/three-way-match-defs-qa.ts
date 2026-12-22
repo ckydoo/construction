@@ -139,7 +139,7 @@ ok('UI, nav, dashboard, visibility, docs and QA script are wired', () => {
   assert.ok(shell.includes("id:'three-way-match'"));
   assert.ok(shell.includes("alsoModule:'finance'"));
   assert.ok(shell.includes('(s as any).alsoModule'));
-  assert.ok(shell.includes("'nav-three-way-match'"));
+  assert.ok(read('src/components/AreaTabs.tsx').includes("'nav-three-way-match'"));
   assert.ok(read('src/app/[org]/dashboard/page.tsx').includes('dashboard-three-way-match'));
   const visibility = read('src/lib/module-visibility.ts');
   assert.ok(visibility.includes("'three-way-match': 'procurement'"));

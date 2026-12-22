@@ -99,7 +99,7 @@ function Inner(){
   const active=rows.find(w=>w.clientId===selected);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h1 className="heading">Client wallets</h1><p className="caption mt-1">Money clients pay in advance, kept per client, put on their own jobs and recorded every step.</p></div>
+      <div><h1 className="own-title heading">Client wallets</h1><p className="caption mt-1">Money clients pay in advance, kept per client, put on their own jobs and recorded every step.</p></div>
       <div className="flex items-center gap-2"><Badge tone="slate">{(ROLES.find(r=>r.id===meta.role)?.label||statusLabel(meta.role))}</Badge>
         <Button variant="ghost" size="icon" onClick={()=>refetch()}><Icon name="RefreshCw" size={16}/></Button>
         <Link href={`/${org}/m/clients`}><Button variant="outline" size="sm" icon="Handshake">Clients</Button></Link></div>

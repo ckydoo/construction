@@ -6,7 +6,8 @@ import { apiAuth } from '@/lib/auth';
 import { fetchAll } from '@/lib/fetch';
 import { recordsClient } from '@/lib/supabase';
 import { toRow } from '@/lib/records';
-import { canRead } from '@/lib/catalog';
+import { canRead, canWrite, isExternal } from '@/lib/catalog';
+import { lateInvoiceRows } from '@/lib/late-invoices';
 import { billingGuard } from '@/lib/guard';
 import { buildScope, rowAllowed, scopePortal } from '@/lib/access';
 import { resourceFullyEnabled, hrefVisible } from '@/lib/module-visibility';
@@ -41,14 +42,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
   const scope = await buildScope(a);
   const enabled = WORKFLOW_RULES.filter(rule =>
     resourceFullyEnabled(a.config, rule.resource) && canRead(a.role, rule.resource));
-  if (!enabled.length) {
-    return NextResponse.json({ items: [], summary: { total: 0, overdue: 0, dueSoon: 0, escalated: 0, actionable: 0 } }, { headers: { 'Cache-Control': 'no-store' } });
+  // Whoever may edit client invoices is also reminded about the late ones.
+  const chase = !isExternal(a.role) && resourceFullyEnabled(a.config, 'arInvoices') && canRead(a.role, 'arInvoices') && canWrite(a.role, 'arInvoices');
+  if (!enabled.length && !chase) {
+    return NextResponse.json({ items: [], lateInvoices: [], summary: { total: 0, overdue: 0, dueSoon: 0, escalated: 0, actionable: 0, lateInvoices: 0 } }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   const resources = enabled.map(r => r.resource);
   const pending = Array.from(new Set(enabled.flatMap(r => r.pending)));
   const reader = await recordsClient(a.orgId, scopePortal(scope));
-  const [recs, projectRecs] = await Promise.all([
+  const [recs, projectRecs, invoiceRecs, clientRecs] = await Promise.all([
     fetchAll('records', q => q
       .eq('organization_id', a.orgId)
       .in('resource', resources)
@@ -58,6 +61,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
       .eq('organization_id', a.orgId)
       .eq('resource', 'projects')
       .is('deleted_at', null), '*', reader),
+    chase ? fetchAll('records', q => q.eq('organization_id', a.orgId).eq('resource', 'arInvoices')
+      .not('status', 'in', '(DRAFT,VOID,PAID)').is('deleted_at', null), '*', reader) : Promise.resolve([]),
+    chase ? fetchAll('records', q => q.eq('organization_id', a.orgId).eq('resource', 'clients')
+      .is('deleted_at', null), 'id,title,number', reader) : Promise.resolve([]),
   ]);
 
   const projectNames = new Map<string, string>();
@@ -118,6 +125,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
       assignedRole: workflowAssignedRole(resource, a.role),
       canAct: actions.length > 0,
       actions,
+      ...(resource === 'timesheets' ? { hours: numberOrNull(row.totalHours) ?? ((Number(row.regularHours) || 0) + (Number(row.overtimeHours) || 0)), weekEnd: row.weekEnd ? String(row.weekEnd).slice(0, 10) : null } : {}),
     });
   }
 
@@ -129,14 +137,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
     return (y.amount || 0) - (x.amount || 0);
   });
 
+  const clientNames = new Map<string, string>(clientRecs.map((c: any) => [c.id, c.title || c.number || '']));
+  const lateInvoices = lateInvoiceRows(
+    invoiceRecs.map((r: any) => toRow(r)).filter((row: any) => !scope.kind || rowAllowed(scope, 'arInvoices', row)),
+    { client: id => clientNames.get(id) || '', project: id => projectNames.get(id) || '' }, a.org?.baseCurrency || 'USD');
+
   const summary = {
+    lateInvoices: lateInvoices.length,
     total: items.length,
     overdue: items.filter(i => i.overdue).length,
     dueSoon: items.filter(i => i.dueSoon).length,
     escalated: items.filter(i => i.escalated).length,
     actionable: items.filter(i => i.canAct).length,
   };
-  return NextResponse.json({ items, summary, generatedAt: new Date().toISOString() }, {
+  return NextResponse.json({ items, lateInvoices, summary, generatedAt: new Date().toISOString() }, {
     headers: { 'Cache-Control': 'no-store' },
   });
 }

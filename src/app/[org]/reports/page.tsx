@@ -63,7 +63,7 @@ export default function ReportsPage(){
   const statuses=(defs.find((d:any)=>d.id===builderResource)?.statusOptions)||[];
   useEffect(()=>{ if(meta&&!on(builderResource)&&defs[0]) setBuilderResource(defs[0].id); },[meta]); // eslint-disable-line
   return <div className="space-y-4">
-    <div><h1 className="heading">Reports</h1><p className="mt-1 caption">Ready-made lists from your own records. Download any view as a CSV for Excel or your bookkeeper.</p>{display.preference&&display.currency!==base&&<p className="mt-2 text-xs font-medium text-brand-700 dark:text-brand-300">Reports stay in the workspace base currency, {base}. Your personal {display.currency} view applies to lists, dashboards and record details.</p>}</div>
+    <div><h1 className="page-title">Reports</h1><p className="mt-1 caption">Ready-made lists from your own records. Download any view as a CSV for Excel or your bookkeeper.</p>{display.preference&&display.currency!==base&&<p className="mt-2 text-xs font-medium text-brand-700 dark:text-brand-300">Reports stay in the workspace base currency, {base}. Your personal {display.currency} view applies to lists, dashboards and record details.</p>}</div>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {isLoading?Array.from({length:4}).map((_,i)=><Skeleton key={i} className="h-24"/>):[
         ['Records kept',num(Object.entries(ov?.counts||{}).filter(([k])=>on(k)).reduce((a:number,[,b]:any)=>a+Number(b),0)),true],

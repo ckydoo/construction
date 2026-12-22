@@ -32,16 +32,11 @@ export default function QuickstartCard({ org, counts, config, role }: { org: str
   const done = steps.filter(s => Number(counts?.[s.resource] || 0) > 0).length;
   const allDone = done === steps.length;
   const nextResource = steps.find(s => !Number(counts?.[s.resource] || 0))?.resource;
+  // Once a client has been invoiced and money recorded, the first job is behind them.
+  const pastFirstJob = Number(counts?.arInvoices || 0) > 0 && Number(counts?.payments || 0) > 0;
+  if (allDone || pastFirstJob) return null;
   if (hidden) {
     return <div className="flex items-center justify-end"><button className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { try { localStorage.removeItem(storageKey); } catch {} setHidden(false); }}>Show the first-job guide</button></div>;
-  }
-
-  if (allDone) {
-    return <Card className="flex flex-wrap items-center gap-3 border-emerald-200 bg-emerald-50/60 p-3.5 dark:border-emerald-500/20 dark:bg-emerald-500/5">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-emerald-600 shadow-sm dark:bg-ink-900 dark:text-emerald-300"><Icon name="CheckCircle2" size={20}/></span>
-      <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-ink-900 dark:text-white">Your workspace is getting started</p><p className="mt-0.5 text-xs muted">You have entries in each everyday section. Open a job to check its progress and payments.</p></div>
-      <button aria-label="Hide this message" title="Hide this message" className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-ink-700 dark:hover:bg-ink-800" onClick={() => { try { localStorage.setItem(storageKey, '1'); } catch {} setHidden(true); }}><Icon name="X" size={16}/></button>
-    </Card>;
   }
 
   return <Card className="overflow-hidden">
