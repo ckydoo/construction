@@ -12,7 +12,7 @@ const nodeRequire = createRequire(path.resolve('scripts/billing-lockout-recovery
 const DAY = 86_400_000;
 const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 const tables: Record<string, any[]> = {};
-let paynowPaid = false;
+let paynowPaid = false, paynowStatus = 'Created', clock = 0;
 
 function from(table: string) {
   const rows = (tables[table] ||= []);
@@ -20,7 +20,7 @@ function from(table: string) {
   let op = 'select', value: any, one = false, conflict = 'id';
   const run = () => {
     let hit = rows.filter(r => filters.every(f => f(r)));
-    if (op === 'update') hit.forEach(r => Object.assign(r, value));
+    if (op === 'update') hit.forEach(r => Object.assign(r, value, { updated_at: `t${++clock}` }));
     if (op === 'insert' || op === 'upsert') {
       const keys = conflict.split(',');
       const old = op === 'upsert' && rows.find(r => keys.every(k => r[k] === value[k]));
@@ -87,14 +87,16 @@ const signed = (f: Record<string, string>) =>
 const POLL = 'https://www.paynow.co.zw/poll/1';
 async function fakeFetch(url: string) {
   const text = url === POLL
-    ? signed({ reference: 'REF', amount: '6.00', status: paynowPaid ? 'Paid' : 'Sent' })
-    : signed({ status: 'Ok', browserurl: 'https://www.paynow.co.zw/pay/1', pollurl: POLL });
+    ? signed({ reference: 'REF', amount: '6.00', status: paynowPaid ? 'Paid' : paynowStatus })
+    : (paynowStatus = 'Created', signed({ status: 'Ok', browserurl: 'https://www.paynow.co.zw/pay/1', pollurl: POLL }));
   return { ok: true, text: async () => text };
 }
 const request = (): any => ({ url: 'https://app.test/x', json: async () => ({ invoiceId: 'inv' }) });
 const payNow = () => pay.POST(request(), { params: Promise.resolve({ org: 'slug' }) });
-const webhook = (status: string) => paynow.processPaynowWebhook(
-  signed({ reference: 'REF', amount: '6.00', status, pollurl: POLL }), request());
+const webhook = (status: string) => {
+  paynowStatus = status;
+  return paynow.processPaynowWebhook(signed({ reference: 'REF', amount: '6.00', status, pollurl: POLL }), request());
+};
 const sub = () => tables.billing_subscriptions[0];
 const invoice = () => tables.billing_invoices[0];
 
@@ -106,7 +108,7 @@ function seed(trialEnd: number, s: any = {}, i: any = {}) {
     trial_ends_at: at(trialEnd), current_period_end: null, metadata: {}, ...s,
   }];
   tables.billing_invoices = [{
-    id: 'inv', organization_id: 'org', reference: 'REF', invoice_number: 'REF', plan_id: 'STARTER', gateway: 'paynow',
+    id: 'inv', updated_at: 't0', organization_id: 'org', reference: 'REF', invoice_number: 'REF', plan_id: 'STARTER', gateway: 'paynow',
     amount_usd: '6.00', currency: 'USD', status: 'pending', due_at: at(trialEnd),
     period_start: at(trialEnd), period_end: at(trialEnd + 30),
     metadata: { invoiceKind: 'subscription_prepay', prepayAfterTrial: true }, ...i,

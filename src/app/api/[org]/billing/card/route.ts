@@ -3,6 +3,7 @@ import { billingAdmin, billingFailure, billingMutationError } from '@/lib/billin
 import { baseUrl, getSubscription } from '@/lib/billing';
 import { dodoCardUpdateUrl, recoverDodoCheckout, startDodoSubscription, syncDodoSubscription } from '@/lib/dodo-billing';
 import { isPlanId } from '@/lib/billing-plans';
+import { confirmNoPaynowPayment, PAYMENT_CONFIRMED } from '@/lib/paynow-billing';
 import { dodoId } from '@/lib/dodo-client';
 
 export const runtime = 'nodejs';
@@ -26,6 +27,8 @@ export async function POST(req: Request, { params }: Ctx) {
         return NextResponse.json({ error: 'Confirm that your card can be charged each month.' }, { status: 400 });
       if (b.planId !== undefined && !isPlanId(b.planId))
         return NextResponse.json({ error: 'Choose Starter, Pro or Enterprise.' }, { status: 400 });
+      if ((await confirmNoPaynowPayment(a.orgId, baseUrl(req))).paid)
+        return NextResponse.json({ ok: true, paid: true, message: PAYMENT_CONFIRMED });
       return NextResponse.json({ ok: true, ...await startDodoSubscription({ sub, planId: b.planId, email: a.email, name: a.name || a.email, billingUrl }) });
     }
     if (b.action === 'updateCard') return NextResponse.json({ ok: true, ...await dodoCardUpdateUrl(sub, billingUrl) });

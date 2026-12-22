@@ -78,6 +78,14 @@ async function rpc(name: string, input: any) {
   return { data: rows[0]?.r ?? null, error };
 }
 
+/* ---- Fake Paynow ---- */
+const paynowSite = { pages: [] as { reference: string; amount: string; status: string }[], fail: false };
+const signed = (fields: Record<string, string>) => new URLSearchParams({ ...fields, hash: createHash('sha512').update(`${Object.values(fields).join('')}key`).digest('hex').toUpperCase() }).toString();
+const paynowNotice = (n: number) => {
+  const page = paynowSite.pages[n - 1];
+  return { reference: page.reference, amount: page.amount, paynowreference: String(9000 + n), pollurl: `https://www.paynow.co.zw/poll/${n}`, status: page.status };
+};
+
 /* ---- Fake Dodo ---- */
 const dodo = { sessions: {} as any, subs: {} as any, pays: {} as any, calls: [] as string[], fail: '' as '' | 'timeout' | 'refuse', loseReply: false, n: 0 };
 const month = (d: Date, k = 1) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() + k); return x; };
@@ -113,9 +121,12 @@ function renew(s: any) {
 }
 async function dodoFetch(url: string, init: any) {
   if (String(url).startsWith('https://www.paynow.co.zw/')) {
-    const values = ['Ok', 'https://www.paynow.co.zw/pay/1', 'https://www.paynow.co.zw/poll/1'];
-    const hash = createHash('sha512').update(`${values.join('')}key`).digest('hex').toUpperCase();
-    return { ok: true, status: 200, text: async () => new URLSearchParams({ status: values[0], browserurl: values[1], pollurl: values[2], hash }).toString() };
+    if (paynowSite.fail) throw new Error('timeout');
+    const reply = (fields: Record<string, string>) => ({ ok: true, status: 200, text: async () => signed(fields) });
+    const poll = /\/poll\/(\d+)$/.exec(String(url));
+    if (poll) return reply(paynowNotice(Number(poll[1])));
+    const sent = new URLSearchParams(init.body), n = paynowSite.pages.push({ reference: sent.get('reference')!, amount: sent.get('amount')!, status: 'Created' });
+    return reply({ status: 'Ok', browserurl: `https://www.paynow.co.zw/pay/${n}`, pollurl: `https://www.paynow.co.zw/poll/${n}` });
   }
   const u = new URL(url), [, kind, id, action, extra] = u.pathname.split('/');
   assert.equal(u.origin, 'https://live.dodopayments.com');
@@ -192,6 +203,7 @@ const cardRoute = load('src/app/api/[org]/billing/card/route.ts');
 const billingRoute = load('src/app/api/[org]/billing/route.ts');
 const payRoute = load('src/app/api/[org]/billing/pay/route.ts');
 const webhookRoute = load('src/app/api/webhooks/dodo/live/route.ts');
+const { processPaynowWebhook } = load('src/lib/paynow-billing.ts');
 const lifecycle = load('src/lib/billing-lifecycle.ts');
 const { runBillingSweep } = load('src/lib/billing-cron.ts');
 const { readDodoPayment } = load('src/lib/dodo-billing.ts');
@@ -384,6 +396,70 @@ async function choosing() {
   // Paying customers use upgrade and downgrade instead.
   await set("status='active', current_period_end=now()+interval '20 days'");
   assert.equal((await pay('ENTERPRISE')).status, 409);
+}
+
+/** Every way to pay twice that Myla can see coming. */
+async function doublePayments() {
+  const site = paynowSite, last = () => site.pages.length, page = (n = last()) => site.pages[n - 1];
+  const notify = (n: number) => processPaynowWebhook(signed(paynowNotice(n)));
+  const paid = async () => (await invoices()).filter(i => i.status === 'paid').length;
+
+  // Pressing Pay again shows the same page; two presses at once open one page.
+  await onTrial('ZW'); let n = last();
+  const one = await paynow(); assert.equal((await paynow()).body.url, one.body.url); assert.equal(last(), n + 1);
+  await onTrial('ZW'); n = last();
+  const race = await Promise.all([paynow(), paynow(), paynow()]);
+  assert.equal(last(), n + 1, 'one Paynow page'); assert.ok(race.some(r => r.status === 200)); assert.ok(race.every(r => [200, 409].includes(r.status)));
+
+  // Paid, but the notification is late: nothing else can be started.
+  for (const again of [() => paynow(), () => card('subscribe'), () => post(billingRoute, { action: 'changePlan', planId: 'PRO' })]) {
+    await onTrial('ZW'); await paynow(); page().status = 'Paid'; n = last(); const sessions = Object.keys(dodo.sessions).length;
+    const r = await again(); assert.equal(r.status, 200); assert.equal(r.body.paid, true); assert.equal(r.body.url, undefined);
+    assert.equal(last(), n); assert.equal(Object.keys(dodo.sessions).length, sessions); assert.equal(await paid(), 1);
+    alerts.length = 0; await notify(n); assert.equal(await paid(), 1); assert.equal(alerts.length, 0, 'the late notification changes nothing');
+  }
+  // Lost notification: recorded on return from Paynow, or by the daily sweep.
+  for (const recover of [() => post(payRoute, { check: true }), () => runBillingSweep(later(20))]) {
+    await onTrial('ZW'); await paynow(); await runBillingSweep(later(7.1)); page().status = 'Paid';
+    await recover(); assert.equal(await paid(), 1); assert.equal((await sub()).status, 'active');
+  }
+
+  // Money on its way, or Paynow silent: wait instead of guessing.
+  await onTrial('ZW'); await paynow(); page().status = 'Sent';
+  assert.equal((await paynow()).status, 409); assert.equal((await card('subscribe')).status, 409);
+  site.fail = true; assert.equal((await paynow()).status, 503); assert.equal((await card('subscribe')).status, 503); site.fail = false;
+  // Cancelled at Paynow: a new page, and a late notice about the old one is ignored.
+  page().status = 'Cancelled'; n = last(); await set("status='grace', grace_until=now()+interval '2 days'");
+  assert.equal((await paynow()).status, 200); assert.equal(last(), n + 1);
+  await notify(n); assert.equal((await sub()).status, 'grace'); assert.equal((await invoices())[0].status, 'pending');
+  // Paynow could not open a page: trying again works straight away.
+  page().status = 'Cancelled'; site.fail = true; await db.query('update billing_invoices set poll_url=null, hosted_url=null where organization_id=$1', [actor.orgId]);
+  assert.notEqual((await paynow()).status, 200); site.fail = false; assert.equal((await paynow()).status, 200);
+
+  // The same invoice paid twice: the second payment is reported.
+  const first = last(); page().status = 'Paid'; await notify(first); alerts.length = 0;
+  site.pages.push({ ...page(), status: 'Paid' }); await notify(last());
+  assert.equal(await paid(), 1); assert.ok(alerts.some(m => /paid twice/.test(m)));
+  alerts.length = 0; page(first).status = 'Delivered'; await notify(first); assert.equal(alerts.length, 0, 'an update to the same payment is not a second one');
+
+  // Another package picked after the first page was paid: the payment stands.
+  await onTrial('ZW'); await paynow(); page().status = 'Paid';
+  const other = await post(payRoute, { invoiceId: (await invoices())[0].id, planId: 'PRO' });
+  assert.equal(other.body.paid, true); assert.equal((await sub()).plan_id, 'STARTER'); assert.equal(await paid(), 1);
+
+  // An upgrade paid after it was cancelled is reported, not lost.
+  await set("status='active', trial_ends_at=null, current_period_start=now()-interval '5 days', current_period_end=now()+interval '25 days'");
+  assert.equal((await post(billingRoute, { action: 'changePlan', planId: 'PRO' })).status, 200);
+  const due = (await invoices()).find(i => i.metadata.invoiceKind === 'plan_adjustment' && i.status === 'pending')!;
+  assert.equal((await post(payRoute, { invoiceId: due.id })).status, 200); const up = last();
+  assert.equal((await post(billingRoute, { action: 'cancelPlanChange' })).status, 200); assert.equal((await sub()).plan_id, 'STARTER');
+  alerts.length = 0; page(up).status = 'Paid'; await notify(up); assert.ok(alerts.some(m => /cancelled plan change was paid/.test(m)));
+  alerts.length = 0; await runBillingSweep(); assert.equal(alerts.length, 0, 'reported once');
+
+  // Two card pages both finished: the second never renews.
+  await onTrial(); const a = await card('subscribe'), b = await card('subscribe', { planId: 'PRO' });
+  await changed(complete(sessionOf(a.body.url))); const extra = complete(sessionOf(b.body.url)); await changed(extra);
+  assert.equal(extra.cancel_at_next_billing_date, true); alerts.length = 0;
 }
 
 async function main() {
@@ -587,6 +663,7 @@ async function main() {
   await runBillingSweep(later(10)); assert.equal((await sub()).status, 'active');
   await switching();
   await choosing();
+  await doublePayments();
   // Complimentary status survives provider news.
   await set("status='comped'"); s.status = 'on_hold'; await runBillingSweep(after(s, 9)); assert.equal((await sub()).status, 'comped');
 

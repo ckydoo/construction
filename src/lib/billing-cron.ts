@@ -3,13 +3,14 @@
  * second charge. No data is ever deleted. Stripe is not used. */
 import { supabaseAdmin } from './supabase';
 import {
-  addDays, billingActive, billingConfig, getInvoices, getSubscription, iso,
+  addDays, baseUrl, billingActive, billingConfig, getInvoices, getSubscription, iso,
   notifyBilling, recordBillingEvent, updateInvoice, upsertSubscription,
   type BillingInvoice,
 } from './billing';
 import { createSubscriptionInvoice } from './billing-lifecycle';
 import { applyDuePlanChanges } from './billing-plan-change';
 import { sweepDodoSubscriptions } from './dodo-billing';
+import { checkOpenPaynowPages } from './paynow-billing';
 import { attemptDpoRenewal, revokeDpoCard } from './dpo-billing';
 
 type SweepCounts = {
@@ -43,6 +44,8 @@ export async function runBillingSweep(now = new Date()): Promise<SweepCounts> {
     counts.scanned++;
     try {
       const orgId = String(raw.organization_id);
+      // A payment whose notification was lost must not lead to a lock or a second bill.
+      await checkOpenPaynowPages(orgId, baseUrl()).catch(e => { counts.errors++; console.error('[paynow-check]', e); });
       // Dodo collects and renews these itself; sweepDodoSubscriptions follows them.
       if (raw.gateway === 'dodo') continue;
       counts.planChangesApplied += await applyDuePlanChanges(orgId, now);
