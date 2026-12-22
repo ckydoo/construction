@@ -20,6 +20,7 @@ import { useToast } from './Providers';
 import { useDisplayCurrency } from './DisplayCurrencyProvider';
 import AreaTabs from './AreaTabs';
 import AccountOptions from './AccountOptions';
+import { applyAppearance, SIDEBAR_COOKIE } from '@/lib/appearance';
 import { buildMenu, findPlace, pageForPath, phoneBar } from '@/lib/workspace-menu';
 
 type Meta = {
@@ -48,9 +49,11 @@ export const QUICK_CREATE = ['projects','clients','employees','purchaseOrders','
 // sidebar; the register stays reachable from inside the library.
 const HIDDEN_RESOURCE_NAV = new Set(['documents']);
 
-export default function AppShell({children,orgSlug,userName,userEmail,role}:{children:React.ReactNode;orgSlug:string;userName:string;userEmail:string;role:string}){
+export default function AppShell({children,orgSlug,userName,userEmail,role,startCollapsed=false}:{children:React.ReactNode;orgSlug:string;userName:string;userEmail:string;role:string;startCollapsed?:boolean}){
   const pathname=usePathname(); const router=useRouter(); const qc=useQueryClient(); const toast=useToast();
   const [mobileOpen,setMobileOpen]=useState(false);
+  const [collapsed,setCollapsed]=useState(startCollapsed);
+  const toggleSidebar=()=>{ const next=!collapsed; setCollapsed(next); setUserOpen(false); document.cookie=`${SIDEBAR_COOKIE}=${next?'collapsed':'open'}; path=/; max-age=31536000; samesite=lax`; };
   const closeMobile=useCallback(()=>setMobileOpen(false),[]);
   const [palette,setPalette]=useState(false);
   const [pq,setPq]=useState('');
@@ -64,7 +67,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
   const { setWorkspaceConfig }=display;
   const { data:meta, isLoading } = useQuery<Meta>({ queryKey:['meta',orgSlug], queryFn:()=>apiGet(orgApi(orgSlug,'meta')) });
 
-  useEffect(()=>{ const d=localStorage.getItem('buildops-theme')==='dark'; document.documentElement.classList.toggle('dark',d); },[]);
+  useEffect(()=>{ const apply=()=>applyAppearance(); apply(); const device=window.matchMedia('(prefers-color-scheme: dark)'); device.addEventListener('change',apply); return ()=>device.removeEventListener('change',apply); },[]);
   useEffect(()=>{ if(meta?.org) setWorkspaceConfig(meta.org.currency, meta.org.baseCurrency||'USD'); },[meta,setWorkspaceConfig]);
   const closeMenus=useCallback(()=>{ setNotifOpen(false); setUserOpen(false); setQuickOpen(false); },[]);
   useEffect(()=>{ const h=(e:KeyboardEvent)=>{ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPalette(v=>!v);} if(e.key==='Escape'){closeMenus();setPalette(false);} }; window.addEventListener('keydown',h); return ()=>window.removeEventListener('keydown',h); },[closeMenus]);
@@ -126,22 +129,22 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
   const person=meta?.user?.name||userName;
   const initials=person.split(' ').map((w:string)=>w[0]).slice(0,2).join('');
   const menuLink=(a:any,foot=false)=>{ const active=place?.area.id===a.id;
-    return <Link key={a.id} href={`/${orgSlug}${a.href}`} data-testid={`nav-${a.id}`} aria-current={active?(pathname===`/${orgSlug}${a.href}`?'page':'true'):undefined} className={`menu-link ${foot?'menu-link-foot':''} ${active?'menu-link-active':''}`}>
-      <Icon name={a.icon} size={19} className={`shrink-0 ${active?'text-brand-500':''}`}/><span className="min-w-0 flex-1 truncate">{a.label}</span>
-      {a.id==='my-work'&&waiting>0&&<span data-testid="nav-my-work-count" className="rounded-full bg-ink-900 px-2 py-0.5 text-xs font-semibold tabular-nums text-white dark:bg-white dark:text-ink-900">{waiting}<span className="sr-only"> waiting for you</span></span>}
+    return <Link key={a.id} href={`/${orgSlug}${a.href}`} data-testid={`nav-${a.id}`} aria-current={active?(pathname===`/${orgSlug}${a.href}`?'page':'true'):undefined} title={collapsed?a.label:undefined} className={`menu-link ${foot?'menu-link-foot':''} ${active?'menu-link-active':''} ${collapsed?'relative justify-center px-0':''}`}>
+      <Icon name={a.icon} size={19} className={`shrink-0 ${active?'text-brand-500':''}`}/><span className={collapsed?'sr-only':'min-w-0 flex-1 truncate'}>{a.label}</span>
+      {a.id==='my-work'&&waiting>0&&<span data-testid="nav-my-work-count" className={`rounded-full bg-ink-900 font-semibold tabular-nums text-white dark:bg-white dark:text-ink-900 ${collapsed?'absolute right-0 top-0.5 min-w-4 px-1 text-center text-[11px] leading-4':'px-2 py-0.5 text-xs'}`}>{collapsed&&waiting>99?'99+':waiting}<span className="sr-only"> waiting for you</span></span>}
     </Link>; };
-  const sidebar=<div className="flex h-full flex-col px-3.5 pb-4 pt-5">
-    <Link href={`/${orgSlug}/dashboard`} aria-label="Home" className="mb-5 block px-3"><Logo variant="lockup" autoDark className="h-[19px] w-auto" title={`${BRAND.name} · ${BRAND.motto}`}/></Link>
+  const sidebar=<div className={`flex h-full flex-col pb-4 pt-5 ${collapsed?'px-3':'px-3.5'}`}>
+    <Link href={`/${orgSlug}/dashboard`} aria-label="Home" className={`mb-5 flex h-8 items-center ${collapsed?'justify-center':'px-3'}`}><Logo variant={collapsed?'mark':'lockup'} autoDark className={collapsed?'h-[18px] w-[39px] object-cover object-left':'h-[19px] w-auto'} title={`${BRAND.name} · ${BRAND.motto}`}/></Link>
     <nav aria-label="Main menu" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
       {isLoading&&<div className="space-y-2 px-2">{Array.from({length:8}).map((_,i)=><Skeleton key={i} className="h-9 w-full"/>)}</div>}
       {menu.main.map(a=>menuLink(a))}
     </nav>
     <div className="shrink-0 pt-3">
       <nav aria-label="Settings and help" className="space-y-0.5">{menu.foot.map(a=>menuLink(a,true))}</nav>
-      <div ref={userRef} className="relative mt-2.5 border-t divider pt-2.5">
-        <button type="button" aria-label={`Account menu for ${person}`} aria-haspopup="menu" aria-expanded={userOpen} onClick={()=>{setUserOpen(v=>!v);setNotifOpen(false);setQuickOpen(false);}} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition hover:bg-slate-100 dark:hover:bg-ink-800">
+      <div ref={userRef} className="relative mt-2">
+        <button type="button" aria-label={`Account menu for ${person}`} aria-haspopup="menu" aria-expanded={userOpen} onClick={()=>{setUserOpen(v=>!v);setNotifOpen(false);setQuickOpen(false);}} title={collapsed?person:undefined} className={`flex w-full items-center gap-3 rounded-lg py-2 text-left ${collapsed?'justify-center px-0':'px-3'} transition hover:bg-slate-100 dark:hover:bg-ink-800`}>
           <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-white" style={{background:meta?.user?.avatarColor||'#03203F'}}>{initials}</span>
-          <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-ink-900 dark:text-white">{person}</span><span className="block truncate text-[13px] muted">{ROLES.find(r=>r.id===role)?.label || statusLabel(role)}</span></span>
+          <span className={collapsed?'hidden':'min-w-0 flex-1'}><span className="block truncate text-sm font-semibold text-ink-900 dark:text-white">{person}</span><span className="block truncate text-[13px] muted">{ROLES.find(r=>r.id===role)?.label || statusLabel(role)}</span></span>
         </button>
         {userOpen&&<div data-testid="topbar-user-panel" className="panel absolute bottom-full left-0 z-40 mb-2 w-64 p-2">
           <p className="truncate border-b divider px-2 pb-2 pt-1 text-xs muted">{meta?.user?.email||userEmail}{meta?.permissions?.scoped&&<span className="mt-1 block font-medium text-ink-700 dark:text-slate-200">You see your own jobs only</span>}</p>
@@ -152,21 +155,21 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
     </div>
   </div>;
 
-  return <div className="mobile-workspace min-h-screen bg-slate-50 dark:bg-ink-950">
+  return <div className="mobile-workspace app-canvas min-h-screen">
     {/* Sidebar desktop */}
-    <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] border-r divider bg-white dark:bg-ink-900 lg:block">{sidebar}</aside>
+    <aside id="workspace-sidebar" className={`app-canvas fixed inset-y-0 left-0 z-30 hidden transition-[width] duration-150 lg:block ${collapsed?'w-[68px]':'w-[248px]'}`}>{sidebar}</aside>
     {/* Sidebar mobile */}
     {mobileOpen&&<MobileWorkspaceMenu groups={[
       {group:'More of your workspace',items:phone.more.map(a=>({id:a.id,label:a.label,icon:a.icon,href:a.href,description:a.tabs.length>1?a.tabs.slice(0,3).map(t=>t.label).join(', '):a.about}))},
       {group:'Settings and help',items:menu.foot.map(a=>({id:a.id,label:a.label,icon:a.icon,href:a.href,description:a.tabs.length>1?a.tabs.map(t=>t.label).join(', '):undefined}))},
     ].filter(g=>g.items.length)} company={meta?.org?.name||''} org={orgSlug} name={meta?.user?.name||userName} onClose={closeMobile} onSignOut={signOut}/>}
-    <div className="lg:pl-[248px]">
-      <header className="workspace-header sticky top-0 z-20 flex h-14 items-center gap-2 border-b divider bg-white px-4 dark:bg-ink-900 sm:gap-3 sm:px-6 lg:h-[72px] lg:px-8">
+    <div className={`transition-[padding] duration-150 ${collapsed?'lg:pl-[68px]':'lg:pl-[248px]'}`}>
+      <header className="workspace-header app-canvas sticky top-0 z-20 flex h-14 items-center gap-1 px-4 sm:gap-2 sm:px-6 lg:h-16 lg:px-8">
+        <button type="button" data-testid="sidebar-toggle" aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} title={collapsed?'Expand sidebar':'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="workspace-sidebar" onClick={toggleSidebar} className="btn-ghost btn-icon -ml-2 hidden lg:inline-flex"><Icon name="PanelLeft" size={19}/></button>
         <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-900 dark:text-white">{meta?.org?.name}{display.preference&&<span className="font-medium text-brand-700 dark:text-brand-300"> · amounts in {display.currency}</span>}</p>
-        <button aria-label="Search your workspace" onClick={()=>setPalette(true)} className="btn-ghost btn-icon md:hidden"><Lucide.Search size={19}/></button>
-        <button onClick={()=>setPalette(true)} className="hidden h-11 w-[260px] items-center gap-2.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm muted transition hover:bg-slate-50 dark:border-ink-700 dark:bg-ink-900 dark:hover:bg-ink-800 md:flex"><Lucide.Search size={17}/><span>Search</span><kbd className="ml-auto font-sans text-xs">⌘K</kbd></button>
+        <button type="button" data-testid="topbar-search" aria-label="Search your workspace" title="Search (Ctrl+K)" onClick={()=>setPalette(true)} className="btn-ghost btn-icon"><Icon name="Search" size={19}/></button>
         <div className="relative" ref={notifRef}>
-          <button aria-label={unread ? `Notifications (${unread} unread)` : 'Notifications'} aria-haspopup="menu" aria-expanded={notifOpen} className="btn-ghost btn-icon relative" onClick={()=>{setNotifOpen(v=>!v);setUserOpen(false);setQuickOpen(false);}}><Icon name="Bell" size={18}/>{unread>0&&<span className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-white dark:ring-ink-900"/>}</button>
+          <button aria-label={unread ? `Notifications (${unread} unread)` : 'Notifications'} aria-haspopup="menu" aria-expanded={notifOpen} className="btn-ghost btn-icon relative" onClick={()=>{setNotifOpen(v=>!v);setUserOpen(false);setQuickOpen(false);}}><span className="relative"><Icon name="Bell" size={19}/>{unread>0&&<span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-white dark:ring-ink-950"/>}</span></button>
           {notifOpen&&<div data-testid="topbar-notifications-panel" className="panel fixed left-1/2 top-14 z-30 w-[min(340px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:translate-x-0">
             <div className="flex items-center justify-between border-b divider px-3 py-2.5"><p className="text-[13px] font-semibold">Notifications</p><button onClick={()=>markRead()} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Mark all read</button></div>
             <div className="max-h-80 overflow-y-auto">{(meta?.notifications||[]).length===0?<p className="p-6 text-center text-xs muted">You're all caught up.</p>:(meta?.notifications||[]).map((n:any)=><Link key={n.id} href={n.href?`/${orgSlug}${n.href}`:'#'} onClick={()=>{markRead(n.id);setNotifOpen(false);}} className={`flex gap-3 border-b divider px-3 py-2.5 transition hover:bg-slate-50 dark:hover:bg-ink-800 ${n.read?'opacity-60':''}`}>
@@ -175,13 +178,13 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
           </div>}
         </div>
         {creatable.length>0&&<div className="relative" ref={quickRef}>
-          <button aria-haspopup="menu" aria-expanded={quickOpen} data-testid="topbar-new" className="btn-primary h-11 min-w-11 rounded-lg px-3 text-[15px] sm:px-[18px]" onClick={()=>{setQuickOpen(v=>!v);setNotifOpen(false);setUserOpen(false);}}><Lucide.Plus size={18}/><span className="sr-only sm:not-sr-only">New</span></button>
+          <button aria-haspopup="menu" aria-expanded={quickOpen} data-testid="topbar-new" className="btn-primary ml-1 h-10 min-w-10 rounded-lg px-3 text-sm sm:px-4" onClick={()=>{setQuickOpen(v=>!v);setNotifOpen(false);setUserOpen(false);}}><Lucide.Plus size={18}/><span className="sr-only sm:not-sr-only">New</span></button>
           {quickOpen&&<div data-testid="topbar-quick-panel" className="panel absolute right-0 top-full z-30 mt-2 w-60 p-2">
             {creatable.map(r=><Link key={r.id} href={`/${orgSlug}/m/${r.id}?new=1`} onClick={()=>setQuickOpen(false)} className="flex min-h-10 items-center gap-2.5 rounded-md px-2 text-[13px] font-medium text-ink-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-ink-800"><Icon name={r.icon} size={16}/>{r.singular}</Link>)}
           </div>}
         </div>}
       </header>
-      <main className="mobile-main mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:py-8">
+      <main className="mobile-main mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:pb-8 lg:pt-5">
         {meta?.billing?.enabled && pathname!==`/${orgSlug}/billing` && (meta.billing.needsPayment||meta.billing.readOnly||meta.billing.status==='trialing')&&
           <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs ${meta.billing.needsPayment?'border-red-200 bg-red-50 text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200':meta.billing.readOnly?'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200':'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-200'}`}>
             <span className="font-medium">{meta.billing.needsPayment?'Payment needed — your data is safe, but editing is paused.':meta.billing.readOnly?'Payment overdue — editing is paused until your account is up to date.':`Free trial active — no charge until ${meta.billing.trialEndsAt?new Date(meta.billing.trialEndsAt).toLocaleDateString('en-GB'):'trial end'}.`}</span>
@@ -190,7 +193,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
         {place&&!here.detail&&place.area.tabs.length>1?<><AreaTabs org={orgSlug} area={place.area} tab={place.tab} pageId={here.id} showAbout={team}/><div className="area-page">{children}</div></>:children}
       </main>
       {/* Thumb-friendly destinations, with every other link under More. */}
-      <nav aria-label="Mobile navigation" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex items-stretch justify-around border-t divider bg-white/95 dark:bg-ink-900/95 lg:hidden">
+      <nav aria-label="Mobile navigation" className="mobile-bottom-nav app-canvas fixed inset-x-0 bottom-0 z-20 flex items-stretch justify-around lg:hidden">
         {phone.bar.map(a=>{
           const active=place?.area.id===a.id;
           return <Link key={a.id} href={`/${orgSlug}${a.href}`} aria-current={active?'true':undefined} className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs ${active?'font-semibold text-ink-900 dark:text-white':'font-medium muted'}`}><span className={`relative ${active?'text-brand-700 dark:text-brand-300':''}`}><Icon name={a.icon} size={22}/>{a.id==='my-work'&&waiting>0&&<span className="absolute -right-3 -top-1.5 min-w-4 rounded-full bg-ink-900 px-1 text-center text-[11px] font-semibold leading-4 text-white dark:bg-white dark:text-ink-900">{waiting>99?'99+':waiting}</span>}</span>{a.label}</Link>;

@@ -127,7 +127,7 @@ function MyWork() {
   return <div className="mx-auto max-w-[1128px]" data-testid="my-work-page">
     <h1 className="page-title">My work</h1>
     <p className="mt-1 text-[15px] muted">Everything waiting for you, most overdue first</p>
-    <div className="area-tabs mt-3 flex items-end gap-x-6 overflow-x-auto border-b divider" role="group" aria-label="Show">
+    <div className="area-tabs mt-3 flex items-end gap-x-6 overflow-x-auto" role="group" aria-label="Show">
       {tabs.map(t => <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)} className={`-mb-px min-h-11 shrink-0 whitespace-nowrap border-b-2 text-sm ${tab === t.id ? 'border-brand-500 font-semibold text-ink-900 dark:text-white' : 'border-transparent font-medium muted hover:text-ink-900 dark:hover:text-white'}`}>{t.label} <span className="tabular-nums">{ready ? num(t.count) : ''}</span></button>)}
     </div>
     {items.length > 20 && <div className="relative mt-4 sm:max-w-xs"><Icon name="Search" size={16} className="absolute left-3 top-3.5 text-slate-400"/><input aria-label="Search my work" className="input h-11 pl-9 text-sm" placeholder="Number, job or name" value={q} onChange={e => setQ(e.target.value)}/></div>}

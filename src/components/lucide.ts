@@ -12,7 +12,7 @@ export {
   Folder, FolderOpen, Gauge, GitPullRequestArrow, Globe, GraduationCap, Handshake, HardHat, Hash,
   HelpCircle, Home, Inbox, Info, KeyRound, Landmark, Layers, Link2, ListChecks, ListFilter,
   ListTodo, Loader2, Lock, Minimize2, History, GitBranch, Paperclip, Image, FileImage, FilePlus2, LogOut, Mail, Maximize2, Menu, MessageCircleQuestion, MessageSquare,
-  MessagesSquare, Moon, MoreHorizontal, MoreVertical, Network, NotebookPen, Package,
+  MessagesSquare, Monitor, Moon, MoreHorizontal, MoreVertical, Network, NotebookPen, Package, PanelLeft,
   PackageCheck, Palmtree, Pencil, PieChart, Plug, Plus, Receipt, RefreshCw, Rocket, RotateCw, RotateCcw,
   UserCog,
   Route, Save, Search, Send, Settings, Shield, ShieldCheck, ShoppingCart, SlidersHorizontal,
