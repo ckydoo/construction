@@ -1,11 +1,11 @@
-/* Card subscriptions through Dodo, for workspaces outside Zimbabwe.
+/* Card subscriptions through Dodo, for workspaces in any country.
  *
  * Every trigger (webhook, return from checkout, daily sweep) runs the same
  * syncDodoSubscription: read the truth from Dodo's API, record any successful
  * payment once, then apply the access rules. A lost, repeated or out-of-order
  * webhook therefore cannot change the result. */
 import {
-  billingError, getOrgCountryText, getSubscription, notifyBilling, recordBillingEvent, type BillingSubscription,
+  billingError, getSubscription, notifyBilling, recordBillingEvent, type BillingSubscription,
 } from './billing';
 import { PLAN_IDS, PLAN_MAP, planAmountMinor, planChangeDirection, planLabel, type PlanId } from './billing-plans';
 import { createDodoClient, dodoId, DodoRequestError, type DodoClient } from './dodo-client';
@@ -16,12 +16,12 @@ import { supabaseAdmin } from './supabase';
 
 const DAY = 86_400_000;
 const SESSION_MS = DAY; // Dodo checkout links last 24 hours.
-const ATTEMPT_COLUMNS = 'id,organization_id,environment,plan_id,product_id,state,checkout_session_id,checkout_url,subscription_id,provider_status,cancel_at_period_end,next_billing_at,created_at';
+const ATTEMPT_COLUMNS = 'id,organization_id,environment,plan_id,product_id,state,checkout_session_id,checkout_url,subscription_id,provider_status,cancel_at_period_end,next_billing_at,covered_until,created_at';
 
 type Attempt = {
   id: string; organization_id: string; environment: string; plan_id: PlanId; product_id: string; state: string;
   checkout_session_id: string | null; checkout_url: string | null; subscription_id: string | null;
-  provider_status: string | null; cancel_at_period_end: boolean; next_billing_at: string | null; created_at: string;
+  provider_status: string | null; cancel_at_period_end: boolean; next_billing_at: string | null; covered_until: string | null; created_at: string;
 };
 type Observation = { result: string; before: string; after: string };
 
@@ -82,7 +82,6 @@ export async function startDodoSubscription(input: {
   const orgId = sub.organization_id;
   const { cfg, client } = connection();
   if (!cfg.ready) billingError('Card payments are not available right now.', 503);
-  if (isZimbabwe(await getOrgCountryText(orgId))) billingError('Card subscriptions are for companies outside Zimbabwe. Check your country in Settings, or pay with Paynow.', 409);
   if (sub.status === 'comped') billingError('This workspace is complimentary, so no payment is due.', 409);
   if (sub.status === 'trial_required') billingError('Start your free trial first. You can add a card at any time during it.', 409);
   if (hasDodoMandate(sub)) billingError('This workspace already has a card subscription.', 409);
@@ -90,11 +89,14 @@ export async function startDodoSubscription(input: {
   if (sub.pending_plan_id || sub.metadata?.outstandingPlanAdjustmentId)
     billingError('Finish or cancel your pending plan change before switching to card payments.', 409);
 
+  const covered = dodoCoveredTime(sub);
+  const sameTime = (a: string | null, b: string | null) => (a ? Date.parse(a) : 0) === (b ? Date.parse(b) : 0);
   for (const open of await openAttempts(orgId, cfg.environment)) {
     if (open.subscription_id) billingError('This workspace already has a card subscription.', 409);
     const age = Date.now() - new Date(open.created_at).getTime();
-    // Reuse a link that still works, leaving an hour to complete it.
-    if (open.state === 'session_open' && open.checkout_url && open.plan_id === sub.plan_id && age < SESSION_MS - DAY / 24)
+    // Reuse a link that still works, leaving an hour to complete it. A Paynow
+    // payment since then changes when the card should first be charged.
+    if (open.state === 'session_open' && open.checkout_url && open.plan_id === sub.plan_id && sameTime(open.covered_until, covered.until) && age < SESSION_MS - DAY / 24)
       return { url: open.checkout_url };
     if (open.state === 'reserved' && age < 60_000) billingError('Your checkout is being prepared. Try again in a minute.', 409);
     // Expired, for another plan, or its link was never shown to anyone.
@@ -109,7 +111,6 @@ export async function startDodoSubscription(input: {
     }
   } catch (e) { dodoFailure(e); }
 
-  const covered = dodoCoveredTime(sub);
   const { data, error } = await attempts().insert({
     organization_id: orgId, environment: cfg.environment, plan_id: sub.plan_id, product_id: productId, state: 'reserved',
     covered_until: covered.until, covered_kind: covered.kind,
@@ -267,12 +268,33 @@ async function announce(orgId: string, attempt: Attempt, seen: Observation, s: a
   await notifyBilling(orgId, message[0], message[1], message[2], '/billing');
 }
 
+/** A customer can open the card page, pay with Paynow instead, and still finish
+ * the card page. Move the first card charge to the end of the time already
+ * paid for, so the same month is not charged twice. */
+async function respectPaidTime(client: DodoClient, attempt: Attempt, s: any): Promise<any> {
+  const sub = await getSubscription(attempt.organization_id);
+  if (s.status !== 'active' || !hasDodoMandate(sub) || sub!.metadata?.dodoAttemptId !== attempt.id) return s;
+  const covered = dodoCoveredTime(sub!);
+  if (covered.kind !== 'paid' || !(Date.parse(covered.until!) > Date.parse(s.next_billing_date) + DAY)) return s;
+  const { data: charged, error } = await supabaseAdmin().from('dodo_payment_claims').select('payment_id').eq('attempt_id', attempt.id).limit(1).maybeSingle();
+  if (error) throw new Error('Dodo payment lookup failed');
+  if (charged) return s;
+  try {
+    await client.setNextBillingDate(s.subscription_id, new Date(covered.until!).toISOString());
+    const moved = await client.subscription(s.subscription_id);
+    if (Math.abs(Date.parse(moved?.next_billing_date) - Date.parse(covered.until!)) <= DAY) return moved;
+  } catch (e) { console.error('[dodo]', e); }
+  // Tried again on every sync until the first charge.
+  await alertOperator('A card may be charged for time already paid through Paynow', { organizationId: attempt.organization_id, subscriptionId: s.subscription_id });
+  return s;
+}
+
 /** Bring one subscription up to date. `expectedOrg` stops a browser from
  * syncing another workspace's subscription. */
 export async function syncDodoSubscription(subscriptionId: string, options: { expectedOrg?: string; now?: Date } = {}): Promise<'synced' | 'ignored'> {
   const now = options.now || new Date();
   const { cfg, client } = connection();
-  const s = await client.subscription(subscriptionId);
+  let s = await client.subscription(subscriptionId);
   if (s?.subscription_id !== subscriptionId) throw new Error('Dodo returned another subscription');
   const attemptId = s.metadata?.myla_attempt_id;
   // The Dodo account may sell other things: leave those subscriptions alone.
@@ -299,6 +321,7 @@ export async function syncDodoSubscription(subscriptionId: string, options: { ex
     }
     await announce(attempt.organization_id, attempt, first, s);
   }
+  s = await respectPaidTime(client, attempt, s);
   // Record payments before applying deadlines, so a late sync never locks a
   // workspace that has already paid.
   let paymentError: unknown = null;
@@ -306,6 +329,13 @@ export async function syncDodoSubscription(subscriptionId: string, options: { ex
   if (paymentError) throw paymentError;
   await announce(attempt.organization_id, attempt, await observe(attempt, s, plan, now), s);
   return 'synced';
+}
+
+/** Before opening Paynow, check that the customer has not just finished the
+ * card page. Paynow must still work if Dodo cannot be reached. */
+export async function confirmNoCardCheckout(orgId: string): Promise<void> {
+  if (!dodoLiveConfig().connected) return;
+  try { await recoverDodoCheckout(orgId); } catch (e) { console.error('[dodo]', e); }
 }
 
 /** Find a finished checkout whose webhook has not arrived. */
@@ -432,19 +462,26 @@ export async function sweepDodoSubscriptions(now = new Date()): Promise<{ synced
   return result;
 }
 
+/** Paynow is for Zimbabwe. Elsewhere it is only a stand-in while cards are off,
+ * so that nobody is left without a way to pay. */
+export function paynowAllowed(country: string | null): boolean {
+  return isZimbabwe(country) || !dodoLiveConfig().ready;
+}
+
 export type PublicDodo = {
-  available: boolean; international: boolean; mandate: boolean; providerStatus: string | null; nextChargeAt: string | null;
+  available: boolean; paynow: boolean; checkoutOpen: boolean; mandate: boolean; providerStatus: string | null; nextChargeAt: string | null;
   cancelAtPeriodEnd: boolean; firstChargeAt: string | null; canChangePlan: boolean; needsCard: boolean;
 };
 /** What the Billing page may show. Never fails: other payment options must still load. */
 export async function publicDodo(sub: BillingSubscription | null, country: string | null): Promise<PublicDodo> {
   const cfg = dodoLiveConfig();
-  const international = !isZimbabwe(country);
   const active = hasDodoMandate(sub);
   let attempt: Attempt | null = null;
   if (sub && active) attempt = await boundAttempt(sub, cfg.environment).catch(() => null);
+  const open = sub && !active && cfg.connected ? await openAttempts(sub.organization_id, cfg.environment).catch(() => []) : [];
   return {
-    available: cfg.ready && international, international, mandate: active,
+    available: cfg.ready, paynow: paynowAllowed(country), mandate: active,
+    checkoutOpen: open.some(a => a.state === 'session_open' && !a.subscription_id && Date.now() - new Date(a.created_at).getTime() < SESSION_MS),
     providerStatus: attempt?.provider_status || null, nextChargeAt: attempt?.next_billing_at || null,
     cancelAtPeriodEnd: Boolean(attempt?.cancel_at_period_end),
     firstChargeAt: sub && !active ? dodoCoveredTime(sub).until : null,

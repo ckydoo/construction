@@ -61,5 +61,5 @@ ZIMRA requires VAT-registered operators to issue [fiscal tax invoices](https://w
 
 ## Decided
 
-- Dodo card payments are for companies outside Zimbabwe; Paynow stays for Zimbabwe. Dodo was switched on 2026-12-21. The first real payment still has to be checked; see [docs/dodo-subscriptions-integration.md](docs/dodo-subscriptions-integration.md).
+- Dodo card payments are for every country; Paynow is for Zimbabwe only, so Zimbabwean companies can choose. Dodo was switched on 2026-12-21. The first real payment still has to be checked; see [docs/dodo-subscriptions-integration.md](docs/dodo-subscriptions-integration.md).
 - The 42 billing emails cancelled in November stay cancelled.

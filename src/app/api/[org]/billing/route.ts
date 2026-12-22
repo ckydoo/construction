@@ -54,7 +54,7 @@ export async function POST(req: Request, { params }: Ctx) {
     }
 
     if (sub.gateway === 'dodo' && ['changePlan', 'cancelPlanChange'].includes(action))
-      return NextResponse.json({ error: 'Subscribe again by card before changing plan.' }, { status: 409 });
+      return NextResponse.json({ error: 'Restart your subscription before changing plan.' }, { status: 409 });
 
     if (action === 'selectPlan') {
       if (!isPlanId(b.planId)) return NextResponse.json({ error: 'Choose Starter, Pro or Enterprise.' }, { status: 400 });

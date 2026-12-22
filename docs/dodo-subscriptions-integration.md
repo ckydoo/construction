@@ -1,12 +1,12 @@
 # Dodo card subscriptions
 
-Automatic monthly card payments for companies outside Zimbabwe. Companies in Zimbabwe keep using Paynow.
+Automatic monthly card payments for companies in any country. Companies in Zimbabwe can choose Paynow instead.
 
 **Status: switched on 2026-12-21, first real payment not yet checked.** It has been tested only against a fake Dodo that follows the public documentation, never against Dodo itself.
 
 ## How it works
 
-- **Who sees it.** The workspace country decides. `ZW`, `ZWE`, `Zimbabwe` and blank use Paynow. Anything else sees "Subscribe by card" in Billing once the switch is on.
+- **Who sees it.** Every workspace sees "Subscribe by card" in Billing once the switch is on. Paynow is offered as well when the workspace country is `ZW`, `ZWE`, `Zimbabwe` or blank, and refused elsewhere. If cards are switched off, Paynow stands in everywhere so nobody is left without a way to pay.
 - **Webhooks only announce a change.** Every webhook, return from checkout and daily sweep runs the same `syncDodoSubscription` (`src/lib/dodo-billing.ts`): read the subscription and its payments from Dodo's API, record each successful payment once, then apply the access rules. A lost webhook is caught by the next sweep.
 - **Dodo decides the billing dates.** A payment creates one paid invoice with the dates Dodo reports. The amount before tax must equal a MYLA plan price; anything else is refused and logged to `monitor_events`.
 - **Time already covered is respected.** The remaining trial or paid days are sent to Dodo as a free period. Dodo counts whole days, so the customer may gain up to two days and never loses any.
@@ -14,6 +14,7 @@ Automatic monthly card payments for companies outside Zimbabwe. Companies in Zim
 - **Failed renewals** make the workspace read-only for three days, then lock it. The customer updates their card in Billing. If Dodo cannot be reached, nobody is locked.
 - **Plan changes** are available after the first card payment. Upgrades charge the difference for the days left. Downgrades start at the next billing date.
 - **One provider at a time.** Starting a card subscription cancels unpaid Paynow invoices here. A Paynow link that was already open can still be paid; the money is recorded and flagged for a possible refund.
+- **Switching.** Paynow to card: the card is first charged when the time already paid for ends. If the customer pays with Paynow while a card page is open and then finishes both, the first card charge is moved to the end of the Paynow month. Card to Paynow: cancel the card subscription, then pay with Paynow when the covered time ends. Billing warns when both payment pages have been opened.
 
 ## Settings
 
@@ -37,11 +38,11 @@ Steps 1 to 4 were done on 2026-12-21. Step 5 is still open.
 2. Set the five credentials for Production and register the webhook.
 3. Confirm that Dodo has approved both `myla.co.zw` and `app.myla.co.zw`.
 4. Set `DODO_LIVE_BILLING_ENABLED=true` and redeploy.
-5. Make one real payment from a non-Zimbabwe workspace. Check the invoice, the dates in Billing, and cancellation.
+5. Make one real payment from a workspace that is not complimentary. Check the invoice, the dates in Billing, and cancellation.
 
 ## Known limits
 
-- These details follow Dodo's documentation and need confirming on the first real payment: the paid period on a payment made after a free period, and how a scheduled downgrade is reported.
+- These details follow Dodo's documentation and need confirming on the first real payment: the paid period on a payment made after a free period, moving the first charge date, and how a scheduled downgrade is reported.
 - Two subscriptions for one workspace, a payment that does not match, and refunds of an extra charge need a person. They appear in `monitor_events` with source `dodo-billing`.
 - A refund marks the invoice refunded but does not remove access.
 - Disputes are not handled automatically; follow them in Dodo.

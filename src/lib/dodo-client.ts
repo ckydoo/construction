@@ -78,6 +78,8 @@ export function createDodoClient(config: { environment: DodoEnvironment; apiKey:
     },
     setCancelAtPeriodEnd: (subscriptionId: string, cancel: boolean) =>
       request('PATCH', `/subscriptions/${id(subscriptionId, 'sub')}`, { cancel_at_next_billing_date: cancel }),
+    setNextBillingDate: (subscriptionId: string, at: string) =>
+      request('PATCH', `/subscriptions/${id(subscriptionId, 'sub')}`, { next_billing_date: at }),
     /** Upgrades charge the difference for the days left and keep the billing
      * date. Downgrades wait for the next billing date. */
     changePlan: (subscriptionId: string, productId: string, direction: 'upgrade' | 'downgrade') =>
