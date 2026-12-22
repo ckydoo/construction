@@ -1,12 +1,15 @@
 import {actionGuard,MylaActionError} from '@/lib/myla-actions';
-import {mylaRecordFacts} from '@/lib/myla-evidence';
+import {mylaLinkedField,mylaRecordSummary} from '@/lib/myla-evidence';
+import {statusLabel} from '@/lib/labels';
+import {isExternal} from '@/lib/catalog';
+import {moduleEnabled} from '@/lib/module-visibility';
 import {countMylaRecords} from '@/lib/myla-count';
 import {NextResponse} from 'next/server';
 import {apiAuth} from '@/lib/auth';
 import {billingGuard} from '@/lib/guard';
 import {recordsClient,supabaseEnv} from '@/lib/supabase';
 import {buildScope,rowAllowed,scopePortal} from '@/lib/access';
-import {mylaFinancialSummaryUnavailable,mylaCatalogue,mylaResources,builtInMylaPlan,mylaServiceFailure,parseMylaPlan,matchesMylaPlan,mylaRecordLink,MYLA_LABELS} from '@/lib/ask-myla';
+import {mylaFinancialSummaryUnavailable,mylaCatalogue,mylaResources,builtInMylaPlan,mylaServiceFailure,parseMylaPlan,matchesMylaPlan,mylaRecordLink,mylaHeadline,MYLA_LABELS} from '@/lib/ask-myla';
 export const runtime='nodejs';
 export const maxDuration=90;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -20,9 +23,12 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
   const question=typeof b?.question==='string'?b.question.trim():'';
   if(question.length<3||question.length>2000||b?.consent!==true)return reply({error:'Enter a question and allow Myla to interpret it.'},400);
   const unavailable=mylaFinancialSummaryUnavailable(question);
-  if(unavailable)return reply({answer:unavailable,checkedAt:new Date().toISOString(),records:[],note:'No financial data checked. No provider call was made.'});
+  if(unavailable){
+    const jobCosts=moduleEnabled(a.config,'reports')&&allowed.includes('projects')&&!isExternal(a.role);
+    return reply({answer:unavailable,note:`${jobCosts?'Job costs shows the billed, received and actual cost of each job. ':''}No records were read for this question.`,checkedAt:new Date().toISOString(),records:[],...(jobCosts?{register:{label:'Open Job costs',href:`/${encodeURIComponent(org)}/profitability`}}:{})});
+  }
   try{
-    let plan=builtInMylaPlan(question);
+    const builtIn=builtInMylaPlan(question);let plan=builtIn;
     if(!plan){
     const {url,serviceKey}=supabaseEnv();if(!url||!serviceKey)return reply(mylaServiceFailure(503),503);
     // Provider interprets only the user's question. It never sees database rows
@@ -38,20 +44,21 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
     try{plan=parseMylaPlan(result?.suggestion);}catch{return reply(mylaServiceFailure(502),502);}
     }
     const checkedAt=new Date().toISOString();
-    if(!plan.resource)return reply({answer:`Please name the register and the records you want checked. I can look up and count records in your enabled sections: ${allowed.map(r=>MYLA_LABELS[r]).join(', ')}. For changes, name the register and use the approval panel. I cannot safely answer requests that require unsupported calculations or filters.`,checkedAt,records:[],note:'No database records were read for this answer.'});
-    if(!allowed.includes(plan.resource))return reply({answer:'That section is not available with your current workspace access. Ask your administrator if you need access.',checkedAt,records:[]});
+    if(!plan.resource)return reply({answer:'Please rephrase your question',note:'Specify one record type, such as a client, a quotation number or “overdue invoices”. No records were read.',checkedAt,records:[]});
+    if(!allowed.includes(plan.resource))return reply({answer:'You do not have access to these records',note:'Contact your administrator to request access. No records were read.',checkedAt,records:[]});
     if(plan.filter.startsWith('prepare-')){
       const operation=plan.filter.slice(8) as 'create'|'update'|'delete';
       await actionGuard(a,plan.resource,operation);
-      return reply({answer:`Let's prepare a ${operation} in ${MYLA_LABELS[plan.resource]}. Use “Draft from my request” below to extract explicit values and find matching records, then review and approve. Nothing has been changed.`,checkedAt,records:[],actionIntent:{resource:plan.resource,operation,request:question},note:'No business records were changed. Your approval is required after reviewing the proposal.'});
+      // The answer only opens a review. Nothing is written without an approval.
+      return reply({answer:'Nothing has been changed yet',checkedAt,records:[],actionIntent:{resource:plan.resource,operation,request:question,hasDetails:!builtIn}});
     }
     const scope=await buildScope(a);const sb=await recordsClient(a.orgId,scopePortal(scope));
     if(plan.filter==='count'){
       const result=await countMylaRecords(sb,a.orgId,plan.resource,scope);
       const label=MYLA_LABELS[plan.resource].toLowerCase();
-      return reply({answer:result.complete?`There are ${result.count} ${label} you can access in this workspace.`:`I could not complete the ${label} count within the safe scan limit. Open the register; I won't present a partial count as your total.`,
-        note:'Counts non-deleted records across all statuses, including prospects or inactive entries where applicable. Limited to your permissions; not a financial total. Records may change during the check.',
-        checkedAt,records:[],register:{label:`View ${label}`,href:`/${encodeURIComponent(org)}/m/${plan.resource}`}});
+      return reply({answer:result.complete?mylaHeadline(plan,result.count??0,false):`This list is too large to count here`,
+        note:result.complete?`Counts all the ${label} you have access to, in every status.`:'Open the full list to view the total.',
+        checkedAt,records:[],register:{label:`View all ${label}`,href:`/${encodeURIComponent(org)}/m/${plan.resource}`}});
     }
     let query=sb.from('records').select('id,title,number,status,project_id,data').eq('organization_id',a.orgId).eq('resource',plan.resource).is('deleted_at',null);
     if(plan.query)query=query.ilike('search_text',`%${plan.query}%`);
@@ -61,9 +68,20 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
     if(error)throw new Error('Records unavailable');
     const rows=(data||[]).slice(0,200).filter(r=>rowAllowed(scope,plan.resource!,{...(r.data||{}),id:r.id,projectId:r.project_id}));
     const matches=rows.filter(r=>matchesMylaPlan({...r.data,status:r.status},plan,checkedAt.slice(0,10)));
-    const records=matches.slice(0,12).map(r=>({id:r.id,title:String(r.title||r.number||'Untitled').slice(0,240),number:String(r.number||''),status:String(r.status||''),href:mylaRecordLink(org,plan.resource!,r.id),facts:mylaRecordFacts(plan.resource!,{...r.data,status:r.status},a.config)}));
-    const label=MYLA_LABELS[plan.resource];
-    const description=plan.filter==='search'?`matching “${plan.query}”`:plan.filter==='overdue'?'with a past due date and an open status':plan.filter==='unpaid'?'marked issued, partially paid or overdue':plan.filter==='awaiting'?'marked submitted or internal review':'most recently created';
-    return reply({answer:records.length?`${label} ${description}. ${records.length>1?'Choose a record to see its full details.':'Open the record to see its full details.'}`:`No ${label.toLowerCase()} ${description} were found in the checked records.`,note:'Checked up to 200 recent matching records you can access; showing up to 12. This is not a complete register or a financial balance. Overdue dates use UTC. Open the full register for more.',checkedAt,records,register:{label:`View all ${label.toLowerCase()}`,href:`/${encodeURIComponent(org)}/m/${plan.resource}`}});
+    const top=matches.slice(0,12);
+    // Name the linked client, job or supplier, under the same permissions.
+    const link=mylaLinkedField(plan.resource,a.config),names=new Map<string,string>();
+    const ids=link&&allowed.includes(link.resource)?[...new Set(top.map(r=>String(r.data?.[link.key]||'')).filter(Boolean))]:[];
+    if(link&&ids.length){
+      const {data:linked}=await sb.from('records').select('id,title,project_id,data').eq('organization_id',a.orgId).eq('resource',link.resource).is('deleted_at',null).in('id',ids).abortSignal(AbortSignal.timeout(10000));
+      for(const r of linked||[])if(rowAllowed(scope,link.resource,{...(r.data||{}),id:r.id,projectId:r.project_id}))names.set(r.id,String(r.title||''));
+    }
+    const mixed=new Set(top.map(r=>r.status)).size>1||['search','recent'].includes(plan.filter);
+    const records=top.map(r=>{
+      const {when,amount}=mylaRecordSummary(plan.resource!,{...r.data,status:r.status},a.config);
+      return {id:r.id,title:String(r.title||r.number||'Untitled').slice(0,240),detail:[link&&names.get(String(r.data?.[link.key]||'')),r.number,when,(mixed||r.status==='PARTIALLY_PAID')&&r.status&&statusLabel(r.status)].filter(Boolean).join(' · '),amount,href:mylaRecordLink(org,plan.resource!,r.id)};
+    });
+    const label=MYLA_LABELS[plan.resource].toLowerCase(),more=(data||[]).length>200;
+    return reply({answer:mylaHeadline(plan,matches.length,more),note:`Checked ${more?`your 200 newest ${plan.filter==='search'?'matching ':''}${label}`:`all the ${label} you have access to`}${matches.length>12&&plan.filter!=='recent'?'. Showing the newest 12':''}`,checkedAt,records,register:{label:`View all ${label}`,href:`/${encodeURIComponent(org)}/m/${plan.resource}`}});
   }catch(e){if(e instanceof MylaActionError)return reply({error:e.message},e.status);return reply({error:'Myla could not load your records. Try again shortly. Nothing was changed.'},502);}
 }

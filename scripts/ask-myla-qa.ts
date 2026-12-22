@@ -1,5 +1,7 @@
 import {RESOURCES} from '../src/lib/resources';
-import {MODULES} from '../src/lib/catalog';
+import {statusLabel} from '../src/lib/labels';
+import {moduleEnabled} from '../src/lib/module-visibility';
+import {MODULES,isExternal} from '../src/lib/catalog';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
@@ -27,7 +29,8 @@ const modules:Record<string,any>={
  '@/lib/auth':{apiAuth:async()=>auth},'@/lib/guard':{billingGuard:(a:any)=>a.billing?.access===false?Response.json({error:'locked'},{status:402}):null},
  '@/lib/supabase':{supabaseEnv:()=>({url:'https://backend.test',serviceKey:'test-server'}),recordsClient:async(org:string)=>(assert.equal(org,'tenant-a'),{from:(table:string)=>{assert.equal(table,'records');return query;}})},
  '@/lib/access':{buildScope:async()=>({kind:'staff'}),scopePortal:()=>null,rowAllowed:(_s:any,_r:any,row:any)=>row.projectId==='job-a'},
- '@/lib/myla-evidence':{mylaRecordFacts:()=>[{label:'Evidence',value:'Stored value'}]},
+ '@/lib/myla-evidence':{mylaLinkedField:()=>null,mylaRecordSummary:()=>({when:'Due today',amount:'US$1'})},
+ '@/lib/labels':{statusLabel},'@/lib/catalog':{isExternal},'@/lib/module-visibility':{moduleEnabled},
  '@/lib/myla-count':{countMylaRecords:async(_sb:any,org:string,resource:string)=>{assert.equal(org,'tenant-a');assert.equal(resource,'clients');return {complete:true,count:501};}},
  '@/lib/ask-myla':ask
 };
@@ -41,10 +44,10 @@ async function main(){
  auth={role:'OWNER',config,orgId:'tenant-a',userId:'user',billing:{access:true,writable:false}};
  assert.equal((await post({question:'Show tasks',consent:false})).status,400);assert.equal(calls,0);
  auth.temporaryPassword=true;assert.equal((await post()).status,403);auth.temporaryPassword=false;
- const response=await post();assert.equal(response.status,200);const answer=await response.json();assert.equal(answer.records.length,1);assert.equal(answer.records[0].id,'visible');assert.match(answer.records[0].href,/workspace\/m\/tasks\?open=visible/);assert.match(answer.note,/not a complete register/);assert.ok(callsSeen.some(c=>c[0]==='eq'&&c[1]==='organization_id'&&c[2]==='tenant-a'));
+ const response=await post();assert.equal(response.status,200);const answer=await response.json();assert.equal(answer.records.length,1);assert.equal(answer.records[0].id,'visible');assert.match(answer.records[0].href,/workspace\/m\/tasks\?open=visible/);assert.match(answer.note,/^Checked all the tasks you have access to$/);assert.ok(callsSeen.some(c=>c[0]==='eq'&&c[1]==='organization_id'&&c[2]==='tenant-a'));
  plan={resource:'employees',filter:'recent',sql:'select *',href:'https://evil.test'};assert.equal((await post()).status,502);assert.equal(queries,1);
  plan={resource:'projects',filter:'recent'};auth.config={...config,resources:['tasks']};const denied=await (await post()).json();assert.equal(denied.records.length,0);assert.equal(queries,1);
- plan={resource:null};assert.match((await (await post()).json()).answer,/Please name the register/);assert.equal(queries,1);
+ plan={resource:null};assert.match((await (await post()).json()).answer,/Please rephrase your question/);assert.equal(queries,1);
  auth.config=config;
  const before=calls;
  const direct=await (await post({question:'Show my recent jobs',consent:true})).json();
@@ -79,7 +82,7 @@ async function main(){
  for(const resource of ask.mylaResources('OWNER',auth.config)){
   plan={resource,filter:'recent',query:''};
   const result=await (await post({question:'Show recent entries',consent:true})).json();
-  assert.equal(result.records.length,1,resource);assert.equal(result.records[0].id,'visible');assert.ok(result.records[0].facts.length);
+  assert.equal(result.records.length,1,resource);assert.equal(result.records[0].id,'visible');assert.equal(result.records[0].amount,'US$1');
   assert.ok(callsSeen.some(c=>c[0]==='eq'&&c[1]==='resource'&&c[2]===resource));
  }
  auth.billing.access=false;assert.equal((await post()).status,402);

@@ -84,12 +84,26 @@ export function matchesMylaPlan(row:Record<string,any>,plan:MylaPlan,today:strin
 export function mylaRecordLink(org:string,resource:MylaResource,id:string){
   return resource==='projects'?`/${encodeURIComponent(org)}/projects/${encodeURIComponent(id)}`:`/${encodeURIComponent(org)}/m/${resource}?open=${encodeURIComponent(id)}`;
 }
-export type MylaAnswer={actionIntent?:{resource:string;operation:'create'|'update'|'delete';request?:string};answer:string;note?:string;checkedAt:string;records:{id:string;title:string;number:string;status:string;href:string;date?:string;facts?:{label:string;value:string}[]}[];register?:{label:string;href:string}};
+export type MylaRecord={id:string;title:string;detail:string;amount:string;href:string};
+export type MylaIntent={resource:string;operation:'create'|'update'|'delete';request:string;hasDetails:boolean};
+export type MylaAnswer={actionIntent?:MylaIntent;answer:string;note?:string;checkedAt:string;records:MylaRecord[];register?:{label:string;href:string}};
+/** One plain heading for each kind of lookup. `more` means older records exist
+ * that were not checked, so the count is a minimum. */
+export function mylaHeadline(plan:MylaPlan,count:number,more:boolean):string{
+  const resource=plan.resource!,one=(RESOURCES.find(r=>r.id===resource)?.singular||'record').toLowerCase(),many=MYLA_LABELS[resource].toLowerCase();
+  const thing=count===1?one:many,n=`${more&&count?'At least ':''}${count}`,is=count===1?'is':'are';
+  if(plan.filter==='count')return `You have ${count} ${thing}`;
+  if(plan.filter==='search')return count?`${n} ${thing} ${count===1?'matches':'match'} “${plan.query}”`:`No ${one} matches “${plan.query}”`;
+  if(plan.filter==='overdue')return count?`${n} ${thing} ${is} overdue`:`No ${many} are overdue`;
+  if(plan.filter==='unpaid')return count?`${n} ${thing} ${is} unpaid`:`No ${many} are unpaid`;
+  if(plan.filter==='awaiting')return count?`${n} ${thing} ${is} awaiting a decision`:`No ${many} are awaiting a decision`;
+  return count?`Your newest ${many}`:`No ${many} yet`;
+}
 
 /** Fail explicitly before inference: this lookup tool has no reconciled multi-register totals. */
 export function mylaFinancialSummaryUnavailable(question:string):string|null{
  const q=question.toLowerCase();
  const metrics=[/\b(invoiced|billed)\b/,/\bpaid\b/,/\boutstanding\b/,/\bactual cost\b/].filter(re=>re.test(q)).length;
  if(!/\b(job|project)\b/.test(q)||metrics<2)return null;
- return 'I cannot calculate a reconciled job financial summary in Ask Myla yet. This tool searches individual registers; it does not combine invoices, cleared receipts and actual-cost sources. No job records were read and no amounts were calculated for this request. Open the job and Job profitability to review billed, paid, outstanding and actual cost with your current access. This message does not confirm that the named job exists.';
+ return 'Financial totals are not available in Myla Assistant';
 }

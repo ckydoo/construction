@@ -36,7 +36,10 @@ main().catch(e=>{console.error(e);process.exit(1);});
  const primary=Number(edge.match(/requestModel\(model,false,(\d+)\)/)![1]),backup=Number(edge.match(/requestModel\(fallbackModel,true,(\d+)\)/)![1]);
  const worst=timeouts('supabase/functions/ai-quotation/index.ts')[0]+primary+backup;
  for(const [route,component] of [['draft','AIAssistant'],['quotation','QuotationAssistant'],['actions/draft','MylaActions']]){
-  const path=`src/app/api/[org]/ai/${route}/route.ts`,server=timeouts(path)[0],browser=timeouts(`src/components/${component}.tsx`)[0];
+  const path=`src/app/api/[org]/ai/${route}/route.ts`,server=timeouts(path)[0],source=readFileSync(`src/components/${component}.tsx`,'utf8');
+  // askServer(url, body, limit) carries the limit for the quotation and record-change screens.
+  const asked=source.match(new RegExp(`askServer\\(orgApi\\(org,'ai/${route}'\\),\\{[^}]*\\},(\\d+)`));
+  const browser=asked?Number(asked[1]):timeouts(`src/components/${component}.tsx`)[0];
   const limit=Number(readFileSync(path,'utf8').match(/maxDuration\s*=\s*(\d+)/)![1])*1000;
   if(!(worst<server&&server<browser&&browser<limit))throw new Error(`${route}: time limits must satisfy ${worst} < ${server} < ${browser} < ${limit}`);
  }

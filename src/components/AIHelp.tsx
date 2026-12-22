@@ -1,12 +1,18 @@
 'use client';
-/** Use-based acknowledgement; details remain available without a consent gate. */
+/** The notice stays in view; the detail behind it is one tap away. */
 export default function AIHelp({ask=false}:{ask?:boolean}){
-  return <div className="space-y-2 pt-2 text-xs muted leading-relaxed">
-    <p>By using Myla, you agree to AI processing of your input. Avoid sensitive information.</p>
-    <details><summary className="cursor-pointer inline-flex py-1 font-medium hover:text-brand-700">About Myla & privacy</summary><div className="mt-2 space-y-2 rounded-xl border divider p-4">
-      <p>{ask?'Only your question is sent to an external AI service, not your workspace records. Matching records are retrieved within your existing permissions.':'Your notes are processed by an external AI service to prepare a draft. No other customer or project records are retrieved.'}</p>
-      <p>{ask?'Ask about recent records or overdue work. Include the record name in each question. Myla searches individual registers; it does not reconcile invoices, receipts and job costs or calculate financial totals or forecasts. Simple record counts include only records you can access. Create, update and delete requests open a preparation form; nothing is executed until you approve the exact review.':'Check all draft details, quantities and prices before using them. Nothing is saved or sent to a customer automatically.'}</p>
-      <p>AI can make mistakes. Your workspace has a shared daily usage limit. Unsaved work is cleared when you leave or refresh.</p>
-    </div></details>
-  </div>;
+  return <details className="text-sm muted">
+    <summary className="cursor-pointer list-none leading-relaxed [&::-webkit-details-marker]:hidden">By using Myla, you agree that your {ask?'question goes to an external AI service. Your records do not.':'description goes to an external AI service. Do not include confidential details.'} <span className="font-semibold text-brand-800 underline-offset-2 hover:underline dark:text-brand-300">About AI and privacy</span></summary>
+    <ul className="mt-3 list-disc space-y-1.5 pl-5">
+      {ask?<>
+        <li>The AI service interprets your question only. Myla then searches your records and shows only those you have permission to view.</li>
+        <li>Every requested change is presented for review. No record is changed until you approve it.</li>
+        <li>Financial totals and forecasts are not supported. Each question is independent, so include the client, job or reference number.</li>
+      </>:<>
+        <li>The AI service receives your description only. It does not receive your client, job or pricing records.</li>
+        <li>The draft is a starting point. You complete the pricing and save it in the quotation editor. Nothing is sent to a client.</li>
+      </>}
+      <li>AI can make mistakes, so verify its output. A daily request limit is shared across your company.</li>
+    </ul>
+  </details>;
 }
