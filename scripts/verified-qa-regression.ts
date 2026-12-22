@@ -5,7 +5,7 @@ import {defaultCurrencyConfig} from '../src/lib/currency';
 import {computeJobProfitability,profitabilityCostBreakdown} from '../src/lib/profitability';
 import {recordInvariantErrors} from '../src/lib/record-invariants';
 import {documentIntro,documentPaymentTerms} from '../src/lib/document-wording';
-import {mylaFinancialSummaryUnavailable,builtInMylaPlan} from '../src/lib/ask-myla';
+import {builtInMylaPlan} from '../src/lib/ask-myla';
 const cfg=defaultCurrencyConfig('USD');
 for(const status of ['DRAFT','VOID','UNKNOWN','PAID'])assert.equal(billOutstanding({status,total:250}),0);
 assert.equal(billOutstanding({status:'ISSUED',total:250}),250);
@@ -26,8 +26,8 @@ assert.match(documentIntro('estimates','DRAFT','Formally submitted'),/not been s
 assert.equal(documentIntro('estimates','SUBMITTED','Formally submitted'),'Formally submitted');
 assert.doesNotMatch(documentPaymentTerms('estimates','', ''),/date shown above/);
 assert.match(documentPaymentTerms('arInvoices','2026-12-13',''),/due date shown above/);
-assert.ok(mylaFinancialSummaryUnavailable('For the QA TEST Mutare roof repair job, what is invoiced, paid, outstanding and actual cost?'));
-assert.equal(mylaFinancialSummaryUnavailable('Which invoices are overdue?'),null);
+// A job's totals need several lookups, so they are never mistaken for a suggested search.
+assert.equal(builtInMylaPlan('For the QA TEST Mutare roof repair job, what is invoiced, paid, outstanding and actual cost?'),null);
 assert.ok(builtInMylaPlan('Which invoices are overdue?'));
 console.log('PASS: disposable in-memory fixtures — payable status/balance boundaries, supplier validation, posted-only labour/chart reconciliation, document wording, financial-summary limitation and preset preservation. No network/database writes.');
 

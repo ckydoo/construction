@@ -33,7 +33,7 @@ main().catch(e=>{console.error(e);process.exit(1);});
 {
  const timeouts=(path:string)=>[...readFileSync(path,'utf8').matchAll(/AbortSignal\.timeout\((\d+)\)/g)].map(m=>Number(m[1]));
  const edge=readFileSync('supabase/functions/ai-quotation/index.ts','utf8');
- const primary=Number(edge.match(/requestModel\(model,false,(\d+)\)/)![1]),backup=Number(edge.match(/requestModel\(fallbackModel,true,(\d+)\)/)![1]);
+ const primary=Number(edge.match(/requestModel\(model,(\d+)\)/)![1]),backup=Number(edge.match(/requestModel\(fallbackModel,(\d+)\)/)![1]);
  const worst=timeouts('supabase/functions/ai-quotation/index.ts')[0]+primary+backup;
  for(const [route,component] of [['draft','AIAssistant'],['quotation','QuotationAssistant'],['actions/draft','MylaActions']]){
   const path=`src/app/api/[org]/ai/${route}/route.ts`,server=timeouts(path)[0],source=readFileSync(`src/components/${component}.tsx`,'utf8');
@@ -43,5 +43,8 @@ main().catch(e=>{console.error(e);process.exit(1);});
   const limit=Number(readFileSync(path,'utf8').match(/maxDuration\s*=\s*(\d+)/)![1])*1000;
   if(!(worst<server&&server<browser&&browser<limit))throw new Error(`${route}: time limits must satisfy ${worst} < ${server} < ${browser} < ${limit}`);
  }
+ const chat=10000+Number(edge.match(/chat\(false,(\d+)\)/)![1])+Number(edge.match(/chat\(true,(\d+)\)/)![1]),agent=readFileSync('src/lib/myla-agent.ts','utf8');
+ const call=Number(agent.match(/Math\.min\(left,(\d+)\)/)![1]),loop=Number(agent.match(/MYLA_CHAT_MS=(\d+)/)![1]),page=Number(readFileSync('src/components/AskMyla.tsx','utf8').match(/\},(\d+),control\.signal/)![1]),most=Number(readFileSync('src/app/api/[org]/ai/ask/route.ts','utf8').match(/maxDuration=(\d+)/)![1])*1000;
+ if(!(chat<call&&call<loop&&loop<page&&page<most))throw new Error(`chat: ${chat} < ${call} < ${loop} < ${page} < ${most}`);
  console.log('PASS drafting time limits: function < route < browser < platform.');
 }

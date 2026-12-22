@@ -7,6 +7,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {Button,Icon} from './ui';
 import AIHelp from './AIHelp';
 import MylaActions from './MylaActions';
+import MylaText,{plainText} from './MylaText';
 import MylaProblem,{problemFrom,type Problem} from './MylaProblem';
 import {chatsKey} from './MylaChatHistory';
 import {apiGet,orgApi} from '@/lib/client';
@@ -52,12 +53,12 @@ export default function AskMyla({org,chatId,onSaved,resources,canChangeClients}:
   useEffect(()=>{if(asked)last.current?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});},[asked]);
 
   const ask=useCallback(async(text:string,replace?:string)=>{
-    const q=text.trim();if(stop.current||loading||q.length<3)return;
+    const q=text.trim();if(stop.current||loading||!q)return;
     const control=stop.current=new AbortController(),mine=view.current,key=`new-${++count.current}`;
     const change=(patch:(t:Turn)=>Partial<Turn>)=>{if(view.current===mine)setTurns(all=>all.map(t=>t.key===key?{...t,...patch(t)}:t));};
     setQuestion('');setTurns(all=>[...all.filter(t=>t.key!==replace),{key,question:q,state:'busy',steps:[],live:true}]);
     try{
-      const {saved,...reply}=await askMyla(orgApi(org,'ai/ask'),{question:q,consent:true,chat:shown},90000,control.signal,step=>change(t=>({steps:[...t.steps,step]})));
+      const {saved,...reply}=await askMyla(orgApi(org,'ai/ask'),{question:q,consent:true,chat:shown},115000,control.signal,step=>change(t=>({steps:[...t.steps,step]})));
       change(()=>({state:'done',reply,steps:reply.steps||[],id:saved?saved.turnId:undefined,unsaved:!saved}));
       if(saved){
         const entry:MylaChatSummary={id:saved.chatId,title:saved.title,updatedAt:new Date().toISOString()};
@@ -78,7 +79,7 @@ export default function AskMyla({org,chatId,onSaved,resources,canChangeClients}:
       {loading&&(stored.isError?<div role="alert" className="space-y-2 py-10 text-center"><h2 className="text-lg font-semibold text-ink-900 dark:text-white">This chat could not be opened</h2><p className="text-[15px] muted">{stored.error instanceof Error?stored.error.message:'Please try again.'}</p><Button className="h-11 !rounded-lg px-4 !text-sm font-semibold" onClick={()=>void stored.refetch()}>Try again</Button></div>
         :<p role="status" className="flex items-center justify-center gap-2.5 py-16 text-[15px] muted"><Icon name="Loader2" size={17} className="animate-spin text-brand-600"/>Opening chat and checking its records…</p>)}
       {empty&&<section className="pb-6 pt-6 sm:pt-[12vh]"><h2 className="text-center text-2xl font-semibold tracking-tight text-ink-900 dark:text-white sm:text-[28px]">How can I help?</h2>
-        <p className="mt-2 text-center text-[15px] muted">Find records, check what is overdue or request a change.</p>
+        <p className="mt-2 text-center text-[15px] muted">Ask about your jobs, money, people or stock, or request a change.</p>
         <div className="mt-7 grid gap-2.5 sm:grid-cols-2" role="group" aria-label="Suggested questions">
           {searches.map(s=><Suggestion key={s.text} icon={s.icon} text={s.text} onClick={()=>void ask(s.text)}/>)}
           {canChangeClients&&<Suggestion icon="Pencil" text="Update a client’s phone number" onClick={suggestChange}/>}
@@ -92,6 +93,7 @@ export default function AskMyla({org,chatId,onSaved,resources,canChangeClients}:
             <Progress turn={t}/>
             {t.state==='stopped'&&<p role="status" className="text-[15px] muted">Stopped. No records were changed. <button type="button" className={LINK} onClick={()=>void ask(t.question,t.key)}>Ask again</button></p>}
             {t.problem&&<MylaProblem problem={t.problem} searches>{t.problem.code!=='MYLA_LIMIT'&&newest&&<Button className="h-11 !rounded-lg px-4 !text-sm font-semibold" onClick={()=>void ask(t.question,t.key)}>Try again</Button>}</MylaProblem>}
+            {t.reply?.chat&&t.reply.actionIntent&&<MylaText text={t.reply.answer} links={t.reply.links}/>}
             {t.reply&&(t.reply.actionIntent?t.live?<MylaActions org={org} intent={t.reply.actionIntent} turnId={t.id} recent={recent}/>:<Outcome outcome={t.outcome}/>
               :<Answer reply={t.reply} saved={!t.live} onRepeat={newest&&!busy?()=>void ask(t.question):undefined}/>)}
             {t.unsaved&&<p className="text-sm muted">This answer could not be saved to your chat history.</p>}
@@ -104,7 +106,7 @@ export default function AskMyla({org,chatId,onSaved,resources,canChangeClients}:
         <label htmlFor="myla-question" className="sr-only">Your question</label>
         <textarea ref={box} id="myla-question" rows={1} autoComplete="off" enterKeyHint="send" maxLength={2000} value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void ask(question);}}} placeholder="Ask a question or request a change" className="max-h-[168px] min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-6 text-ink-900 outline-none placeholder:text-slate-500 dark:text-white dark:placeholder:text-slate-400"/>
         {busy?<button type="button" aria-label="Stop" title="Stop" onClick={()=>stop.current?.abort()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink-900 text-white transition hover:bg-ink-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 dark:bg-white dark:text-ink-900"><span className="h-3.5 w-3.5 rounded-[3px] bg-current"/></button>
-          :<button type="submit" aria-label="Send" title="Send" disabled={loading||question.trim().length<3} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-500 text-ink-900 transition hover:bg-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:bg-slate-300 disabled:text-white dark:disabled:bg-ink-700 dark:disabled:text-ink-400"><Icon name="ArrowUp" size={21} strokeWidth={2.2}/></button>}
+          :<button type="submit" aria-label="Send" title="Send" disabled={loading||!question.trim()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-500 text-ink-900 transition hover:bg-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:bg-slate-300 disabled:text-white dark:disabled:bg-ink-700 dark:disabled:text-ink-400"><Icon name="ArrowUp" size={21} strokeWidth={2.2}/></button>}
       </form>
       <div className="mt-2 px-2"><AIHelp ask/></div>
     </div>
@@ -128,12 +130,12 @@ function Answer({reply,saved,onRepeat}:{reply:MylaAnswer;saved:boolean;onRepeat?
   const [copied,setCopied]=useState(false);
   const {records,note='',missing=0}=reply,stop=(s:string)=>s.replace(/[^.]$/,'$&.');
   async function copy(){
-    const text=[reply.answer,...records.map((r:MylaRecord)=>`- ${[r.title,r.detail,r.amount].filter(Boolean).join(' · ')}`),note&&stop(note)].filter(Boolean).join('\n');
+    const text=[plainText(reply.answer),...records.map((r:MylaRecord)=>`- ${[r.title,r.detail,r.amount].filter(Boolean).join(' · ')}`),note&&stop(note)].filter(Boolean).join('\n');
     try{await navigator.clipboard.writeText(text);setCopied(true);setTimeout(()=>setCopied(false),2000);}catch{/* the answer can still be selected */}
   }
   const tool='inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium muted transition hover:bg-slate-100 hover:text-ink-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-ink-800 dark:hover:text-white';
   return <section aria-label="Answer" className="space-y-3">
-    <div role={saved?undefined:'status'}><h2 className="text-lg font-semibold leading-snug tracking-tight text-ink-900 dark:text-white">{reply.answer}</h2>
+    <div role={saved?undefined:'status'}>{reply.chat?<MylaText text={reply.answer} links={reply.links}/>:<h2 className="text-lg font-semibold leading-snug tracking-tight text-ink-900 dark:text-white">{reply.answer}</h2>}
       {!records.length&&note&&<p className="mt-1.5 text-[15px] leading-relaxed">{stop(note)}</p>}</div>
     {records.length>0&&<ul className="-mx-3 space-y-0.5">{records.map(r=><li key={r.id}><Link href={r.href} className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-ink-800 sm:gap-5">
       <div className="min-w-0 flex-1"><p className="break-words text-[15px] font-semibold text-ink-900 dark:text-white">{r.title}</p>{r.detail&&<p className="mt-0.5 text-sm muted">{r.detail}</p>}{r.amount&&<p className="mt-1 text-[15px] font-semibold tabular-nums sm:hidden">{r.amount}</p>}</div>

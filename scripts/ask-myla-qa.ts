@@ -19,7 +19,7 @@ for(const status of ['PAID','DRAFT','VOID'])assert.equal(ask.matchesMylaPlan({st
 assert.equal(ask.matchesMylaPlan({status:'ISSUED',dueDate:'2026-11-18'},overdue,'2026-11-18'),false);
 assert.equal(ask.mylaRecordLink('org','tasks','id?evil'),'/org/m/tasks?open=id%3Fevil');
 let auth:any={role:'OWNER',config,orgId:'tenant-a',userId:'user',billing:{access:true,writable:false}};
-let plan:any={resource:'tasks',filter:'recent'};let calls=0,queries=0;
+let calls=0,queries=0;
 const callsSeen:any[]=[];
 const rows=[{id:'visible',title:'Visible task',status:'NOT_STARTED',data:{name:'Visible task'},project_id:'job-a'},{id:'hidden',title:'Hidden task',data:{name:'Hidden task'},project_id:'job-b'}];
 const query:any={};for(const method of ['select','eq','is','ilike','order'])query[method]=(...args:any[])=>{callsSeen.push([method,...args]);return query;};query.limit=(n:number)=>{assert.equal(n,201);return query;};query.abortSignal=async()=>{queries++;return {data:rows,error:null};};
@@ -38,21 +38,20 @@ const load=(path:string,extra:Record<string,any>)=>{const code=ts.transpileModul
 modules['@/lib/myla-lookup']=load('src/lib/myla-lookup.ts',{'./access':modules['@/lib/access'],'./myla-evidence':modules['@/lib/myla-evidence'],'./ask-myla':ask,'./labels':{statusLabel}});
 // Chat storage is mocked here; scripts/myla-chats-qa.ts covers its rules.
 const CHAT='44444444-4444-4444-8444-444444444444';let turns:any[]=[],history:any[]=[],sent:any=null;
-modules['@/lib/myla-chats']={CHAT_ID:/^[0-9a-f-]{36}$/,earlierRequests:async(_a:any,id:string)=>(assert.equal(id,CHAT),history),saveTurn:async(_a:any,chat:any,question:string,answer:any)=>{turns.push({chat,question,answer});return {chatId:CHAT,turnId:'turn',title:question};}};
+modules['@/lib/myla-chats']={CHAT_ID:/^[0-9a-f-]{36}$/,earlierTurns:async(_a:any,id:string)=>(assert.equal(id,CHAT),history),saveTurn:async(_a:any,chat:any,question:string,answer:any)=>{turns.push({chat,question,answer});return {chatId:CHAT,turnId:'turn',title:question};}};
 const source=ts.transpileModule(readFileSync('src/app/api/[org]/ai/ask/route.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-const api:any={};new Function('require','exports','fetch',source)((name:string)=>{assert.ok(modules[name]);return modules[name];},api,async(_url:any,init:any)=>{
- calls++;const payload=JSON.parse(init.body);sent=payload;assert.deepEqual(Object.keys(payload).filter(k=>k!=='history').sort(),['catalogue','currency','orgId','prompt','rates','task','userId']);assert.equal(payload.task,'ask');assert.deepEqual(payload.rates,[]);return Response.json({suggestion:plan});
-});
-async function post(body:any={question:'Show recent tasks',consent:true}){return api.POST(new Request('https://app.test',{method:'POST',body:JSON.stringify(body)}),{params:Promise.resolve({org:'workspace'})}) as Promise<Response>;}
+class MylaServiceError extends Error{constructor(public body:any,public status:number){super(body.error);}}
+// The conversation itself is covered by scripts/myla-agent-qa.ts.
+modules['@/lib/myla-agent']={MylaServiceError,converse:async(x:any)=>{calls++;sent=x;x.step('Reading your question');if(failure)throw new MylaServiceError({error:'limit',code:'MYLA_LIMIT'},429);return {chat:true,answer:'Two jobs are late.',checkedAt:'now',records:[],links:[],basis:{registers:['projects'],role:'OWNER',entity:null,projects:null}};}};
+const api:any={};let failure=false;new Function('require','exports',source)((name:string)=>{assert.ok(modules[name],name);return modules[name];},api);
+async function post(body:any={question:'Show my recent tasks',consent:true}){return api.POST(new Request('https://app.test',{method:'POST',body:JSON.stringify(body)}),{params:Promise.resolve({org:'workspace'})}) as Promise<Response>;}
 async function main(){
  auth=null;assert.equal((await post()).status,401);assert.equal(calls,0);
  auth={role:'OWNER',config,orgId:'tenant-a',userId:'user',billing:{access:true,writable:false}};
  assert.equal((await post({question:'Show tasks',consent:false})).status,400);assert.equal(calls,0);
  auth.temporaryPassword=true;assert.equal((await post()).status,403);auth.temporaryPassword=false;
  const response=await post();assert.equal(response.status,200);const answer=await response.json();assert.equal(answer.records.length,1);assert.equal(answer.records[0].id,'visible');assert.match(answer.records[0].href,/workspace\/m\/tasks\?open=visible/);assert.match(answer.note,/^Checked all the tasks you have access to$/);assert.ok(callsSeen.some(c=>c[0]==='eq'&&c[1]==='organization_id'&&c[2]==='tenant-a'));
- plan={resource:'employees',filter:'recent',sql:'select *',href:'https://evil.test'};assert.equal((await post()).status,502);assert.equal(queries,1);
- plan={resource:'projects',filter:'recent'};auth.config={...config,resources:['tasks']};const denied=await (await post()).json();assert.equal(denied.records.length,0);assert.equal(queries,1);
- plan={resource:null};assert.match((await (await post()).json()).answer,/Please rephrase your question/);assert.equal(queries,1);
+ auth.config={...config,resources:['tasks']};const denied=await (await post({question:'Show my recent jobs',consent:true})).json();assert.equal(denied.records.length,0);assert.equal(queries,1);
  auth.config=config;
  const before=calls;
  const direct=await (await post({question:'Show my recent jobs',consent:true})).json();
@@ -85,25 +84,26 @@ async function main(){
  // Actual route exercised for every catalogue register with mocked storage.
  auth.config={modules:MODULES.map(m=>m.id),resources:RESOURCES.map(r=>r.id)};
  for(const resource of ask.mylaResources('OWNER',auth.config)){
-  plan={resource,filter:'recent',query:''};
-  const result=await (await post({question:'Show recent entries',consent:true})).json();
+  const result=await (await post({question:`Show my recent ${RESOURCES.find(r=>r.id===resource)!.label}`,consent:true})).json();
   assert.equal(result.records.length,1,resource);assert.equal(result.records[0].id,'visible');assert.equal(result.records[0].amount,'US$1');
   assert.ok(callsSeen.some(c=>c[0]==='eq'&&c[1]==='resource'&&c[2]===resource));
  }
- // Chats: nothing is kept unless asked, and a follow-up sends requests, never records.
- assert.equal(turns.length,0);assert.equal(sent.history,undefined);
- auth.config=config;plan={resource:'tasks',filter:'recent'};
- const kept=await (await post({question:'Show recent tasks',consent:true,chat:null})).json();
+ // Everything but a suggested search is a conversation, with this chat's earlier turns.
+ assert.equal(turns.length,0);auth.config=config;const asked=queries;
+ const free=await (await post({question:'Which jobs are late, and why?',consent:true})).json();assert.equal(free.answer,'Two jobs are late.');assert.equal(free.basis,undefined);assert.equal(queries,asked);assert.deepEqual(sent.past,[]);assert.equal(turns.length,0);
+ const kept=await (await post({question:'Show my recent tasks',consent:true,chat:null})).json();
  assert.equal(kept.saved.chatId,CHAT);assert.equal(turns.length,1);assert.equal(turns[0].chat,null);assert.deepEqual([kept.resource,kept.filter],['tasks','recent']);
- history=[{request:'Show recent tasks',resource:'tasks',filter:'recent',query:''}];
- await post({question:'Which are overdue',consent:true,chat:CHAT});assert.deepEqual(sent.history,history);assert.doesNotMatch(JSON.stringify(sent),/Visible task|Hidden task/);assert.equal(turns[1].chat,CHAT);
- assert.equal((await post({question:'Show recent tasks',consent:true,chat:'../other'})).status,400);
+ history=[{question:'Show my recent tasks',answer:'Your newest tasks'}];
+ await post({question:'hi',consent:true,chat:CHAT});assert.deepEqual(sent.past,history);assert.equal(sent.allowed.length,4);assert.equal(turns[1].chat,CHAT);assert.deepEqual(turns[1].answer.basis.registers,['projects']);
+ failure=true;const limit=await post({question:'hello there',consent:true,chat:CHAT});assert.equal(limit.status,429);assert.equal((await limit.json()).code,'MYLA_LIMIT');assert.equal(turns.length,2);failure=false;
+ assert.equal((await post({question:' ',consent:true})).status,400);
+ assert.equal((await post({question:'Show my recent tasks',consent:true,chat:'../other'})).status,400);
  // Progress: each step arrives before the answer, and counts only visible records.
- const stream=await api.POST(new Request('https://app.test',{method:'POST',headers:{accept:'application/x-ndjson'},body:JSON.stringify({question:'Show recent tasks',consent:true})}),{params:Promise.resolve({org:'workspace'})}) as Response;
+ const stream=await api.POST(new Request('https://app.test',{method:'POST',headers:{accept:'application/x-ndjson'},body:JSON.stringify({question:'Show my recent tasks',consent:true})}),{params:Promise.resolve({org:'workspace'})}) as Response;
  const events=(await stream.text()).trim().split('\n').map(x=>JSON.parse(x));
- assert.deepEqual(events.slice(0,-1).map(e=>e.step),['Interpreting your question','Searching tasks','Checking 1 record']);assert.equal(events.at(-1).answer.records.length,1);assert.deepEqual(events.at(-1).answer.steps,events.slice(0,-1).map(e=>e.step));
+ assert.deepEqual(events.slice(0,-1).map(e=>e.step),['Searching tasks','Checking 1 record']);assert.equal(events.at(-1).answer.records.length,1);assert.deepEqual(events.at(-1).answer.steps,events.slice(0,-1).map(e=>e.step));
  // A stopped question is not saved.
- const before2=turns.length,halted=await api.POST(new Request('https://app.test',{method:'POST',headers:{accept:'application/x-ndjson'},body:JSON.stringify({question:'Show recent tasks',consent:true,chat:null})}),{params:Promise.resolve({org:'workspace'})}) as Response;
+ const before2=turns.length,halted=await api.POST(new Request('https://app.test',{method:'POST',headers:{accept:'application/x-ndjson'},body:JSON.stringify({question:'Show my recent tasks',consent:true,chat:null})}),{params:Promise.resolve({org:'workspace'})}) as Response;
  await halted.body!.cancel();await new Promise(r=>setTimeout(r,50));assert.equal(turns.length,before2);
  for(const [r,f] of [['arInvoices','overdue'],['estimates','awaiting'],['tasks','recent'],['clients','count']])for(const q of ask.mylaFollowUps(r,f))assert.ok(ask.builtInMylaPlan(q),q);
  auth.billing.access=false;assert.equal((await post()).status,402);
