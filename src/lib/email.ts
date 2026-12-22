@@ -76,6 +76,9 @@ function smtpTransport() {
     pool: true,
     maxConnections: 3,
     maxMessages: 20,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
     tls: { rejectUnauthorized: process.env.SMTP_REJECT_UNAUTHORIZED !== 'false' },
   });
 }
@@ -83,6 +86,28 @@ function smtpTransport() {
 function safeError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error || 'Email delivery failed');
   return message.replace(/[\r\n]+/g, ' ').slice(0, 300);
+}
+
+/** Sends a client a document on a company's behalf. Unlike other emails it is never retried
+ * later: the sender is told straight away, so an old quotation cannot arrive unexpectedly. */
+export async function sendDocumentEmail(input: {
+  to: string; bcc?: string; companyName: string; replyTo?: string; subject: string; html: string; text: string;
+  attachment: { filename: string; content: Uint8Array };
+}): Promise<void> {
+  if (!isSmtpConfigured()) throw new Error('Email delivery is not configured.');
+  const from = smtpFrom();
+  const address = /<([^<>]+)>\s*$/.exec(from)?.[1] || from;
+  const transport = smtpTransport();
+  try {
+    await transport.sendMail({
+      from: { name: `${input.companyName} via MYLA`, address: address.trim() },
+      to: { name: '', address: input.to }, bcc: input.bcc ? { name: '', address: input.bcc } : undefined,
+      replyTo: input.replyTo ? { name: input.companyName, address: input.replyTo } : undefined,
+      subject: input.subject, html: input.html, text: input.text,
+      headers: { 'X-MYLA-Template': 'client_document' },
+      attachments: [{ filename: input.attachment.filename, content: Buffer.from(input.attachment.content), contentType: 'application/pdf' }],
+    });
+  } finally { transport.close(); }
 }
 
 async function sendViaSmtp(row: any): Promise<void> {
