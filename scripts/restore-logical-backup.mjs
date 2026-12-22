@@ -37,6 +37,8 @@ const LOAD_ORDER = [
   'billing_subscriptions', 'billing_events', 'billing_invoices',
   'billing_plan_changes', 'billing_webhook_events',
   'sequences', 'quote_templates', 'document_folders',
+  // Before records: it tells the database which deliveries and supplier payments are already counted.
+  'record_effects',
   'records',
   'wallets', 'wallet_transactions',
   'receipt_allocation_batches', 'receipt_allocation_lines',
@@ -65,6 +67,8 @@ if (!confirm && !dryRun) { console.error('Refusing to write without --i-confirm-
 
 const manifest = JSON.parse(fs.readFileSync(path.join(dirArg, 'manifest.json'), 'utf8'));
 const byName = new Map(manifest.tables.map((t) => [t.name, t]));
+// Backups made before 2026-12-22 do not have it, and then nothing was linked yet.
+if (!byName.has('record_effects')) LOAD_ORDER.splice(LOAD_ORDER.indexOf('record_effects'), 1);
 const missing = LOAD_ORDER.filter((t) => !byName.has(t));
 if (missing.length) { console.error('Backup manifest is missing tables required for load: ' + missing.join(', ')); process.exit(2); }
 

@@ -57,6 +57,7 @@ export async function loadJobProfitability(a: AuthCtx, org: string) {
     apBills: pick('apBills', project.id),
     expenses: pick('expenses', project.id),
     timesheets: pick('timesheets', project.id),
+    workOrders: pick('workOrders', project.id),
     arInvoices: pick('arInvoices', project.id),
     paymentApps: pick('paymentApps', project.id),
     payments: attribution.byProject.get(project.id) || [],

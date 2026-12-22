@@ -9,6 +9,8 @@ const SECONDARY: Record<string, readonly string[]> = {
   projects: ['code', 'contractFlavour', 'proposedEstimateCost', 'actualCompletion', 'health'],
   vendors: ['registrationNo', 'paymentTerms', 'complianceExpiry', 'rating', 'tags'],
   arInvoices: ['taxInvoiceNo'],
+  apBills: ['workOrderId'],
+  expenses: ['workOrderId'],
   purchaseOrders: ['requisitionId', 'approvedBy'],
 };
 export function splitFormFields(resource: string, fields: Field[]) {

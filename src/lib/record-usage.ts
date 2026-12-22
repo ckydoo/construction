@@ -42,6 +42,14 @@ export async function recordUsage(orgId: string, resource: string, id: string, d
   const usage = Array.from(counts, ([key, count]) => ({ label: RESOURCE_MAP[key]?.label || key, count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 
+  if (resource === 'inventory') {
+    // Deliveries name their stock items inside their lines, not in a field of their own.
+    const { count, error: e } = await sb.from('records').select('id', { count: 'exact', head: true })
+      .eq('organization_id', orgId).eq('resource', 'goodsReceipts').is('deleted_at', null).contains('data', { items: [{ stockItemId: id }] });
+    if (e) dbError(e);
+    if (count) usage.push({ label: RESOURCE_MAP.goodsReceipts.label, count });
+  }
+
   if (resource === 'clients') {
     const { count, error: e } = await sb.from('wallet_transactions').select('id', { count: 'exact', head: true })
       .eq('organization_id', orgId).eq('client_id', id);

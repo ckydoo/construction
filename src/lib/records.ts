@@ -11,7 +11,7 @@ import { validateFields } from './field-validation';
 import { rowAllowed, scopePortal, type Scope } from './access';
 import { portalRow } from './portal';
 import { recordUsage, usageMessage } from './record-usage';
-import { normaliseLines, financialTotalsPatch, withOrderValue } from './financial';
+import { normaliseLines, financialTotalsPatch, withBillTotal, withOrderValue } from './financial';
 import { projectLimitMessage } from './billing-limits';
 import { recordInvariantErrors } from './record-invariants';
 import { taxDefault } from './tax-settings';
@@ -53,6 +53,33 @@ export function applyTaskLifecycle(resource: string, row: Record<string, any>): 
 
 export { fetchAll } from './fetch';
 
+/** Registers whose saves also update another record in the database (20261228000000_linked_records.sql).
+ * Its refusals are plain business text, so show them instead of a general error. */
+const LINKED_SAVES = new Set(['goodsReceipts', 'payments', 'apBills', 'purchaseOrders']);
+const linkedRefusal = (def: ResourceDef, error: any) => LINKED_SAVES.has(def.id) && error?.code === 'P0001'
+  ? { ok:false as const, errors:{ _: String(error.message) }, status:409 as const } : null;
+
+const unitName = (v: unknown) => {
+  const u = String(v ?? '').trim().toLowerCase().replace(/^(m)2$/, '$1²').replace(/^(m)3$/, '$1³').replace(/(.{2,})s$/, '$1');
+  return ({ tonne:'t', ton:'t', l:'litre', ltr:'litre', liter:'litre', metre:'m', meter:'m', no:'each', nr:'each', pc:'each', unit:'each', boxe:'box' } as Record<string,string>)[u] || u;
+};
+/** A delivery counted in one unit must not be added to stock kept in another. */
+async function stockUnitErrors(orgId: string, items: unknown): Promise<Record<string,string>> {
+  const lines = normaliseLines(items);
+  const ids = Array.from(new Set(lines.map(l => l.stockItemId).filter((x): x is string => !!x)));
+  if (!ids.length) return {};
+  const sb = await supabase();
+  const { data, error } = await sb.from('records').select('id,title,data').eq('organization_id', orgId).eq('resource', 'inventory').in('id', ids);
+  if (error) dbError(error);
+  // A person who may not see the stock register can still save; the database checks the item itself.
+  for (const [i, l] of lines.entries()) {
+    const item = (data || []).find(r => r.id === l.stockItemId), unit = item?.data?.unit;
+    if (unit && l.unit && unitName(unit) !== unitName(l.unit))
+      return { items: `Line ${i + 1}: ${item.title} is kept in ${unit}, but this line says ${l.unit}. Enter the quantity in ${unit}.` };
+  }
+  return {};
+}
+
 export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<string,any>): Promise<Record<string,string>> {
   const errors:Record<string,string> = {};
   const refs = def.fields.filter(f => f.type==='ref' && f.ref && clean[f.key] !== null && clean[f.key] !== undefined && clean[f.key] !== '');
@@ -67,7 +94,10 @@ export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<s
       if(clean.vendorId&&data.data?.vendorId&&clean.vendorId!==data.data.vendorId)errors[f.key]='The linked record uses another supplier.';
       if(f.key==='goodsReceiptId'&&clean.purchaseOrderId&&data.data?.purchaseOrderId&&clean.purchaseOrderId!==data.data.purchaseOrderId)errors[f.key]='The delivery note belongs to another purchase order.';
     }
+    // The cost must land on one job only, or it would be counted on both.
+    else if(f.key==='workOrderId'&&data.project_id&&clean.projectId!==data.project_id)errors[f.key]='This repair belongs to another job. Choose the same job for both.';
   }));
+  if(def.id==='goodsReceipts')Object.assign(errors,await stockUnitErrors(orgId,clean.items));
   return errors;
 }
 
@@ -239,7 +269,7 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
   if (limitMessage) return { ok:false as const, errors:{ _: limitMessage }, status:402 as const };
   const lifecyclePrepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, input));
   const prepared = lifecyclePrepared;
-  const v = validate(def, { ...prepared, ...financialTotalsPatch(def.id, prepared, normaliseLines(prepared.items)) });
+  const v = validate(def, withBillTotal(def.id, { ...prepared, ...financialTotalsPatch(def.id, prepared, normaliseLines(prepared.items)) }));
   const invariantErrors = recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null });
   const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean) : {};
   if (!v.ok || Object.keys(refErrors).length || Object.keys(invariantErrors).length) return { ok:false as const, errors:{ ...v.errors, ...refErrors, ...invariantErrors } };
@@ -256,6 +286,8 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
     status, project_id: projectId, data: clean, created_by_id: userId || null,
   }).select('*').single();
   if (error?.code === '23514' && def.id === 'estimates') return { ok:false as const, errors:{ _: error.message }, status:422 as const };
+  const refused = linkedRefusal(def, error);
+  if (refused) return refused;
   if (error) dbError(error);
   await logActivity(orgId, userId, actor, 'CREATE', def.id, `Created ${def.singular.toLowerCase()} “${title}” (${number})`);
   return { ok:true as const, row:toRow(rec) };
@@ -287,9 +319,16 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   const suppliedLines = normaliseLines(input.items);
   const derived = suppliedLines.length ? financialTotalsPatch(def.id, { ...prior, ...input }, suppliedLines) : {};
   const prepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, { ...prior, ...input, ...derived }));
-  const v = validate(def, prepared);
+  const v = validate(def, withBillTotal(def.id, prepared));
   const invariantErrors = recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null }, existing.status);
   const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean) : {};
+  // Moving a repair off a job while its bill stays there would count the cost on both.
+  if (def.id === 'workOrders' && (v.clean.projectId || null) !== (existing.project_id || null)) {
+    const { count, error } = await sb.from('records').select('id', { count:'exact', head:true }).eq('organization_id', orgId)
+      .in('resource', ['apBills','expenses']).is('deleted_at', null).eq('data->>workOrderId', id);
+    if (error) dbError(error);
+    if (count) refErrors.projectId = 'A supplier bill or expense claim is linked to this repair. Remove that link before changing the job.';
+  }
   if (!v.ok || Object.keys(refErrors).length || Object.keys(invariantErrors).length) return { ok:false as const, errors:{ ...v.errors, ...refErrors, ...invariantErrors } };
   const status = v.clean.status || def.statusOptions?.[0] || null;
   const projectId = v.clean.projectId || null;
@@ -310,6 +349,8 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
       return { ok:false as const, errors:{ _: error.message }, status:422 as const };
     if (error.code === 'P0001' && ['timesheets','changeOrders'].includes(def.id))
       return { ok:false as const, errors:{ _: error.message || 'This approval action is not allowed right now.' }, status:409 as const };
+    const refused = linkedRefusal(def, error);
+    if (refused) return refused;
     dbError(error);
   }
   if (!rec) return { ok:false as const, errors:{ _:'This record changed while you were editing. Refresh and try again.' }, status:409 as const };

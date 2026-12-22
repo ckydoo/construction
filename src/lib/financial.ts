@@ -25,6 +25,8 @@ export type DocLine = {
   total: number;
   /** Optional pricing bucket used by Quote Studio and cost roll-ups. */
   category?: LineCategory;
+  /** Delivery notes only: the stock item this line is added to. */
+  stockItemId?: string;
 };
 
 type FinancialDocConfig = {
@@ -98,7 +100,8 @@ const normaliseLine = (raw: any): DocLine | null => {
   const rawCategory = raw && typeof raw === 'object' && raw.category != null ? String(raw.category) : '';
   const category = LINE_CATEGORIES.some(c => c.id === rawCategory) ? rawCategory as LineCategory : undefined;
   const unit = raw && typeof raw === 'object' && raw.unit != null ? s(raw.unit, 20) : '';
-  return { description: description || 'Item', detail, qty, ...(unit ? { unit } : {}), unitPrice, total, ...(category ? { category } : {}) };
+  const stockItemId = s(raw.stockItemId, 100);
+  return { description: description || 'Item', detail, qty, ...(unit ? { unit } : {}), unitPrice, total, ...(category ? { category } : {}), ...(stockItemId ? { stockItemId } : {}) };
 };
 
 export function normaliseLines(raw: any): DocLine[] {
@@ -222,4 +225,11 @@ export function financialTotalsPatch(resourceId: string, current: Record<string,
 export function withOrderValue<T extends Record<string, any>>(resourceId: string, row: T): T {
   if (resourceId !== 'purchaseOrders' || (row.amount !== null && row.amount !== undefined && row.amount !== '')) return row;
   return { ...row, ...financialTotalsPatch(resourceId, row, normaliseLines(row.items)) };
+}
+
+/** A supplier bill typed with only a net amount would owe nothing and cost the job nothing. */
+export function withBillTotal<T extends Record<string, any>>(resourceId: string, row: T): T {
+  const blank = row.total === null || row.total === undefined || row.total === '';
+  if (resourceId !== 'apBills' || !blank || !(Number(row.amount) > 0)) return row;
+  return { ...row, total: round2(Number(row.amount) + n(row.vatAmount)) };
 }

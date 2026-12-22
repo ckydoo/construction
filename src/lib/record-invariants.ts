@@ -115,7 +115,9 @@ export function recordInvariantErrors(resource: string, row: Record<string, any>
     if(['DRAFT','ISSUED','OVERDUE'].includes(status)&&paid>0)errors.status='Use Partially paid or Paid when a payment has been recorded.';
   }
   if (resource === 'payments') {
-    if (status === 'REVERSED' && oldStatus !== 'REVERSED') {
+    if (row.apBillId && row.direction !== 'PAYMENT') errors.apBillId = 'Only a payment out can be matched to a supplier bill. Set the direction to payment, or clear the bill.';
+    if (row.apBillId && !(Number(row.amount) > 0)) errors.amount = 'Enter the amount paid to the supplier.';
+    if (status === 'REVERSED' && oldStatus !== 'REVERSED' && !(row.direction === 'PAYMENT' && ['CLEARED', 'RECONCILED'].includes(oldStatus))) {
       errors.status = 'A receipt can only be reversed with the “Reverse receipt” action on its detail view.';
     }
     if (status === 'RECONCILED' && oldStatus !== 'RECONCILED' && oldStatus !== 'CLEARED') {

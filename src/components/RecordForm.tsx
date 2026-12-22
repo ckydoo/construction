@@ -7,7 +7,7 @@ import { useUnsavedGuard } from './useUnsavedGuard';
 import { Button, ConfirmDialog, Drawer, Field as FWrap, Icon, Toggle } from './ui';
 import SearchSelect from './SearchSelect';
 import LineItemsEditor from './LineItemsEditor';
-import { visibleFields, type ConfigLike } from '@/lib/module-visibility';
+import { visibleFields, resourceFullyEnabled, type ConfigLike } from '@/lib/module-visibility';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, orgApi } from '@/lib/client';
 import { financialTotalsPatch, normaliseLines } from '@/lib/financial';
@@ -16,6 +16,10 @@ import { recordInvariantErrors } from '@/lib/record-invariants';
 import { taxDefault, taxEnabled, taxVisibleFields } from '@/lib/tax-settings';
 import { splitFormFields } from '@/lib/simple-forms';
 import { allowedStatusOptions } from '@/lib/workflow';
+import { canRead } from '@/lib/catalog';
+
+/** Figures that deliveries and supplier payments also update. A form left open must not put an old one back. */
+const UPDATED_BY_OTHERS: Record<string,string[]> = { inventory:['quantityOnHand','stockValue','status'], apBills:['amountPaid','status'], purchaseOrders:['status'] };
 
 export type RefOptions = Record<string,{value:string;label:string}[]>;
 
@@ -74,10 +78,11 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     const err=validateFields({fields}, values).errors;
     // Same guardrails the server applies, run before anything is inserted —
     // an invalid task is never optimistically added to the list.
-    const invariants=recordInvariantErrors(def.id, values);
+    const invariants=recordInvariantErrors(def.id, values, initial?.status);
     for(const k of Object.keys(invariants)) if(!(k in err)) err[k]=invariants[k];
     focusPending.current=true;setErrors(err); if(Object.keys(err).length) return;
     const payload=Object.fromEntries(Object.entries(values).filter(([k])=>fields.some(f=>f.key===k)));
+    if(initial&&!reviewOnly){ const opened=initialValues(def,initial); for(const k of UPDATED_BY_OTHERS[def.id]||[]) if(payload[k]===opened[k]) delete payload[k]; }
     onSubmit(payload);
   };
   const grouped=useMemo(()=>splitFormFields(def.id,fields),[def.id,fields]);
@@ -96,6 +101,20 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     });
     return ()=>cancelAnimationFrame(frame);
   },[errors,open,moreHasErrors,moreOpen]);
+  // Choosing the order or the bill fills in what is still empty: job, supplier, and what is left to receive or pay.
+  async function fillFrom(from:string,id:string){
+    try{
+      const {values:draft}:any=await apiGet(orgApi(org,`linked-draft?from=${from}&id=${encodeURIComponent(id)}`));
+      const empty=(v:any)=>v===undefined||v===null||v===''||(Array.isArray(v)&&!v.length);
+      setValues(s=>s[from==='apBills'?'apBillId':'purchaseOrderId']!==id?s:{...s,...Object.fromEntries(Object.entries(draft).filter(([k,v])=>!empty(v)&&(empty(s[k])||(from==='apBills'&&['direction','currency'].includes(k)))))});
+    }catch{ /* the person can still type the details */ }
+  }
+  function choose(f:Field,x:string){
+    set(f.key,x);
+    if(!x||initial||reviewOnly) return;
+    if(def.id==='goodsReceipts'&&f.key==='purchaseOrderId') void fillFrom('purchaseOrders',x);
+    if(def.id==='payments'&&f.key==='apBillId') void fillFrom('apBills',x);
+  }
   function renderField(f:Field){
     return <FWrap key={f.key} fieldKey={f.key} label={f.label} required={f.required} error={errors[f.key]} hint={f.hint} wide={f.wide||f.type==='tags'||f.type==='items'}>{control(f)}</FWrap>;
   }
@@ -105,16 +124,17 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     const common=`input ${errors[f.key]?'border-red-400 focus:ring-red-400/30':''}`;
     switch(f.type){
       case 'textarea': return <textarea className={`${common} min-h-[76px] resize-y py-2`} value={v??''} onChange={e=>set(f.key,e.target.value)} placeholder={f.placeholder||`Enter ${f.label.toLowerCase()}`}/>;
-      case 'select': { const options = f.key==='status' ? allowedStatusOptions(def.id, String(v??''), f.options||[]) : (f.options||[]); return <select className={`select ${errors[f.key]?'border-red-400':''}`} value={v??''} onChange={e=>set(f.key,e.target.value)}><option value="">Select…</option>{options.map(o=><option key={o} value={o}>{statusLabel(o)}</option>)}</select>; }
+      case 'select': { const options = f.key==='status' ? allowedStatusOptions(def.id, String((def.id==='payments'&&initial?.status)||(v??'')), f.options||[], initial?.direction) : (f.options||[]); return <select className={`select ${errors[f.key]?'border-red-400':''}`} value={v??''} onChange={e=>set(f.key,e.target.value)}><option value="">Select…</option>{options.map(o=><option key={o} value={o}>{statusLabel(o)}</option>)}</select>; }
       case 'ref': {
         const opts=refs[f.ref||'']||[];
-        return <SearchSelect org={org} resource={f.ref||''} value={v??''} onChange={x=>set(f.key,x)}
+        return <SearchSelect org={org} resource={f.ref||''} value={v??''} onChange={x=>choose(f,x)}
           label={f.label} placeholder={`Search ${(RESOURCE_MAP[f.ref||'']?.singular||f.label).toLowerCase()} by name or number…`}
           initialLabel={opts.find(o=>o.value===v)?.label}/>;
       }
       case 'boolean': return <div className="flex h-9 items-center"><Toggle checked={!!v} onChange={x=>set(f.key,x)} label={v?'Yes':'No'}/></div>;
       case 'tags': return <input className={common} value={Array.isArray(v)?v.join(', '):v??''} onChange={e=>set(f.key,e.target.value)} placeholder="Comma separated tags"/>;
-      case 'items': return <LineItemsEditor value={v} onChange={lines=>set(f.key,lines)}
+      case 'items': return <LineItemsEditor value={v} onChange={lines=>set(f.key,lines)} delivery={def.id==='goodsReceipts'}
+        stockOrg={def.id==='goodsReceipts'&&config&&resourceFullyEnabled(config,'inventory')&&canRead(meta?.role||'','inventory')?org:undefined}
         showTax={taxEnabled(config?.tax)} currency={String(values.currency||'USD')} vatPct={Number(values.vatPct)||0} markupPct={Number(values.markup)||0}/>;
       case 'date': return <input className={common} type="date" value={v??''} onChange={e=>set(f.key,e.target.value)}/>;
       case 'datetime': return <input className={common} type="datetime-local" value={v??''} onChange={e=>set(f.key,e.target.value)}/>;

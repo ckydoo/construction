@@ -199,7 +199,7 @@ export default function ProfitabilityPage() {
       {methodOpen && <div data-testid="profitability-method" className="grid gap-px border-t divider bg-slate-200 dark:bg-ink-800 sm:grid-cols-2 xl:grid-cols-3">
         {[
           ['Revised contract', 'Original contract value plus approved variations. Pending variations are shown separately, not counted as revenue.'],
-          ['Actual cost', 'The job’s recorded cost to date; if absent, approved budget lines; if absent, posted supplier bills, approved expenses and approved/posted time sheets.'],
+          ['Actual cost', 'The job’s recorded cost to date; if absent, approved budget lines; if absent, posted supplier bills, approved expenses, approved time sheets and completed repairs. A repair that has its own supplier bill or expense claim is counted once, from the bill or claim. When a typed figure is used and other costs are also recorded, the job is marked.'],
           ['Forecast final cost', 'Actual cost plus forecast-to-complete from budget lines, or the remaining budget when no forecast is entered. With no approved budget, the awarded quote’s proposed cost is used and the forecast is labelled provisional. With no cost information at all, the forecast is unavailable — never zero-cost.'],
           ['Forecast margin', 'Revised contract minus forecast final cost, for jobs with an approved budget only. Provisional forecasts are shown per job and excluded from the company figure; Margin % is that figure as a share of those jobs’ revised contract.'],
           ['Planning & bid jobs', 'Planning and bid-stage jobs appear in this view so proposals are not hidden. Their forecasts are provisional and excluded from company forecast totals until an approved budget exists.'],
