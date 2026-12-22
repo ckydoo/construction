@@ -63,9 +63,16 @@ body {
   .skeleton { @apply relative overflow-hidden rounded bg-slate-200/80 dark:bg-ink-800; }
   .skeleton::after { content:""; @apply absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/60 to-transparent dark:via-white/5; }
 
-  .nav-item { @apply relative flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-ink-600 transition hover:bg-slate-100 hover:text-ink-900 dark:text-slate-400 dark:hover:bg-ink-800 dark:hover:text-white; }
-  .nav-active { @apply bg-slate-100 text-ink-900 dark:bg-ink-800 dark:text-white; }
-  .nav-active::before { content:""; @apply absolute bottom-1.5 left-0 top-1.5 w-0.5 rounded-r bg-brand-500; }
+  .menu-link { @apply flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-[15px] font-medium text-ink-900 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-ink-800; }
+  .menu-link > svg:not(.text-brand-500) { @apply text-ink-600 dark:text-slate-400; }
+  .menu-link-foot { @apply min-h-10 text-sm text-ink-600 dark:text-slate-400; }
+  .menu-link-active { @apply bg-slate-100 font-semibold text-ink-900 dark:bg-ink-800 dark:text-white; }
+  .page-title { @apply text-2xl font-semibold leading-tight tracking-tight text-ink-900 dark:text-white lg:text-[28px]; }
+  /* Under a page title and its tabs, the open page's own heading is a section heading. */
+  .area-page .heading { @apply text-[17px]; }
+  /* The open tab already names a list, so its own title stays for screen readers only. */
+  .area-page .own-title { @apply sr-only; }
+  .area-tabs { scrollbar-width: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -130,7 +137,6 @@ body {
   :where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) .input { min-height: 48px; font-size: 16px; border-radius: var(--mobile-control-radius); }
   :where(.mobile-workspace, .mobile-auth, .mobile-onboarding, .mobile-form-surface) .label { font-size: 14px; }
   .mobile-workspace .card, .mobile-onboarding .card { border-radius: var(--mobile-radius); box-shadow: var(--mobile-elevation); }
-  .mobile-workspace .nav-item { min-height: 44px; font-size: 14px; }
   .mobile-auth .auth-content { align-items: flex-start; padding: 28px 24px max(28px, env(safe-area-inset-bottom)); }
   .mobile-auth button:not(.btn), .mobile-onboarding button, .mobile-form-surface button { min-height: 44px; }
   .mobile-auth h2 { font-size: 26px; }
@@ -147,6 +153,7 @@ body {
 @media (max-width: 639px) {
   .mobile-workspace .workspace-header { gap: 4px; padding-left: 12px; padding-right: 12px; }
   .mobile-workspace .heading { font-size: 24px; }
+  .mobile-workspace .area-page .heading { font-size: 17px; }
   .mobile-workspace .caption { font-size: 13px; }
   .mobile-form-surface .record-form-footer { flex-wrap: wrap; gap: 12px; }
   .mobile-form-surface .record-form-actions { width: 100%; }

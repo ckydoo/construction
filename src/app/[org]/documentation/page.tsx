@@ -93,69 +93,43 @@ function JobFlow() {
 
 /* 2 — An illustrated home screen with numbered, plain-language callouts. */
 function HomeScreen() {
-  const kpis = [
-    ['Jobs running', '6'], ['Money owed to you', '$1.2m'], ['Client money in hand', '$11.0m'],
-    ['Bills to pay', '$0.4m'], ['Queries waiting', '3'],
-  ];
-  const bars = [58, 74, 52, 88, 66, 96, 78];
-  const rowY = [210, 232, 254, 276];
-  const lowY = [358, 380, 402, 424];
-  return <SvgFrame viewBox="0 0 1000 470" label="Illustrated home screen: a five-number strip for jobs running, money owed to you, client money in hand, bills to pay and queries waiting; a money-billed chart; a client-money list; jobs needing chasing; recent work; and the sidebar sections." minWidth={800}>
-    <rect x={0} y={0} width={1000} height={470} className="fill-white dark:fill-ink-900" />
-    <path d="M0 40 H170 V462 A8 8 0 0 1 162 470 H8 A8 8 0 0 1 0 462 Z" className="fill-slate-50 dark:fill-ink-950" />
-    <path d="M8 0 H992 A8 8 0 0 1 1000 8 V40 H0 V8 A8 8 0 0 1 8 0 Z" className="fill-ink-900" />
-    <rect x={16} y={13} width={14} height={14} rx={3} className={C.accent} />
-    <text x={37} y={25} fontSize={13} fontWeight={700} className="fill-white">MYLA</text>
-    <text x={84} y={25} fontSize={9} className="fill-slate-400">ERP</text>
-    <rect x={360} y={9} width={260} height={22} rx={4} className="fill-ink-800" />
-    <text x={372} y={24} fontSize={9} className="fill-slate-400">Search jobs, clients, invoices…</text>
-    <circle cx={940} cy={20} r={7} className="fill-ink-700" />
-    <circle cx={964} cy={20} r={7} className={C.accent} />
-    <line x1={170} y1={40} x2={170} y2={470} strokeWidth={1} className={C.strokeFaint} />
-    <rect x={0} y={58} width={3} height={18} className={C.accent} />
-    <rect x={8} y={56} width={146} height={22} rx={3} className="fill-brand-50 dark:fill-ink-800" />
-    {Array.from({ length: 9 }).map((_, i) => <rect key={i} x={16} y={92 + i * 26} width={i % 3 === 0 ? 96 : 124} height={7} rx={2} className={C.faint} />)}
-    <text x={190} y={68} fontSize={15} fontWeight={600} className={C.text}>Your business today</text>
-    <text x={190} y={84} fontSize={9.5} className={C.muted}>Jobs, money and things needing attention</text>
-    {kpis.map(([label, value], i) => {
-      const x = 190 + i * 160;
-      return <g key={label}>
-        <rect x={x} y={96} width={150} height={52} rx={5} strokeWidth={1} className={C.soft} />
-        <text x={x + 10} y={115} fontSize={8.5} className={C.muted}>{label}</text>
-        <text x={x + 10} y={136} fontSize={15} fontWeight={600} className={C.text}>{value}</text>
-      </g>;
-    })}
-    <rect x={190} y={158} width={390} height={152} rx={5} strokeWidth={1} className={C.box} />
-    <text x={204} y={178} fontSize={10.5} fontWeight={600} className={C.text}>Money billed over time</text>
-    <line x1={204} y1={292} x2={566} y2={292} strokeWidth={1} className={C.strokeFaint} />
-    {bars.map((h, i) => <rect key={i} x={212 + i * 48} y={292 - h} width={26} height={h} rx={2} className={i === 5 ? C.accent : 'fill-slate-300 dark:fill-ink-600'} />)}
-    <rect x={590} y={158} width={390} height={152} rx={5} strokeWidth={1} className={C.box} />
-    <text x={604} y={178} fontSize={10.5} fontWeight={600} className={C.text}>Client money in hand</text>
-    <text x={604} y={194} fontSize={8.5} className={C.muted}>Client</text>
-    <text x={898} y={194} fontSize={8.5} className={C.muted}>Available</text>
-    {rowY.map((y, i) => <g key={y}>
-      <line x1={604} y1={y + 10} x2={966} y2={y + 10} strokeWidth={1} className={C.strokeFaint} />
-      <rect x={604} y={y - 3} width={120 + i * 14} height={6} rx={2} className={C.faint} />
-      <rect x={898} y={y - 3} width={52} height={6} rx={2} className={i === 0 ? C.accent : C.faint} />
+  const menu = ['Home', 'My work', 'Clients & quotes', 'Jobs', 'Buying', 'People', 'Money', 'Reports'];
+  const tasks = ['Remind clients about 2 late invoices', 'Approve 3 time sheets', 'Answer 1 site query'];
+  const figures = [['Clients owe you', '$48,200'], ['You owe suppliers', '$12,900'], ['Received this month', '$31,000']];
+  const jobs: [string, number, string][] = [['House at Borrowdale', 62, 'On time'], ['Shop fit-out, Avondale', 34, 'At risk']];
+  const pin = (n: number, x: number, y: number) => <g key={n}><circle cx={x} cy={y} r={11} className={C.accent} /><text x={x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={700} className="fill-white">{n}</text></g>;
+  return <SvgFrame viewBox="0 0 1000 470" label="Illustrated home screen: the menu on the left, then the things that need you today, three money figures and your jobs." minWidth={800}>
+    <rect x={0} y={0} width={1000} height={470} rx={8} className="fill-slate-50 dark:fill-ink-950" />
+    <path d="M8 0 H190 V470 H8 A8 8 0 0 1 0 462 V8 A8 8 0 0 1 8 0 Z" className="fill-white dark:fill-ink-900" />
+    <line x1={190} y1={0} x2={190} y2={470} strokeWidth={1} className={C.strokeFaint} />
+    <text x={22} y={32} fontSize={15} fontWeight={700} className={C.text}>MYLA</text>
+    <rect x={10} y={50} width={170} height={28} rx={5} className="fill-slate-100 dark:fill-ink-800" />
+    {menu.map((label, i) => <text key={label} x={24} y={69 + i * 32} fontSize={11.5} fontWeight={i ? 400 : 600} className={C.text}>{label}</text>)}
+    <text x={24} y={410} fontSize={11} className={C.muted}>Settings</text>
+    <text x={24} y={438} fontSize={11} className={C.muted}>Help</text>
+    <text x={214} y={38} fontSize={17} fontWeight={600} className={C.text}>Good morning, Tino</text>
+    <rect x={896} y={18} width={80} height={28} rx={5} className={C.accent} /><text x={936} y={36} textAnchor="middle" fontSize={11.5} fontWeight={600} className="fill-ink-900">+ New</text>
+    <text x={214} y={76} fontSize={12} fontWeight={600} className={C.text}>Needs you today</text>
+    <rect x={214} y={88} width={762} height={132} rx={6} strokeWidth={1} className={C.box} />
+    {tasks.map((label, i) => <g key={label}>
+      {i > 0 && <line x1={214} y1={88 + i * 44} x2={976} y2={88 + i * 44} strokeWidth={1} className={C.strokeFaint} />}
+      <text x={232} y={114 + i * 44} fontSize={11.5} fontWeight={600} className={C.text}>{label}</text>
+      <rect x={890} y={98 + i * 44} width={70} height={24} rx={4} strokeWidth={1} className={C.box} /><text x={925} y={114 + i * 44} textAnchor="middle" fontSize={10.5} className={C.text}>Review</text>
     </g>)}
-    <rect x={190} y={320} width={390} height={130} rx={5} strokeWidth={1} className={C.box} />
-    <text x={204} y={340} fontSize={10.5} fontWeight={600} className={C.text}>Needs your attention</text>
-    {lowY.map((y, i) => <g key={y}>
-      <circle cx={210} cy={y - 2} r={3} className={i === 0 ? C.accent : C.faint} />
-      <rect x={222} y={y - 5} width={230 - i * 18} height={6} rx={2} className={C.faint} />
+    {figures.map(([label, value], i) => <g key={label}>
+      <rect x={214 + i * 258} y={238} width={246} height={70} rx={6} strokeWidth={1} className={C.box} />
+      <text x={232 + i * 258} y={262} fontSize={10.5} className={C.muted}>{label}</text>
+      <text x={232 + i * 258} y={290} fontSize={18} fontWeight={600} className={C.text}>{value}</text>
     </g>)}
-    <rect x={590} y={320} width={390} height={130} rx={5} strokeWidth={1} className={C.box} />
-    <text x={604} y={340} fontSize={10.5} fontWeight={600} className={C.text}>What changed today</text>
-    {lowY.map((y, i) => <g key={y}>
-      <circle cx={610} cy={y - 2} r={3} className={i === 0 ? C.accent : C.faint} />
-      <rect x={622} y={y - 5} width={226 - i * 22} height={6} rx={2} className={C.faint} />
+    <text x={214} y={338} fontSize={12} fontWeight={600} className={C.text}>Your jobs</text>
+    <rect x={214} y={350} width={762} height={100} rx={6} strokeWidth={1} className={C.box} />
+    <line x1={214} y1={400} x2={976} y2={400} strokeWidth={1} className={C.strokeFaint} />
+    {jobs.map(([label, done, state], i) => <g key={label}>
+      <text x={232} y={380 + i * 50} fontSize={11.5} fontWeight={600} className={C.text}>{label}</text>
+      <rect x={560} y={373 + i * 50} width={200} height={6} rx={3} className={C.faint} /><rect x={560} y={373 + i * 50} width={done * 2} height={6} rx={3} className="fill-ink-900 dark:fill-white" />
+      <text x={958} y={380 + i * 50} textAnchor="end" fontSize={11} className={C.muted}>{state}</text>
     </g>)}
-    <circle cx={966} cy={88} r={11} className={C.accent} /><text x={966} y={92} textAnchor="middle" fontSize={11} fontWeight={700} className="fill-white">1</text>
-    <circle cx={566} cy={170} r={11} className={C.accent} /><text x={566} y={174} textAnchor="middle" fontSize={11} fontWeight={700} className="fill-white">2</text>
-    <circle cx={966} cy={170} r={11} className={C.accent} /><text x={966} y={174} textAnchor="middle" fontSize={11} fontWeight={700} className="fill-white">3</text>
-    <circle cx={566} cy={332} r={11} className={C.accent} /><text x={566} y={336} textAnchor="middle" fontSize={11} fontWeight={700} className="fill-white">4</text>
-    <circle cx={966} cy={332} r={11} className={C.accent} /><text x={966} y={336} textAnchor="middle" fontSize={11} fontWeight={700} className="fill-white">5</text>
-    <circle cx={152} cy={52} r={11} className={C.accent} /><text x={152} y={56} textAnchor="middle" fontSize={11} fontWeight={700} className="fill-white">6</text>
+    {pin(1, 976, 88)}{pin(2, 976, 238)}{pin(3, 976, 350)}{pin(4, 190, 64)}{pin(5, 896, 18)}
     <rect x={0.5} y={0.5} width={999} height={469} rx={8} fill="none" strokeWidth={1} className={C.strokeFaint} />
   </SvgFrame>;
 }
@@ -242,16 +216,15 @@ const EVERYDAY: { title: string; icon: string; blurb: string; steps: Step[] }[] 
 ];
 
 const MODULE_MAP = [
-  { group: 'Overview', icon: 'LayoutDashboard', holds: 'Your decisions, day at a glance and this guide', items: [{ label: 'My work', href: 'my-work' }, { label: 'Dashboard', href: 'dashboard' }, { label: 'Documentation', href: 'documentation' }] },
-  { group: 'Clients & quotes', icon: 'Handshake', holds: 'Clients, enquiries, quotes and tenders', items: [{ label: 'Clients', href: 'm/clients' }, { label: 'Enquiries & leads', href: 'm/leads' }, { label: 'Quotations', href: 'm/estimates' }, { label: 'Tenders & bids', href: 'm/bids' }] },
-  { group: 'Jobs & sites', icon: 'HardHat', holds: 'Jobs, tasks, approvals, files and site diaries', items: [{ label: 'Jobs & projects', href: 'm/projects' }, { label: 'Job tasks & programme', href: 'm/tasks' }, { label: 'Site queries', href: 'm/rfis' }, { label: 'Drawing approvals', href: 'm/submittals' }, { label: 'Document library', href: 'library' }, { label: 'Site diaries', href: 'm/dailyLogs' }] },
-  { group: 'Materials & suppliers', icon: 'Truck', holds: 'Suppliers, orders, deliveries, stock and payment checks', items: [{ label: 'Suppliers', href: 'm/vendors' }, { label: 'Orders to suppliers', href: 'm/purchaseOrders' }, { label: 'Delivery notes', href: 'm/goodsReceipts' }, { label: 'Three-way match', href: 'three-way-match' }, { label: 'Stock & materials', href: 'm/inventory' }] },
-  { group: 'Staff & wages', icon: 'UsersRound', holds: 'Staff, time sheets, payroll and trade certificates', items: [{ label: 'Staff & workers', href: 'm/employees' }, { label: 'Time sheets', href: 'm/timesheets' }, { label: 'Payroll & payslips', href: 'm/payRuns' }, { label: 'Trade certificates', href: 'm/certifications' }] },
-  { group: 'Safety & quality', icon: 'ShieldCheck', holds: 'Incidents, site checks and rework', items: [{ label: 'Incidents & near misses', href: 'm/incidents' }, { label: 'Site checks', href: 'm/inspections' }, { label: 'Faults & rework', href: 'm/ncrs' }] },
-  { group: 'Money & invoices', icon: 'CreditCard', holds: 'Client money, invoices, certificates and budgets', items: [{ label: 'Client wallets', href: 'wallets' }, { label: 'Client invoices', href: 'm/arInvoices' }, { label: 'Payment certificates', href: 'm/paymentApps' }, { label: 'Job budgets & costs', href: 'm/budgets' }] },
-  { group: 'Reports & extras', icon: 'BarChart3', holds: 'Ready-made lists, downloads and job margin', items: [{ label: 'Reports', href: 'reports' }, { label: 'Job profitability', href: 'profitability' }] },
-  { group: 'Specialist modules', icon: 'Layers', holds: 'Only for property developers, plant hire and industrial handover', items: [{ label: 'Stands & unit sales', href: 'm/units' }, { label: 'Leases & rentals', href: 'm/rentalContracts' }, { label: 'Handover packs', href: 'm/commissioning' }] },
-  { group: 'Settings', icon: 'Settings', holds: 'Company details, sections and people', items: [{ label: 'Settings', href: 'settings' }] },
+  { group: 'Home', icon: 'Home', holds: 'What needs you today, your money and your jobs', items: [{ label: 'Home', href: 'dashboard' }] },
+  { group: 'My work', icon: 'Inbox', holds: 'Everything waiting for you to approve, answer or finish', items: [{ label: 'My work', href: 'my-work' }] },
+  { group: 'Clients & quotes', icon: 'Handshake', holds: 'Clients, enquiries, quotations and tenders', items: [{ label: 'Clients', href: 'm/clients' }, { label: 'Quotations', href: 'm/estimates' }, { label: 'Enquiries', href: 'm/leads' }, { label: 'Tenders', href: 'm/bids' }] },
+  { group: 'Jobs', icon: 'HardHat', holds: 'Jobs, tasks, files, work reports, safety and quality', items: [{ label: 'All jobs', href: 'm/projects' }, { label: 'Tasks', href: 'm/tasks' }, { label: 'Work reports', href: 'm/dailyLogs' }, { label: 'Files', href: 'library' }, { label: 'Site queries', href: 'm/rfis' }, { label: 'Safety', href: 'm/incidents' }, { label: 'Quality', href: 'm/inspections' }] },
+  { group: 'Buying', icon: 'ShoppingCart', holds: 'Orders, suppliers, deliveries, stock and plant', items: [{ label: 'Orders', href: 'm/purchaseOrders' }, { label: 'Suppliers', href: 'm/vendors' }, { label: 'Deliveries', href: 'm/goodsReceipts' }, { label: 'Bill checking', href: 'three-way-match' }, { label: 'Stock', href: 'm/inventory' }] },
+  { group: 'People', icon: 'Users', holds: 'Staff, time sheets, leave, wages and certificates', items: [{ label: 'Staff', href: 'm/employees' }, { label: 'Time sheets', href: 'm/timesheets' }, { label: 'Wages', href: 'm/payRuns' }, { label: 'Certificates', href: 'm/certifications' }] },
+  { group: 'Money', icon: 'Wallet', holds: 'Invoices, bills, payments, job costs and client wallets', items: [{ label: 'Client invoices', href: 'm/arInvoices' }, { label: 'Supplier bills', href: 'm/apBills' }, { label: 'Payments', href: 'm/payments' }, { label: 'Job costs', href: 'profitability' }, { label: 'Client wallets', href: 'wallets' }] },
+  { group: 'Reports', icon: 'BarChart3', holds: 'Ready-made lists and downloads', items: [{ label: 'Reports', href: 'reports' }] },
+  { group: 'Settings', icon: 'Settings', holds: 'Company details, sections, people and billing', items: [{ label: 'Settings', href: 'settings' }, { label: 'Users', href: 'users' }] },
 ];
 
 const GLOSSARY: [string, string][] = [
@@ -307,7 +280,7 @@ const TIER_HELP: Record<string, string> = {
   ENTERPRISE: 'Largest groups and connections',
 };
 const SPECIAL_LINKS: Record<string, { label: string; href: string }[]> = {
-  dashboard: [{ label: 'My work', href: 'my-work' }, { label: 'Dashboard', href: 'dashboard' }, { label: 'Documentation', href: 'documentation' }],
+  dashboard: [{ label: 'My work', href: 'my-work' }, { label: 'Home', href: 'dashboard' }, { label: 'Documentation', href: 'documentation' }],
   company: [{ label: 'Settings', href: 'settings' }],
   scheduling: [{ label: 'Job tasks & programme', href: 'm/tasks' }],
   documents: [{ label: 'Document library', href: 'library' }],
@@ -489,16 +462,15 @@ export default function DocumentationPage() {
         <HomeScreen />
         <div className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
           {[
-            [1, 'The five numbers', 'Jobs running, money owed to you, client money, bills to pay and queries waiting.'],
-            [2, 'Money billed', 'A simple picture of what you have invoiced each month.'],
-            [3, 'Client money in hand', 'What each client has paid in advance, ready to put on their jobs.'],
-            [4, 'Needs your attention', 'Late payments, unanswered questions and jobs falling behind.'],
-            [5, 'What changed today', 'Who added or changed a record, so nothing quietly disappears.'],
-            [6, 'Sidebar sections', 'Only the parts of MYLA switched on for your company appear here.'],
-            [7, 'Top bar currency & menus', 'Pick a personal display currency from the top bar; click away or press Escape to close any open top-bar menu. Reports and saved records keep their own currency.'],
-            [8, 'My work', 'Approvals, late answers and open safety or quality actions come to one queue. Approve, reject or close from the card; the status change is guarded and audited.'],
-            [9, 'Job profitability', 'See each job’s revised contract, actual cost, forecast final cost, margin, billing position and cash gap in one read-only cockpit.'],
-            [10, 'Three-way match', 'Compare purchase orders, delivery notes and supplier bills. Duplicate invoices, missing links and price variances are held before payment.'],
+            [1, 'Needs you today', 'Up to five things waiting for you, the most urgent first. See all my work opens the full list.'],
+            [2, 'Your money', 'What clients owe you, what you owe suppliers and what came in this month.'],
+            [3, 'Your jobs', 'Work done, money spent and whether each job is on time.'],
+            [4, 'The menu', 'Eight links at most. Everything else is a tab inside them, and you only see what your role and company use.'],
+            [5, 'New', 'Start a job, invoice, order or time sheet from any page.'],
+            [6, 'Your account', 'Your name at the foot of the menu, or More on a phone. Pick the currency you see and light or dark colours, or sign out. Reports and saved records keep their own currency.'],
+            [7, 'My work', 'Approvals, late invoices, unanswered questions and open safety or quality actions in one list. Every approval is recorded under your name.'],
+            [8, 'Job profitability', 'See each job’s revised contract, actual cost, forecast final cost, margin, billing position and cash gap in one read-only cockpit.'],
+            [9, 'Three-way match', 'Compare purchase orders, delivery notes and supplier bills. Duplicate invoices, missing links and price variances are held before payment.'],
           ].map(([n, t, d]) => <div key={n} className="flex items-start gap-2.5">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-500 text-xs font-bold text-white">{n}</span>
             <div><p className="text-[12px] font-semibold text-ink-900 dark:text-white">{t}</p><p className="caption">{d}</p></div>
@@ -577,7 +549,7 @@ export default function DocumentationPage() {
       <p className="caption">Full wording rules live in <code className="rounded bg-slate-100 px-1 py-0.5 text-xs dark:bg-ink-800">TERMINOLOGY.md</code> in the project.</p>
     </Section>
 
-    <Section id="find" title="Where to find things" kicker="The sidebar is built from the sections switched on for your company. Every list works the same way: search, filter, open a record, attach a file, print or download.">
+    <Section id="find" title="Where to find things" kicker="The menu shows only the sections switched on for your company and your role. Every list works the same way: search, filter, open a record, attach a file, print or download.">
       <Card className="overflow-x-auto">
         <table className="w-full min-w-[640px]">
           <thead><tr className="border-b divider bg-slate-50 dark:bg-ink-950/40">
@@ -607,7 +579,7 @@ export default function DocumentationPage() {
         </Card>)}
       </div>
       <div className="flex flex-wrap gap-2 pt-1">
-        <Link href={`/${org}/dashboard`} className="btn-primary btn-md">Open my dashboard <Lucide.ArrowRight size={15} /></Link>
+        <Link href={`/${org}/dashboard`} className="btn-primary btn-md">Go to Home <Lucide.ArrowRight size={15} /></Link>
         <Link href={`/${org}/reports`} className="btn-outline btn-md">See reports</Link>
         <Link href={`/${org}/wallets`} className="btn-outline btn-md">Client money</Link>
         <Link href={`/${org}/settings`} className="btn-outline btn-md">Settings</Link>

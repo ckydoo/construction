@@ -105,7 +105,7 @@ export default function SettingsPage(){
   if(isLoading) return <div className="space-y-4"><Skeleton className="h-10 w-1/3"/><Skeleton className="h-96"/></div>;
   if(!caps.includes('settings.view')) return <Card><EmptyState icon="ShieldCheck" title="Settings are restricted" description={`Your role (${ROLES.find(r=>r.id===meta?.role)?.label || statusLabel(meta?.role)}) can use the everyday sections but cannot change settings. Ask an owner or administrator if you need a different role.`}/></Card>;
   return <div className="space-y-4">
-    <div><h1 className="heading">{usersPage?'Users & roles':'Settings'}</h1><p className="caption mt-1">{usersPage?'Manage your team, invitations and workspace access.':'Company details, enabled sections, and your data.'}</p></div>
+    <div><h1 className="own-title heading">{usersPage?'Users & roles':'Settings'}</h1><p className="caption mt-1">{usersPage?'Manage your team, invitations and workspace access.':'Company details, enabled sections, and your data.'}</p></div>
     {!usersPage&&<div className="hidden lg:block"><Tabs tabs={visibleTabs} active={tab} onChange={setTab}/></div>}
     {!usersPage&&!mobileSection&&<nav aria-label="Settings sections" className="grid gap-3 lg:hidden">
       {visibleTabs.map(t=>{

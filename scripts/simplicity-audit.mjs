@@ -48,25 +48,29 @@ try {
   });
 
   await check('Sidebar uses plain labels', async () => {
-    const sidebar = await page.locator('aside nav').innerText();
-    assert(sidebar.includes('Document library'), 'Document library missing from sidebar');
-    assert(sidebar.includes('Drawing approvals'), 'Drawing approvals missing from sidebar');
+    const jobs = await page.locator('aside nav a', { hasText: 'Jobs' }).first();
+    await jobs.click();
+    const tabs = page.getByRole('navigation', { name: 'Jobs pages' });
+    await tabs.waitFor({ timeout: 30000 });
+    const sidebar = `${await page.locator('aside nav').first().innerText()}\n${await tabs.innerText()}`;
+    assert(sidebar.includes('Files'), 'Files missing from the Jobs tabs');
+    assert(sidebar.includes('Queries & drawings'), 'Queries & drawings missing from the Jobs tabs');
     assert(!/Drawings for approval|Drawings & documents|Documents & drawings/.test(sidebar), 'old document wording remains in sidebar');
     assert(!/Document register/.test(sidebar), 'raw document register remains in sidebar');
-    return 'library + approvals, no jargon';
+    return 'files + queries, no jargon';
   });
 
   await check('Specialist modules have their own catalogue group', async () => {
     const meta = await (await page.request.get(`${BASE}/api/${ORG}/meta?scope=settings`)).json();
     const specialist = (meta.modules || []).filter(m => m.group === 'Specialist modules');
     assert(specialist.length >= 4, `expected specialist modules in one group, got ${specialist.length}`);
-    const sidebar = await page.locator('aside nav').innerText();
+    const sidebar = await page.locator('aside nav').first().innerText();
     assert(!sidebar.includes('Specialist modules'), 'empty specialist group clutters the demo sidebar');
     return `${specialist.length} specialist sections grouped, hidden when off`;
   });
 
   await check('Unused demo specialist modules are hidden', async () => {
-    const sidebar = await page.locator('aside nav').innerText();
+    const sidebar = await page.locator('aside nav').first().innerText();
     assert(!/Stands & unit sales|Leases & rentals|Handover packs/.test(sidebar), 'specialist module leaked into demo sidebar');
     return 'disabled for Kestrel Ridge';
   });
@@ -75,7 +79,7 @@ try {
     await page.getByTestId('nav-library').click();
     await page.waitForURL(new RegExp(`/${ORG}/library`), { timeout: 30000 });
     await page.getByTestId('library-page').waitFor({ timeout: 30000 });
-    assert((await page.locator('h1').first().innerText()).trim() === 'Document library', 'library heading incorrect');
+    assert((await page.getByTestId('library-page').locator('h1').first().innerText()).trim() === 'Document library', 'library heading incorrect');
     const text = await page.getByTestId('library-page').innerText();
     assert(text.includes('One place for files'), 'plain-language library description missing');
     return 'file-first library';
@@ -87,7 +91,7 @@ try {
     assert((await link.getAttribute('href')) === `/${ORG}/m/documents`, 'library register link points to wrong page');
     await link.click();
     await page.waitForURL(new RegExp(`/${ORG}/m/documents`), { timeout: 30000 });
-    assert((await page.locator('h1').first().innerText()).trim() === 'Document register', 'register heading incorrect');
+    assert((await page.locator('main h1.heading').first().textContent()).trim() === 'Document register', 'register heading incorrect');
     return 'one click, no dead end';
   });
 

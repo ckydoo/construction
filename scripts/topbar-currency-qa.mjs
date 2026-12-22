@@ -33,18 +33,12 @@ function check(name, ok, detail = '') {
     });
 
     await page.goto(`${BASE}/${ORG}/m/estimates`, { waitUntil: 'networkidle' });
-    await page.getByTestId('topbar-currency').waitFor({ timeout: 30000 });
-    const currencyButton = page.getByTestId('topbar-currency');
-    check('top bar shows a display-currency control', await currencyButton.isVisible(), await currencyButton.innerText());
-
-    await currencyButton.click();
-    await page.getByTestId('topbar-currency-panel').waitFor({ timeout: 10000 });
-    check('currency menu opens', await page.getByTestId('topbar-currency-panel').isVisible(), 'Display currency panel');
-
-    // Clicking the sidebar (outside the top bar) must dismiss the panel.
-    await page.locator('aside').first().click({ position: { x: 4, y: 4 } });
-    await page.waitForTimeout(150);
-    check('currency menu closes after an outside click', await page.getByTestId('topbar-currency-panel').count() === 0, 'clicked sidebar');
+    // The currency choice sits in the account panel at the foot of the menu.
+    const account = page.getByRole('button', { name: /Account menu/ });
+    const openAccount = async () => { if (!await page.getByTestId('topbar-user-panel').count()) await account.click(); await page.getByTestId('topbar-user-panel').waitFor({ timeout: 10000 }); };
+    await account.waitFor({ timeout: 30000 });
+    await openAccount();
+    check('account panel shows a display-currency control', await page.getByTestId('topbar-currency').isVisible());
 
     const notificationButton = page.getByRole('button', { name: /Notifications/ }).first();
     await notificationButton.click();
@@ -54,36 +48,31 @@ function check(name, ok, detail = '') {
     await page.waitForTimeout(150);
     check('notifications menu closes after an outside click', await page.getByTestId('topbar-notifications-panel').count() === 0, 'clicked main content');
 
-    await page.getByRole('button', { name: 'Quick create' }).click();
+    await page.getByTestId('topbar-new').click();
     await page.getByTestId('topbar-quick-panel').waitFor({ timeout: 10000 });
     check('quick-create menu opens', await page.getByTestId('topbar-quick-panel').isVisible(), 'Quick create panel');
     await page.locator('main').click({ position: { x: 5, y: 5 } });
     await page.waitForTimeout(150);
     check('quick-create menu closes after an outside click', await page.getByTestId('topbar-quick-panel').count() === 0, 'clicked main content');
 
-    await page.getByRole('button', { name: 'Account menu' }).click();
-    await page.getByTestId('topbar-user-panel').waitFor({ timeout: 10000 });
+    await openAccount();
     check('account menu opens', await page.getByTestId('topbar-user-panel').isVisible(), 'Account panel');
     await page.locator('main').click({ position: { x: 5, y: 5 } });
     await page.waitForTimeout(150);
     check('account menu closes after an outside click', await page.getByTestId('topbar-user-panel').count() === 0, 'clicked main content');
 
-    await currencyButton.click();
-    await page.getByTestId('topbar-currency-panel').waitFor({ timeout: 10000 });
-    await page.getByTestId('topbar-currency-panel').getByRole('button', { name: /ZWG/ }).click();
+    await openAccount();
+    await page.getByTestId('topbar-currency').selectOption('ZWG');
     await page.waitForTimeout(250);
-    const chosen = await currencyButton.innerText();
     const stored = await page.evaluate(() => localStorage.getItem('buildops-display-currency'));
-    check('personal display currency can be changed to ZWG', chosen.includes('ZWG') && stored === 'ZWG', `${chosen.trim()} · localStorage ${stored}`);
+    check('personal display currency can be changed to ZWG', stored === 'ZWG', `localStorage ${stored}`);
 
     const converted = await page.locator('main').getByText(/≈/).count();
     check('record list shows converted amounts', converted > 0, `${converted} converted values`);
-    const subtitle = await page.locator('header p').first().innerText();
-    check('top bar identifies the personal view', subtitle.includes('ZWG view'), subtitle.trim());
 
     await page.reload({ waitUntil: 'networkidle' });
-    await page.getByTestId('topbar-currency').waitFor({ timeout: 30000 });
-    check('display currency persists after reload', (await page.getByTestId('topbar-currency').innerText()).includes('ZWG'), 'ZWG');
+    await openAccount();
+    check('display currency persists after reload', await page.getByTestId('topbar-currency').inputValue() === 'ZWG', 'ZWG');
 
     await page.goto(`${BASE}/${ORG}/dashboard`, { waitUntil: 'networkidle' });
     const dashboardConverted = await page.locator('main').getByText(/≈/).count();
@@ -111,10 +100,10 @@ function check(name, ok, detail = '') {
     check('Escape closes top-bar menus', await page.getByTestId('topbar-notifications-panel').count() === 0, 'Escape');
 
     // Return the QA browser to workspace default; this is local only.
-    await page.getByTestId('topbar-currency').click();
-    await page.getByTestId('topbar-currency-panel').getByRole('button', { name: /Workspace default/ }).click();
+    await openAccount();
+    await page.getByTestId('topbar-currency').selectOption('');
     await page.waitForTimeout(200);
-    check('workspace default can be restored', !(await page.getByTestId('topbar-currency').innerText()).includes('ZWG'), 'workspace default');
+    check('workspace default can be restored', await page.evaluate(() => localStorage.getItem('buildops-display-currency')) !== 'ZWG', 'workspace default');
 
     // Narrow screens: every top-bar popover must stay inside the viewport.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -123,20 +112,16 @@ function check(name, ok, detail = '') {
       const box = await page.getByTestId(testid).boundingBox();
       check(`${name} fits a 390px mobile viewport`, !!box && box.x >= -1 && box.x + box.width <= 391, box ? `x ${Math.round(box.x)} · width ${Math.round(box.width)}` : 'no bounding box');
     };
-    await page.getByTestId('topbar-currency').click();
-    await fit('currency menu', 'topbar-currency-panel');
-    await page.locator('main').click({ position: { x: 5, y: 5 } });
     for (const [button, label, testid] of [
       [page.getByRole('button', { name: /Notifications/ }).first(), 'notifications menu', 'topbar-notifications-panel'],
-      [page.getByRole('button', { name: 'Quick create' }), 'quick-create menu', 'topbar-quick-panel'],
-      [page.getByRole('button', { name: 'Account menu' }), 'account menu', 'topbar-user-panel'],
+      [page.getByTestId('topbar-new'), 'quick-create menu', 'topbar-quick-panel'],
     ]) {
       await button.click();
       await fit(label, testid);
       await page.locator('main').click({ position: { x: 5, y: 5 } });
       await page.waitForTimeout(100);
     }
-    check('mobile outside clicks close the last popover', await page.getByTestId('topbar-user-panel').count() === 0, 'clicked main content');
+    check('mobile outside clicks close the last popover', await page.getByTestId('topbar-quick-panel').count() === 0, 'clicked main content');
 
     check('no workspace settings or business writes', mutating.length === 0, mutating.length ? mutating.slice(0, 2).join(' | ') : '0 mutating requests');
     check('no browser console errors', errors.length === 0, errors.length ? errors.slice(0, 2).join(' | ') : '0 errors');

@@ -1,155 +1,124 @@
 'use client';
-import { useState } from 'react';
-import { actionLabel, statusLabel } from '@/lib/labels';
-import { RESOURCE_MAP } from '@/lib/resources';
+/* Home: what needs you today, money in and out, and your jobs. Nothing else. */
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { canRead, isExternal, canWrite } from '@/lib/catalog';
 import { apiGet, orgApi } from '@/lib/client';
-import { num, ago, pct, money } from '@/lib/format';
-import { resourceFullyEnabled, moduleEnabled, hrefVisible, auditResourceVisible } from '@/lib/module-visibility';
-import { Button, Card, CardHead, Icon, Badge, Skeleton, EmptyState, ProgressBar, TableSkeleton } from '@/components/ui';
-import { BarChart, DonutChart } from '@/components/Charts';
+import { num, pct } from '@/lib/format';
+import { toBase } from '@/lib/currency';
+import { resourceFullyEnabled, moduleEnabled, hrefVisible } from '@/lib/module-visibility';
+import { Button, Card, Icon, Badge, Skeleton, EmptyState } from '@/components/ui';
 import EmailVerificationReminder from '@/components/EmailVerificationReminder';
 import QuickstartCard from '@/components/QuickstartCard';
 import { useDisplayCurrency, useDisplayMoney } from '@/components/DisplayCurrencyProvider';
-import {MobileActionTile} from '@/components/MobileDesign';
 import { usePlatformPublic } from '@/lib/use-platform-public';
-import { activityText } from '@/lib/activity-text';
+import { homeTasks, type HomeTask } from '@/lib/my-work';
+import { jobStatus } from '@/lib/job-status';
 
-const resourceName=(id?:string)=>id?(RESOURCE_MAP[id]?.label||statusLabel(id[0].toUpperCase()+id.slice(1))):'Company';
+type OV = { kpis:Record<string,number>; projects:any[]; attention:any[]; counts:Record<string,number>; currency:string };
+/** Up to this many jobs are all listed. Above it, Home lists the ones to watch. */
+const LIST_ALL_JOBS=5;
+const TASKS_SHOWN=5;
+/** Already covered by My work or the late invoice line, in the same words. */
+const COVERED=new Set(['Site queries','Variations','Safety','Time sheets','Invoices','Wallets','All clear']);
 
-type OV = { kpis:Record<string,number>; wallets:{clientId:string;clientName:string;balance:number;currency:string}[]; projects:any[]; revenueSeries:{label:string;value:number}[]; costBreakdown:{label:string;value:number}[]; attention:any[]; notifications:any[]; audit:any[]; counts:Record<string,number>; currency:string };
-
-// Cells grow to fill their row, so any number of figures leaves no blank space.
-const KPI_CELL='min-w-0 flex-1 basis-[calc(50%-1px)] bg-white p-4 sm:basis-[calc(33%-1px)] xl:basis-0 dark:bg-ink-900';
-
-function Kpi({label,value,sub,loading}:{label:string;value:string;sub?:string;loading?:boolean}){
-  if(loading) return <div className={KPI_CELL}><Skeleton className="mb-3 h-3 w-1/3"/><Skeleton className="mb-2 h-6 w-1/2"/><Skeleton className="h-3 w-2/3"/></div>;
-  return <div className={KPI_CELL}>
-    <p className="text-xs font-semibold uppercase tracking-wide muted">{label}</p>
-    <p className="mt-1.5 truncate text-[20px] font-semibold tabular-nums tracking-tight text-ink-900 dark:text-white">{value}</p>
-    {sub&&<p className="caption mt-0.5">{sub}</p>}
-  </div>;
+function greeting(name:string){ const h=new Date().getHours(); return `Good ${h<12?'morning':h<17?'afternoon':'evening'}${name?`, ${name}`:''}`; }
+function Section({title,link,href,children,testId}:{title:string;link?:string;href?:string;children:React.ReactNode;testId?:string}){
+  return <section data-testid={testId} className="space-y-3"><div className="flex items-baseline justify-between gap-4"><h2 className="text-[17px] font-semibold text-ink-900 dark:text-white">{title}</h2>{link&&href&&<Link href={href} className="shrink-0 text-sm font-semibold text-brand-800 hover:underline dark:text-brand-300">{link}</Link>}</div>{children}</section>;
+}
+function Figure({label,value,note,late,href,phone=true,testId}:{label:string;value:string;note?:string;late?:boolean;href?:string;phone?:boolean;testId?:string}){
+  const body=<><p className="text-[13px] muted sm:text-sm">{label}</p><p className="mt-1 truncate text-[21px] font-semibold tabular-nums tracking-tight text-ink-900 dark:text-white sm:text-[26px]">{value}</p>{note&&<p className={`mt-0.5 text-[13px] sm:text-sm ${late?'font-semibold text-red-700 dark:text-red-300':'muted'}`}>{note}</p>}</>;
+  const cls=`card min-w-0 flex-1 p-3.5 sm:min-w-[200px] sm:px-5 sm:py-[18px] ${phone?'':'hidden sm:block'}`;
+  return href?<Link href={href} data-testid={testId} className={`${cls} card-hover`}>{body}</Link>:<div data-testid={testId} className={cls}>{body}</div>;
 }
 
 export default function DashboardPage(){
   const formatMoney=useDisplayMoney(); const display=useDisplayCurrency();
   const {org}=useParams<{org:string}>(); const {demo}=usePlatformPublic();
-  const [period,setPeriod]=useState<'3'|'6'>('6');
   const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta')),staleTime:30_000});
   const dashboardDataAllowed=!!meta && meta.billing?.access!==false;
-  const {data,isLoading,isFetching,refetch}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview')),enabled:dashboardDataAllowed});
+  const {data,isLoading}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview')),enabled:dashboardDataAllowed});
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
   const mod=(id:string)=>moduleEnabled(config,id);
   // The API already leaves out what a role may not read. Hide those figures too:
   // a site supervisor should not be told the company has invoiced nothing.
   const role=meta?.role||'';
-  const showFinance=mod('finance')&&canRead(role,'arInvoices');
-  const showWallets=mod('wallets')&&canRead(role,'arInvoices');
-  // Starter workspaces do not have procurement/ordering switched on. Asking for
-  // three-way match data before those sections exist produces a forbidden 403
-  // and a noisy console error on an otherwise clean first-run dashboard.
-  const outside=isExternal(role);
-  const showProfitability=!outside&&mod('reports')&&on('projects');
+  const outside=isExternal(role), client=role==='CLIENT_EXTERNAL';
+  const reads=(id:string)=>on(id)&&canRead(role,id);
+  const showFinance=mod('finance')&&reads('arInvoices');
+  const showPayables=!outside&&reads('apBills');
+  const showReceipts=!outside&&reads('payments');
+  const showWallets=client&&mod('wallets')&&canRead(role,'arInvoices');
+  // Ask only for what this company has switched on; anything else answers 403.
+  const showProfitability=!outside&&mod('reports')&&on('projects')&&canRead(role,'projects');
   const showThreeWay=!outside&&mod('procurement')&&mod('finance')&&on('purchaseOrders')&&on('apBills')&&canRead(role,'purchaseOrders')&&canRead(role,'apBills');
-  const {data:workQueue}:any=useQuery({queryKey:['work-items',org],queryFn:()=>apiGet(orgApi(org,'work-items')),staleTime:30_000,enabled:dashboardDataAllowed&&mod('dashboard')});
+  const {data:work}:any=useQuery({queryKey:['work-items',org],queryFn:()=>apiGet(orgApi(org,'work-items')),staleTime:30_000,enabled:dashboardDataAllowed&&!outside&&mod('dashboard')});
   const {data:profitability}:any=useQuery({queryKey:['profitability',org],queryFn:()=>apiGet(orgApi(org,'profitability')),staleTime:60_000,enabled:dashboardDataAllowed&&showProfitability});
   const {data:threeWay}:any=useQuery({queryKey:['three-way-match',org],queryFn:()=>apiGet(orgApi(org,'three-way-match')),staleTime:60_000,enabled:dashboardDataAllowed&&showThreeWay});
-  const showJobs=on('projects')||on('estimates');
-  const k=data?.kpis; const series=(data?.revenueSeries||[]).slice(-Number(period));
+  const k=data?.kpis; const base=data?.currency||'USD';
   const totalRecords=Object.entries(data?.counts||{}).filter(([k])=>on(k)).reduce((a,[,b])=>a+Number(b||0),0);
-  const base=data?.currency||'USD';
-  const glance=[['Staff','employees'],['Jobs','projects'],['Clients','clients'],['Plant','equipment'],['Invoices','arInvoices'],['Time sheets','timesheets'],['Site queries','rfis'],['Incidents','incidents']].filter(([,key])=>on(key));
-  const attention=(data?.attention||[]).filter((a:any)=>hrefVisible(a.href,config));
-  const audit=(data?.audit||[]).filter((a:any)=>auditResourceVisible(a.resource,config));
-  const attentionCount=attention.filter((a:any)=>a.kind!=='All clear').length;
-  // Clients and subcontractors read this page from their own side.
-  const client=role==='CLIENT_EXTERNAL';
-  const jobLabel=client?'Your jobs':outside?'Jobs you are on':'Jobs running';
   const empty=!isLoading&&!!data&&totalRecords===0;
-  const projects=(data?.projects||[]).filter(()=>on('projects'));
-  if(metaError)return <div className="space-y-4"><h1 className="heading">Dashboard</h1><Card className="p-5"><p role="alert">Workspace access could not be loaded. Please try again.</p><Button onClick={()=>reloadMeta()}>Retry</Button></Card></div>;
-  if(!meta)return <div className="space-y-4"><h1 className="heading">Dashboard</h1><p className="muted">Loading workspace access…</p></div>;
-  if(!dashboardDataAllowed)return <div className="space-y-4"><h1 className="heading">Dashboard</h1><Card className="p-5 space-y-3"><h2 className="font-semibold">Your workspace is ready</h2><p className="text-sm muted">Workspace data and editing are unavailable until subscription access is active. Your data has not been deleted.</p>{['OWNER','ADMIN'].includes(meta.role)?<Link className="btn-primary btn-md" href={`/${org}/billing`}>Review subscription</Link>:<p className="text-sm muted">Ask your company Owner or Admin to review the subscription.</p>}</Card></div>;
-  return <div className="space-y-4">
+  if(metaError)return <div className="space-y-4"><h1 className="page-title">Home</h1><Card className="p-5"><p role="alert">Workspace access could not be loaded. Please try again.</p><Button onClick={()=>reloadMeta()}>Retry</Button></Card></div>;
+  if(!meta)return <div className="space-y-4"><h1 className="page-title">Home</h1><p className="muted">Loading workspace access…</p></div>;
+  if(!dashboardDataAllowed)return <div className="space-y-4"><h1 className="page-title">Home</h1><Card className="p-5 space-y-3"><h2 className="font-semibold">Your workspace is ready</h2><p className="text-sm muted">Workspace data and editing are unavailable until subscription access is active. Your data has not been deleted.</p>{['OWNER','ADMIN'].includes(meta.role)?<Link className="btn-primary btn-md" href={`/${org}/billing`}>Review subscription</Link>:<p className="text-sm muted">Ask your company Owner or Admin to review the subscription.</p>}</Card></div>;
+
+  const attention=(data?.attention||[]).filter((a:any)=>a.kind!=='All clear'&&hrefVisible(a.href,config)&&(outside||!COVERED.has(a.kind)));
+  const tasks:HomeTask[]=[
+    ...(outside||!data?[]:homeTasks({items:work?.items||[],base,format:formatMoney,toBase:(n,c)=>display.config?toBase(n,c,display.config):n,
+      late:work?.lateInvoices||[]})),
+    ...(threeWay?.summary?.blocked>0?[{key:'three-way',icon:'ClipboardCheck',title:`Check ${num(threeWay.summary.blocked)} payment hold${threeWay.summary.blocked===1?'':'s'}`,detail:'The order, delivery and bill do not agree',button:'Review',href:'/three-way-match'}]:[]),
+    ...attention.map((a:any)=>({key:a.kind,icon:a.tone==='red'?'TriangleAlert':'Info',title:a.title,detail:a.detail,button:'Open',href:a.href})),
+  ];
+  const tasksLoading=isLoading||(!outside&&mod('dashboard')&&!work);
+  const costs=new Map<string,any>((profitability?.jobs||[]).map((j:any)=>[j.id,j]));
+  const jobs=(on('projects')?data?.projects||[]:[]).map((p:any)=>({...p,cost:costs.get(p.id),state:jobStatus(p,costs.get(p.id))}));
+  const many=jobs.length>LIST_ALL_JOBS;
+  const listed=many?[...jobs].sort((a,b)=>a.state.rank-b.state.rank||b.contractValue-a.contractValue).slice(0,3):jobs;
+  const today=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).replace(',','');
+  return <div className="mx-auto max-w-[1128px] space-y-7">
     <EmailVerificationReminder userId={meta?.user?.id} email={meta?.user?.email} emailVerified={meta?.user?.emailVerified}/>
     {meta?.user?.temporaryPassword&&<Card className="p-4"><p className="text-sm font-semibold">Change your temporary password</p><p className="mt-1 text-xs muted">Choose a private password when you can.</p><Link className="mt-2 inline-block text-sm text-brand-700 underline" href={`/accept-invite/password?next=${encodeURIComponent(`/${org}/dashboard`)}`}>Change password</Link></Card>}
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h1 className="heading">{outside?`Welcome${meta?.user?.name?`, ${String(meta.user.name).split(' ')[0]}`:''}`:'Dashboard'}</h1>{outside&&<p className="caption mt-1">Your work with {meta?.org?.name}</p>}{display.preference&&<p className="caption mt-1">Viewing money in <span className="font-semibold text-brand-700 dark:text-brand-300">{display.currency}</span>; reports stay in {base}</p>}</div>
-      <div className="flex items-center gap-2">{showFinance&&!empty&&<div aria-label="Months shown" role="group" className="flex rounded-md border divider bg-white p-0.5 dark:bg-ink-900">{(['3','6'] as const).map(p=><button key={p} onClick={()=>setPeriod(p)} className={`rounded px-2.5 py-1 text-xs font-medium ${period===p?'bg-slate-100 text-ink-900 dark:bg-ink-800 dark:text-white':'muted'}`}>{p} months</button>)}</div>}
-        <Button variant="ghost" size="icon" title="Refresh" onClick={()=>refetch()}><Icon name="RefreshCw" size={16} className={isFetching?'animate-spin':''}/></Button>
-        {on('projects')&&canWrite(role,'projects')&&<Link href={`/${org}/m/projects?new=1`}><Button variant="primary" size="sm" icon="Plus">New job</Button></Link>}</div>
-    </div>
-    <nav aria-label="Everyday work" className="grid grid-cols-3 gap-3 lg:hidden">
-      {[{id:'projects',label:'Your jobs',icon:'HardHat'},{id:'estimates',label:'Quotations',icon:'FileText'},{id:'timesheets',label:'Log time',icon:'Clock'}].filter(item=>on(item.id)&&!!meta?.role&&canRead(meta.role,item.id)).map(item=><MobileActionTile key={item.id} href={`/${org}/m/${item.id}`} label={item.label} icon={item.icon} compact/>)}
-    </nav>
+    <div><h1 className="page-title">{greeting(String(meta.user?.name||'').split(' ')[0])}</h1>
+      <p className="mt-1 text-[15px] muted">{outside?`Your work with ${meta?.org?.name}`:today}{many&&!outside?` · ${num(jobs.length)} jobs running`:''}</p></div>
     <QuickstartCard org={org} counts={data?.counts||null} config={config} role={role}/>
-    {workQueue&&!empty&&(!outside||workQueue.summary.actionable>0)&&<Card className="flex flex-wrap items-center gap-3 border-brand-200 bg-brand-50/60 p-3.5 dark:border-brand-500/20 dark:bg-brand-500/5">
-      <span data-testid="dashboard-my-work" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-brand-700 shadow-sm dark:bg-ink-900 dark:text-brand-300"><Icon name="Inbox" size={18}/></span>
-      <div className="min-w-0 flex-1 basis-[220px]"><p className="text-sm font-semibold text-ink-900 dark:text-white">{workQueue.summary.total ? `${num(workQueue.summary.total)} item${workQueue.summary.total===1?' needs':'s need'} a decision` : 'You are all caught up'}</p>
-        <p className="mt-0.5 text-xs muted">{workQueue.summary.actionable} waiting on you · {workQueue.summary.overdue} late</p></div>
-      <Link href={`/${org}/my-work`} className="btn-primary btn-sm inline-flex items-center gap-1.5"><Icon name="ArrowRight" size={15}/>Open My work</Link>
-    </Card>}
-    {showProfitability&&profitability&&profitability.summary.projectCount>0&&<Card className="flex flex-wrap items-center gap-3 p-3.5">
-      <span data-testid="dashboard-profitability" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-800 dark:text-slate-300"><Icon name="Gauge" size={18}/></span>
-      <div className="min-w-0 flex-1 basis-[220px]"><p className="text-sm font-semibold text-ink-900 dark:text-white">Forecast margin {money(profitability.summary.forecastMargin, profitability.base, true)} across {num(profitability.summary.projectCount)} job{profitability.summary.projectCount===1?'':'s'}</p>
-        <p className="mt-0.5 text-xs muted">{pct(profitability.summary.marginPct)} of contract value · {num(profitability.summary.atRisk)} at risk · {num(profitability.summary.watch)} to watch</p></div>
-      <Link href={`/${org}/profitability`} className="btn-outline btn-sm inline-flex items-center gap-1.5"><Icon name="TrendingUp" size={15}/>Open job profitability</Link>
-    </Card>}
-    {showThreeWay&&threeWay&&threeWay.summary.orders>0&&<Card className="flex flex-wrap items-center gap-3 p-3.5">
-      <span data-testid="dashboard-three-way-match" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-800 dark:text-slate-300"><Icon name="ClipboardCheck" size={18}/></span>
-      <div className="min-w-0 flex-1 basis-[220px]"><p className="text-sm font-semibold text-ink-900 dark:text-white">{num(threeWay.summary.blocked)} payment hold{threeWay.summary.blocked===1?'':'s'} · {num(threeWay.summary.review)} order{threeWay.summary.review===1?'':'s'} to review</p>
-        <p className="mt-0.5 text-xs muted">{num(threeWay.summary.matched)} matched · {num(threeWay.summary.orphanBills)} bills without a PO · {num(threeWay.summary.orphanReceipts)} deliveries without a PO</p></div>
-      <Link href={`/${org}/three-way-match`} className="btn-outline btn-sm inline-flex items-center gap-1.5"><Icon name="ClipboardCheck" size={15}/>Open three-way match</Link>
-    </Card>}
     {empty&&(demo||!canWrite(role,'clients'))&&<Card><EmptyState icon="Database" title="Nothing here yet" description={demo?'Load demo data to look around, or start by adding your first client and job.':canWrite(role,'clients')?'Start by adding your first client and job.':'Jobs and records shared with you will appear here.'} action={demo?<Link href={`/${org}/settings?tab=data`}><Button variant="primary" icon="Database">Load demo data</Button></Link>:on('clients')&&canWrite(role,'clients')?<Link href={`/${org}/m/clients?new=1`}><Button variant="primary" icon="Plus">Add your first client</Button></Link>:undefined}/></Card>}
     {!empty&&<>
-    {(on('projects')||showJobs||showFinance||showWallets)&&<Card className="overflow-hidden">
-      <div className="flex flex-wrap gap-px bg-slate-200 dark:bg-ink-800">
-        {on('projects')&&<Kpi loading={isLoading} label={jobLabel} value={num(k?.activeProjects)} sub={k?.pipelineProjects?`${num(k.pipelineProjects)} being priced or planned`:undefined}/>}
-        {showJobs&&client&&<Kpi loading={isLoading} label="Value of your jobs" value={formatMoney(k?.contractValue,base,true)}/>}
-        {showJobs&&!outside&&<Kpi loading={isLoading} label="Value of jobs" value={formatMoney(k?.contractValue,base,true)} sub={`${formatMoney(k?.awardedQuotesValue,base,true)} won · ${formatMoney((k?.pipelineValue ?? 0) + (k?.openQuotesValue ?? 0),base,true)} still being quoted`}/>}
-        {showFinance&&<Kpi loading={isLoading} label={client?'Invoiced to you':'Invoiced to date'} value={formatMoney(k?.billed,base,true)} sub={client?`${formatMoney(k?.received,base,true)} paid so far`:`${formatMoney(k?.certifiedValue,base,true)} certified for payment`}/>}
-        {showFinance&&<Kpi loading={isLoading} label={client?'Still to pay':'Money owed to you'} value={formatMoney(k?.outstanding,base,true)} sub={client?'On invoices sent to you':`${formatMoney(k?.payables,base,true)} you owe suppliers`}/>}
-        {showWallets&&<Kpi loading={isLoading} label={client?'Paid in advance':'Client money in hand'} value={formatMoney(k?.walletBalance,base,true)} sub={`${formatMoney(k?.walletFunded,base,true)} set aside for jobs`}/>}
-      </div>
-    </Card>}
-    {!isLoading&&!outside&&showWallets&&(data?.wallets||[]).length>0&&<Card className="overflow-hidden"><CardHead title="Client wallets" subtitle="Money each client has paid in advance · every movement recorded" action={<Link href={`/${org}/wallets`} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Manage wallets →</Link>}/>
-      <div className="flex flex-wrap gap-px bg-slate-200 dark:bg-ink-800">{(data?.wallets||[]).slice(0,6).map(w=><Link key={w.clientId} href={`/${org}/wallets?client=${encodeURIComponent(w.clientId)}`} className="flex min-w-0 flex-1 basis-full items-center gap-3 bg-white px-4 py-2.5 transition sm:basis-[45%] lg:basis-[30%] hover:bg-slate-50 dark:bg-ink-900 dark:hover:bg-ink-800/60">
-        <Icon name="Wallet" size={15} className="shrink-0 text-ink-400"/>
-        <div className="min-w-0 flex-1"><p className="truncate text-xs font-medium">{w.clientName}</p><p className="text-xs muted">Ready to put on jobs</p></div>
-        <span className="shrink-0 text-[13px] font-semibold tabular-nums">{formatMoney(w.balance,w.currency)}</span></Link>)}</div></Card>}
-    {(showFinance||(on('projects')&&!outside))&&<div className="grid gap-4 lg:grid-cols-3">
-      {showFinance&&<Card className={`${on('projects')&&!outside?'lg:col-span-2':'lg:col-span-3'} overflow-hidden`}><CardHead title={client?'Invoices sent to you':'Money billed'} subtitle={`Last ${period} months`} action={<Badge tone="green">{formatMoney(k?.billed,base,true)} total</Badge>}/>
-        <div className="p-4 text-ink-500 dark:text-slate-400">{isLoading?<Skeleton className="h-[180px]"/>:series.some(m=>m.value>0)?<BarChart data={series} height={180} currency={base} personal/>:<EmptyState compact icon="BarChart3" title={client?"No invoices sent to you in this period":"No invoices sent in this period"} description={client?undefined:"Draft invoices are not counted until you issue them."}/>}</div></Card>}
-      {on('projects')&&!outside&&<Card className={`${showFinance?'':'lg:col-span-3'} overflow-hidden`}><CardHead title="Where the money went" subtitle="Actual cost of your jobs so far"/>
-        <div className="p-4">{isLoading?<div className="space-y-3">{Array.from({length:5}).map((_,i)=><Skeleton key={i} className="h-5"/>)}</div>:data?.costBreakdown?.length?<DonutChart data={data.costBreakdown} size={148} currency={base} personal/>:<EmptyState compact icon="PieChart" title="No job costs yet"/>}</div></Card>}
+    {(tasksLoading||tasks.length>0||!outside)&&<Section testId="dashboard-my-work" title="Needs you today" link={!outside&&mod('dashboard')?'See all my work':undefined} href={`/${org}/my-work`}>
+      <Card className="divide-y divide-slate-200 overflow-hidden dark:divide-ink-800">
+        {tasksLoading?Array.from({length:3}).map((_,i)=><div key={i} className="px-5 py-4"><Skeleton className="mb-2 h-4 w-1/2"/><Skeleton className="h-3 w-1/3"/></div>)
+          :!tasks.length?<p className="flex items-center gap-3 px-4 py-5 text-[15px] sm:px-5"><Icon name="CheckCircle2" size={20} className="text-emerald-600"/>Nothing is waiting for you.</p>
+          :tasks.slice(0,TASKS_SHOWN).map(t=><Link key={t.key} href={`/${org}${t.href}`} data-testid={t.key==='three-way'?'dashboard-three-way-match':undefined} className="group flex min-h-16 items-center gap-3 px-3.5 py-2.5 transition hover:bg-slate-50 dark:hover:bg-ink-800/60 sm:gap-4 sm:px-5 sm:py-3.5">
+            <Icon name={t.icon} size={20} className="hidden shrink-0 text-ink-600 dark:text-slate-400 sm:block"/>
+            <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold text-ink-900 dark:text-white">{t.title}</span>{t.detail&&<span className="block truncate text-[13px] muted sm:text-sm">{t.detail}</span>}</span>
+            <span aria-hidden="true" className="btn-outline hidden h-11 min-w-[92px] rounded-lg border-slate-300 px-4 text-sm font-semibold sm:inline-flex">{t.button}</span>
+            <Icon name="ChevronRight" size={18} className="shrink-0 text-ink-500 sm:hidden"/>
+          </Link>)}
+      </Card>
+    </Section>}
+    {(showFinance||showPayables||showWallets)&&<div className="flex flex-wrap gap-2.5 sm:gap-4">
+      {isLoading||!k?Array.from({length:3}).map((_,i)=><Card key={i} className="min-w-[150px] flex-1 p-5"><Skeleton className="mb-3 h-3 w-1/2"/><Skeleton className="h-7 w-2/3"/></Card>):<>
+        {showFinance&&client&&<Figure label="Invoiced to you" value={formatMoney(k.billed,base,true)} note={`${formatMoney(k.received,base,true)} paid so far`} href={`/${org}/m/arInvoices`}/>}
+        {showFinance&&<Figure label={client?'Still to pay':'Clients owe you'} value={formatMoney(k.outstanding,base,k.outstanding>=1e6)} note={k.lateInvoices?`${formatMoney(k.lateReceivable,base,k.lateReceivable>=1e6)} is late`:k.outstanding>0?'Nothing is late':'No unpaid invoices'} late={!!k.lateInvoices} href={`/${org}/m/arInvoices`}/>}
+        {showPayables&&<Figure label="You owe suppliers" value={formatMoney(k.payables,base,k.payables>=1e6)} note={k.payablesDue>0?`${formatMoney(k.payablesDue,base,k.payablesDue>=1e6)} due this week`:k.payables>0?'Nothing due this week':'No unpaid bills'} href={`/${org}/m/apBills`}/>}
+        {showReceipts&&<Figure phone={!showPayables} label="Received this month" value={formatMoney(k.receivedThisMonth,base,k.receivedThisMonth>=1e6)} note={`${num(k.receiptsThisMonth)} payment${k.receiptsThisMonth===1?'':'s'}`} href={`/${org}/m/payments`}/>}
+        {showWallets&&<Figure label="Paid in advance" value={formatMoney(k.walletBalance,base,true)} note={`${formatMoney(k.walletFunded,base,true)} set aside for jobs`} phone={false}/>}
+        {many&&profitability?.summary?.projectCount>0&&<Figure phone={false} testId="dashboard-profitability" label="Expected profit" value={formatMoney(profitability.summary.forecastMargin,profitability.base,true)} note={`${pct(profitability.summary.marginPct)} of contract value`} href={`/${org}/profitability`}/>}
+      </>}
     </div>}
-    <div className="grid gap-4 lg:grid-cols-3">
-      {on('projects')&&<Card className="lg:col-span-2 overflow-hidden"><CardHead title="How your jobs are doing" subtitle={`${projects.length} ${projects.length===1?'job':'jobs'} running · ${pct(k?.progress)} average progress`} action={<Link href={`/${org}/m/projects`} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">View all →</Link>}/>
-        {isLoading?<TableSkeleton rows={4} cols={3}/>:projects.length?<div className="divide-y divider">{projects.map(p=><Link key={p.id} href={`/${org}/projects/${p.id}`} className="flex flex-wrap items-center gap-4 px-4 py-2.5 transition hover:bg-slate-50 dark:hover:bg-ink-800/60">
-          <span className={`h-2 w-2 shrink-0 rounded-sm ${p.health==='ON_TRACK'?'bg-emerald-500':'bg-amber-500'}`}/>
-          <div className="min-w-[190px] flex-1"><p className="truncate text-[13px] font-medium text-ink-900 dark:text-white">{p.name}</p><p className="text-xs muted">{p.type} · {p.location}</p></div>
-          <div className="w-32"><div className="mb-1 flex justify-between text-xs muted"><span>Progress</span><span className="font-semibold text-ink-700 dark:text-slate-200">{p.progress}%</span></div><ProgressBar value={p.progress} tone={p.health==='ON_TRACK'?'brand':'amber'}/></div>
-          <div className="hidden w-28 text-right sm:block"><p className="text-[13px] font-semibold tabular-nums">{formatMoney(p.contractValue,p.currency||base,true)}</p><p className="text-xs muted">contract</p></div>
-          <Icon name="ChevronRight" size={15} className="text-slate-300"/></Link>)}</div>:<EmptyState compact icon="HardHat" title="No jobs running"/>}</Card>}
-      <Card className={`${on('projects')?'':'lg:col-span-3'} overflow-hidden`}><CardHead title="Needs your attention" subtitle="From today's records" action={attentionCount>0?<Badge tone="amber">{attentionCount} {attentionCount===1?'item':'items'}</Badge>:undefined}/>
-        {isLoading?<div className="space-y-3 p-4">{Array.from({length:4}).map((_,i)=><Skeleton key={i} className="h-12"/>)}</div>:<div className="divide-y divider">{attention.slice(0,6).map((a:any,i)=><Link key={i} href={`/${org}${a.href}`} className="flex items-start gap-3 px-4 py-2.5 transition hover:bg-slate-50 dark:hover:bg-ink-800/60">
-          <span className={`mt-1 h-2 w-2 shrink-0 rounded-sm ${a.tone==='red'?'bg-red-500':a.tone==='amber'?'bg-amber-500':a.tone==='green'?'bg-emerald-500':'bg-sky-500'}`}/>
-          <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-ink-800 dark:text-slate-100">{a.title}</p><p className="mt-0.5 line-clamp-2 text-xs muted">{a.detail}</p></div><span className="text-xs font-semibold uppercase tracking-wide muted">{a.kind}</span></Link>)}</div>}</Card>
-    </div>
-    {!outside&&<div className="grid gap-4 lg:grid-cols-3">
-      <Card className="lg:col-span-2 overflow-hidden"><CardHead title="Recent activity" subtitle="What changed and who did it"/>
-        {isLoading?<TableSkeleton rows={5} cols={2}/>:!audit.length?<EmptyState compact icon="Clock" title="No activity yet" description="Changes you and your team make will show here."/>:<div className="divide-y divider">{audit.slice(0,7).map((a:any)=><div key={a.id} className="flex items-start gap-3 px-4 py-2.5">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-semibold text-ink-600 dark:bg-ink-800 dark:text-slate-300">{a.actor.split(' ').map((w:string)=>w[0]).slice(0,2).join('')}</span>
-          <div className="min-w-0 flex-1"><p className="text-xs text-ink-800 dark:text-slate-200"><span className="font-semibold">{a.actor}</span> · {activityText(a.detail)}</p><p className="mt-0.5 text-xs muted">{resourceName(a.resource)} · {ago(a.createdAt)}</p></div>
-          <Badge tone={a.action==='DELETE'?'red':'slate'}>{actionLabel(a.action)}</Badge></div>)}</div>}</Card>
-      <Card className="overflow-hidden"><CardHead title="At a glance" subtitle="What you have on record"/>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-3 p-4 sm:grid-cols-3">{isLoading?Array.from({length:6}).map((_,i)=><Skeleton key={i} className="h-8"/>):glance.map(([label,key])=><div key={key} className="flex items-center justify-between border-b divider pb-2"><span className="caption">{label}</span><span className="text-[13px] font-semibold tabular-nums">{num(data?.counts?.[key])}</span></div>)}</div></Card>
-    </div>}
+    {on('projects')&&<Section title={many?'Jobs to watch':'Your jobs'} link={jobs.length?(many?`See all ${num(jobs.length)} jobs`:'See all jobs'):undefined} href={`/${org}/m/projects`}>
+      <Card className="divide-y divide-slate-200 overflow-hidden dark:divide-ink-800">
+        {isLoading?Array.from({length:3}).map((_,i)=><div key={i} className="px-5 py-4"><Skeleton className="mb-2 h-4 w-1/2"/><Skeleton className="h-3 w-1/3"/></div>)
+          :!listed.length?<EmptyState compact icon="HardHat" title="No jobs running" description={k?.pipelineProjects?`${num(k.pipelineProjects)} still being priced or planned.`:undefined} action={!outside&&canWrite(role,'projects')?<Link href={`/${org}/m/projects?new=1`} className="btn-outline btn-md">Add a job</Link>:undefined}/>
+          :listed.map((p:any)=><Link key={p.id} href={`/${org}/projects/${p.id}`} className="flex items-center gap-x-6 px-3.5 py-3 transition hover:bg-slate-50 dark:hover:bg-ink-800/60 sm:px-5 sm:py-4">
+            <span className="min-w-0 flex-[2]"><span className="block truncate text-[15px] font-semibold text-ink-900 dark:text-white">{p.name}</span><span className="hidden truncate text-sm muted sm:block">{(many?[p.location,p.cost?.managerName&&`manager ${p.cost.managerName}`]:[p.type,p.contractValue>0&&formatMoney(p.contractValue,base)]).filter(Boolean).join(' · ')}</span><span className="block text-[13px] muted sm:hidden">{p.progress}% done</span></span>
+            <span className="hidden min-w-0 flex-1 text-sm sm:block"><span className="flex justify-between"><span className="muted">Work done</span><span className="font-semibold tabular-nums">{p.progress}%</span></span><span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-ink-800"><span className="block h-full rounded-full bg-ink-900 dark:bg-slate-200" style={{width:`${Math.min(100,Math.max(0,p.progress))}%`}}/></span></span>
+            {p.cost&&<span className="hidden min-w-0 flex-1 text-sm lg:block"><span className="block muted">{p.cost.budget>0?'Spent of budget':'Spent so far'}</span><span className="block truncate font-semibold tabular-nums">{formatMoney(p.cost.actualCost,base,p.cost.actualCost>=1e6)}{p.cost.budget>0&&` of ${formatMoney(p.cost.budget,base,p.cost.budget>=1e6)}`}</span></span>}
+            <span className="shrink-0 text-right sm:w-[176px]"><Badge tone={p.state.tone} className="rounded-full px-2.5 py-1 text-[13px] font-semibold">{p.state.label}</Badge></span>
+          </Link>)}
+      </Card>
+    </Section>}
     </>}
   </div>;
 }

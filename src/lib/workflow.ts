@@ -52,6 +52,9 @@ export type WorkItem = {
   assignedRole: string;
   canAct: boolean;
   actions: { id: string; label: string; to: string; tone: WorkflowTone }[];
+  /** Time sheets only. */
+  hours?: number | null;
+  weekEnd?: string | null;
 };
 
 const OA = ['OWNER', 'ADMIN'];

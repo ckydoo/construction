@@ -92,7 +92,6 @@ export default function ThreeWayMatchPage() {
       </div>
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon" onClick={() => refetch()} title="Refresh"><Icon name="RefreshCw" size={16} className={isFetching ? 'animate-spin' : ''}/></Button>
-        <Link href={`/${org}/dashboard`}><Button icon="LayoutDashboard">Dashboard</Button></Link>
       </div>
     </div>
 

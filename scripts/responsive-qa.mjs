@@ -237,11 +237,11 @@ const flag = (name, viewport, message) => {
       await page.goto(`${BASE}/${ORG}/m/clients`, { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(450);
       const cases = [
-        ['mobile-nav', async () => { const b = page.getByRole('button', { name: 'Open navigation' }); if (await b.isVisible()) await b.click(); }],
+        ['mobile-nav', async () => { const b = page.getByRole('button', { name: 'More sections' }); if (await b.isVisible()) await b.click(); }],
         ['command-palette', async () => { await page.keyboard.press('Control+k'); }],
         ['notifications', async () => { await page.getByRole('button', { name: /Notifications/ }).click(); }],
-        ['account-menu', async () => { await page.getByRole('button', { name: 'Account menu' }).click(); }],
-        ['quick-create', async () => { await page.getByRole('button', { name: 'Quick create' }).click(); }],
+        ['account-menu', async () => { await page.getByRole('button', { name: /Account menu/ }).click(); }],
+        ['quick-create', async () => { await page.getByTestId('topbar-new').click(); }],
         ['record-form', async () => { const b = page.getByRole('button', { name: /New Client/ }); if (await b.count()) await b.first().click(); }],
       ];
       for (const [label, open] of cases) {

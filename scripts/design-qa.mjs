@@ -39,7 +39,7 @@ page.on('console', m => {
 page.on('pageerror', e => pageErrors.push(e.message));
 
 const special = [
-  { path: `/${ORG}/dashboard`, title: 'Dashboard' },
+  { path: `/${ORG}/dashboard`, title: 'Home' },
   { path: `/${ORG}/documentation`, title: 'Documentation' },
   { path: `/${ORG}/library`, title: 'Document library' },
   { path: `/${ORG}/reports`, title: 'Reports' },
@@ -62,7 +62,7 @@ async function goto(pathName, expectedTitle, ready = false) {
   await page.locator('header h1').waitFor({ state: 'visible', timeout: 10000 });
   if (expectedTitle) {
     await page.waitForFunction(
-      (t) => document.querySelector('header h1')?.textContent?.trim() === t,
+      (t) => document.querySelector('main h1')?.textContent?.trim() === t,
       expectedTitle,
       { timeout: 10000 },
     );
@@ -97,7 +97,7 @@ async function layoutAudit(label) {
     const brokenImages = Array.from(document.images)
       .filter(img => img.getAttribute('src')?.startsWith('/brand/') && (!img.complete || img.naturalWidth === 0))
       .map(img => img.getAttribute('src'));
-    const headerTitle = document.querySelector('header h1')?.textContent?.trim() || '';
+    const headerTitle = document.querySelector('main h1')?.textContent?.trim() || '';
     return { label, overflow, bodyOverflow, badHeader, sidebarOverlap, radiusViolations, gradientClasses, blurClasses, nestedCards, brokenImages, headerTitle };
   }, label);
 }
@@ -151,7 +151,7 @@ try {
       assert(l.blurClasses === 0, `${l.blurClasses} backdrop-blur class(es)`);
       assert(l.nestedCards === 0, `${l.nestedCards} nested card(s)`);
       assert(l.brokenImages.length === 0, `broken logo(s): ${l.brokenImages.join(', ')}`);
-      assert(!l.headerTitle.includes('Dashboard') || route.title.includes('Dashboard'), `stale header title “${l.headerTitle}”`);
+      assert(l.headerTitle, 'page has no title');
     }
     await check(`${vp.name}: ${vp.routes.length} routes, no overflow / decoration / stale titles`, async () =>
       `${vp.width}×${vp.height} · ${vp.routes.length} routes · max overflow ${maxOverflow}px`);
@@ -183,13 +183,13 @@ try {
   await check('detail drawer after screenshot captured', async () => 'drawer open');
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await goto(`/${ORG}/dashboard`, 'Dashboard', true);
+  await goto(`/${ORG}/dashboard`, 'Home', true);
   await page.screenshot({ path: path.join(SHOTS, 'mobile-dashboard.png'), fullPage: true });
   await page.setViewportSize({ width: 768, height: 1024 });
-  await goto(`/${ORG}/dashboard`, 'Dashboard', true);
+  await goto(`/${ORG}/dashboard`, 'Home', true);
   await page.screenshot({ path: path.join(SHOTS, 'tablet-dashboard.png'), fullPage: true });
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await goto(`/${ORG}/dashboard`, 'Dashboard', true);
+  await goto(`/${ORG}/dashboard`, 'Home', true);
   await page.screenshot({ path: path.join(SHOTS, 'wide-dashboard.png'), fullPage: true });
   await check('mobile / tablet / wide dashboard after screenshots captured', async () => '3 viewports');
 

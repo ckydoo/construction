@@ -245,8 +245,8 @@ try {
 
     await page.goto(`${BASE}/${slug}/dashboard`, { waitUntil: 'domcontentloaded' });
     await page.getByTestId('dashboard-my-work').waitFor({ state: 'visible', timeout: 30000 });
-    await page.getByRole('link', { name: /Open My work/ }).waitFor({ state: 'visible', timeout: 30000 });
-    assert.ok(await page.getByRole('link', { name: /Open My work/ }).count() > 0, 'dashboard CTA missing');
+    await page.getByRole('link', { name: /See all my work/ }).waitFor({ state: 'visible', timeout: 30000 });
+    assert.ok(await page.getByRole('link', { name: /See all my work/ }).count() > 0, 'dashboard CTA missing');
     assert.equal(consoleErrors.length, 0, `browser console errors: ${consoleErrors.join(' | ')}`);
     assert.equal(pageErrors.length, 0, `page errors: ${pageErrors.join(' | ')}`);
     await context.close();

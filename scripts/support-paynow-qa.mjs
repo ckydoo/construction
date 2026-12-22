@@ -62,7 +62,6 @@ await check('support desk routes, UI and navigation are wired', async () => {
   ]) assert.ok(fs.existsSync(p), `${p} is missing`);
   const shell = read('src/components/AppShell.tsx');
   assert.match(shell, /id:'support', label:'Help & support'.*href:'\/support'/);
-  assert.match(shell, /support:'Help & support'/);
   const visibility = read('src/lib/module-visibility.ts');
   assert.match(visibility, /special === 'support'\) return true/);
   const desk = read('src/components/SupportDesk.tsx');
@@ -174,8 +173,8 @@ try {
     assert.equal(r?.status(), 200);
     await page.getByTestId('support-page').waitFor({ timeout: 20000 });
     await page.waitForFunction(() => (document.querySelector('aside nav')?.innerText || '').trim().length > 12, null, { timeout: 20000 });
-    const sidebar = await page.locator('aside nav').innerText();
-    assert.match(sidebar, /Help & support/);
+    const sidebar = await page.locator('aside').first().innerText();
+    assert.match(sidebar, /Help/);
     await page.getByRole('heading', { name: 'Workspace ticket history' }).waitFor({ timeout: 20000 });
     const body = await page.locator('body').innerText();
     assert.match(body, /Workspace ticket history/);

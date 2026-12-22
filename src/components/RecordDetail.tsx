@@ -22,15 +22,15 @@ import { CONVERTIBLE_RESOURCE_IDS } from '@/lib/conversion-chain';
 import type { RefOptions } from './RecordForm';
 import { isPreviewableResource, documentPreviewHref } from '@/lib/document-preview';
 
-export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,refs,canEdit,canRemove,inline=false}:{
+export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,refs,canEdit,canRemove,inline=false,initialSend=false}:{
   org:string; def:ResourceDef; row:any; open:boolean; onClose:()=>void; onEdit?:()=>void; onDelete?:()=>void;
-  refs:RefOptions; canEdit:boolean; canRemove:boolean; inline?:boolean;
+  refs:RefOptions; canEdit:boolean; canRemove:boolean; inline?:boolean; initialSend?:boolean;
 }){
   const active=open||inline;
   const formatMoney=useDisplayMoney();
   const qc=useQueryClient(); const toast=useToast(); const [comment,setComment]=useState(''); const [sending,setSending]=useState(false); const [uploading,setUploading]=useState(false); const [expanded,setExpanded]=useState<Record<string,boolean>>({}); const [revNotes,setRevNotes]=useState<Record<string,string>>({}); const [convertOpen,setConvertOpen]=useState(false); const [dropRevisionId,setDropRevisionId]=useState<string|null>(null);
   const [receiptOpen,setReceiptOpen]=useState(false);
-  const [sendOpen,setSendOpen]=useState(false);
+  const [sendOpen,setSendOpen]=useState(initialSend);
   const canConvert=canEdit&&!!row?.id&&CONVERTIBLE_RESOURCE_IDS.has(def.id);
   const {data:meta,error:metaError}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const config=meta?.config||{modules:[],resources:[]};

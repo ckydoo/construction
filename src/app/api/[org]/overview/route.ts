@@ -1,6 +1,7 @@
 import { money } from '@/lib/format';
 import { pipelineRows, moneyByCurrency } from '@/lib/commercial-summary';
-import {payableSummary} from '@/lib/payables';
+import {payableSummary, billOutstanding} from '@/lib/payables';
+import {lateInvoiceRows} from '@/lib/late-invoices';
 import {computeJobProfitability,profitabilityCostBreakdown} from '@/lib/profitability';
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
@@ -100,6 +101,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     return computeJobProfitability({org,project,cfg,budgets:pick('budgets'),apBills:pick('apBills'),expenses:pick('expenses'),timesheets:pick('timesheets')});
   }));
   const payables=payableSummary(bills,cfg);
+  const todayKey = new Date().toISOString().slice(0, 10), weekKey = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const lateInvoices = lateInvoiceRows(issuedInvoices, { client: () => '', project: () => '' }, cfg.base);
+  const billsDue = bills.filter(b => b.dueDate && String(b.dueDate).slice(0, 10) <= weekKey);
+  const receipts = (data.payments || []).filter(x => String(x.direction).toUpperCase() === 'RECEIPT' && ['CLEARED', 'RECONCILED'].includes(String(x.status)) && String(x.paymentDate || '').slice(0, 7) === todayKey.slice(0, 7));
   const attention: any[] = [];
   const n = (rows: any[], one: string, many: string) => rows.length === 1 ? one : many;
   const push = (kind: string, title: string, detail: string, href: string, tone: string) => attention.push({ kind, title, detail, href, tone });
@@ -118,7 +123,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   if (openInc.length) push('Safety', `${openInc.length} safety ${n(openInc,'incident','incidents')} still open`, 'Finish the follow-up and close them', '/m/incidents', 'red');
   const pendingTs = (data.timesheets || []).filter(t => t.status === 'SUBMITTED');
   if (pendingTs.length) push('Time sheets', `${pendingTs.length} time ${n(pendingTs,'sheet','sheets')} waiting for approval`, 'Approve and post them to add labour to job costs', '/m/timesheets', 'blue');
-  const overdueInv = issuedInvoices.filter(i => i.status === 'OVERDUE');
+  const overdueInv = lateInvoices;
   if (overdueInv.length) push('Invoices', outside ? `${overdueInv.length} ${n(overdueInv,'invoice is','invoices are')} past the due date` : `${overdueInv.length} client ${n(overdueInv,'invoice','invoices')} overdue`, outside ? 'Open to see what is still to pay' : 'Follow up with the client', '/m/arInvoices', 'red');
   const lowWallets = walletCards.filter(w => w.balance > 0 && w.balance < 250000);
   if (lowWallets.length) push(outside ? 'Balance' : 'Wallets', outside ? 'Your advance balance is running low' : `${lowWallets.length} client ${n(lowWallets,'wallet','wallets')} running low`, outside ? 'You may be asked for a top-up' : 'Ask for a top-up before the next certificate', '/wallets', 'amber');
@@ -140,6 +145,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     kpis: {
       activeProjects: activeProjects.length, pipelineProjects: projects.filter(p => ['BID', 'PLANNING'].includes(p.status)).length,
       contractValue, costToDate, billed, outstanding: Math.max(0, billed - received), received,
+      lateReceivable: lateInvoices.reduce((t, i) => t + toBase(i.amount, i.currency, cfg), 0), lateInvoices: lateInvoices.length,
+      payablesDue: billsDue.reduce((t, b) => t + toBase(billOutstanding(b), b.currency || cfg.base, cfg), 0),
+      receivedThisMonth: sumInBase(receipts, 'amount', cfg), receiptsThisMonth: receipts.length,
       payables: payables.outstanding, draftSupplierBills: payables.draftTotal, progress, employees: counts.employees || 0, equipment: counts.equipment || 0,
       clients: counts.clients || 0, openRfis: (data.rfis || []).filter(r => ['OPEN', 'OVERDUE', 'ANSWERED'].includes(r.status)).length,
       openChangeOrders: pendingCo.length, openIncidents: openInc.length, openPunch: (data.punchLists || []).filter(p => p.status !== 'CLOSED').length,

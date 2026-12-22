@@ -38,7 +38,7 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
   if(v===null||v===undefined||v==='') return <span className="muted">—</span>;
   if(col==='status') return <StatusPill status={v}/>;
   if(!f){
-    if(col===def.titleKey) return <span className="block max-w-[200px] truncate font-medium text-ink-900 dark:text-white" title={String(v)}>{v}</span>;
+    if(col===def.titleKey) return <span className="block max-w-[190px] truncate font-medium text-ink-900 dark:text-white" title={String(v)}>{v}</span>;
     return <span className="block max-w-[200px] truncate">{String(v)}</span>;
   }
   if(f.type==='currency') return <span className="font-medium tabular-nums" title={`Original amount: ${baseMoney(v,row.currency||'USD')}`}>{formatMoney(v,row.currency||'USD')}</span>;
@@ -52,17 +52,17 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
     // While the row-scoped label lookups are in flight, render a placeholder
     // instead of raw truncated ids (important on slow 3G/4G links).
     if(!label && refsLoading) return <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-slate-200 align-middle dark:bg-ink-700" aria-label="Loading…" title="Loading…"/>;
-    if(f.key==='projectId') return <Link href={`/${org}/projects/${encodeURIComponent(String(v))}`} onClick={e=>e.stopPropagation()} title={label} className="block max-w-[150px] truncate text-brand-700 hover:underline dark:text-brand-300">{label||String(v).slice(-8)}</Link>;
-    return <span title={label} className="block max-w-[150px] truncate text-ink-600 dark:text-slate-300">{label||String(v).slice(-8)}</span>;
+    if(f.key==='projectId') return <Link href={`/${org}/projects/${encodeURIComponent(String(v))}`} onClick={e=>e.stopPropagation()} title={label} className="block max-w-[140px] truncate text-brand-700 hover:underline dark:text-brand-300">{label||String(v).slice(-8)}</Link>;
+    return <span title={label} className="block max-w-[140px] truncate text-ink-600 dark:text-slate-300">{label||String(v).slice(-8)}</span>;
   }
   if(f.key==='health') return <Badge tone={v==='ON_TRACK'?'green':v==='AT_RISK'?'amber':'red'}>{statusLabel(v)}</Badge>;
   if(f.type==='textarea') return <span className="block max-w-[210px] truncate muted">{String(v)}</span>;
-  if(col===def.titleKey) return <span title={String(v)} className="block max-w-[200px] truncate font-medium text-ink-900 dark:text-white">{String(v)}</span>;
+  if(col===def.titleKey) return <span title={String(v)} className="block max-w-[190px] truncate font-medium text-ink-900 dark:text-white">{String(v)}</span>;
   return <span className="block max-w-[190px] truncate">{statusLabel(v)}</span>;
 }
 
-export default function ResourceTable({org,resource,embedded=false,fixedProjectId,initialOpenId,initialNew=false,initialProjectId}:{
-  org:string; resource:string; embedded?:boolean; fixedProjectId?:string; initialOpenId?:string|null; initialNew?:boolean; initialProjectId?:string;
+export default function ResourceTable({org,resource,embedded=false,fixedProjectId,initialOpenId,initialNew=false,initialSend=false,initialProjectId}:{
+  org:string; resource:string; embedded?:boolean; fixedProjectId?:string; initialOpenId?:string|null; initialNew?:boolean; initialSend?:boolean; initialProjectId?:string;
 }){
   const qc=useQueryClient(); const toast=useToast(); const router=useRouter(); const {demo}=usePlatformPublic();
   const [page,setPage]=useState(1), [qInput,setQInput]=useState(''), [q,setQ]=useState('');
@@ -203,7 +203,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
 
   return <div className={embedded?'':'space-y-4'}>
     {!embedded&&<div className="flex flex-wrap items-start justify-between gap-3">
-      <div><div className="flex items-center gap-2.5"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:text-slate-400"><Icon name={def.icon} size={16}/></span><div><h1 className="heading">{def.label}</h1><p className="caption mt-0.5">{def.description}</p></div></div></div>
+      <div><div className="flex items-center gap-2.5"><span className="own-title flex h-8 w-8 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:text-slate-400"><Icon name={def.icon} size={16}/></span><div><h1 className="own-title heading">{def.label}</h1><p className="caption mt-0.5">{def.description}</p></div></div></div>
       <div className="flex flex-wrap items-center gap-2">
         <a href={csvHref} download><Button icon="Download" size="sm">Export CSV</Button></a>
         {def.fields.some(f=>f.type==='items'&&!f.hidden)&&<a href={itemCsvHref} download><Button icon="Download" size="sm">Export line items CSV</Button></a>}
@@ -302,7 +302,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     {canEdit&&!quoteStudio&&<RecordForm def={def} open={formOpen} onClose={()=>{setFormOpen(false);setEditing(null);}} initial={editing} refs={mergedRefs} defaultProjectId={fixedProjectId || initialProjectId} org={org}
       submitting={createMut.isPending||updateMut.isPending} serverErrors={serverErrors}
       onSubmit={(values)=>editing?updateMut.mutate({id:editing.id,values}):createMut.mutate(values)}/>}
-    {detailRow&&<RecordDetail org={org} def={def} row={detailRow} open={!!detailRow} onClose={()=>setDetailRow(null)} refs={mergedRefs} canEdit={canEdit} canRemove={canRemove}
+    {detailRow&&<RecordDetail org={org} def={def} row={detailRow} initialSend={initialSend&&detailRow.id===initialOpenId} open={!!detailRow} onClose={()=>setDetailRow(null)} refs={mergedRefs} canEdit={canEdit} canRemove={canRemove}
       onEdit={()=>{if(detailRow){ const target=detailRow; setDetailRow(null); openEditRecord(target); }}} onDelete={()=>setConfirm({ids:[detailRow.id],label:detailRow.title})}/>}
     {resource==='payments'&&<ReceiptAllocationForm org={org} open={receiptOpen} onClose={()=>setReceiptOpen(false)}/>}
     {convertRow&&<ConvertFlow org={org} resource={resource} row={convertRow} open={!!convertRow} onClose={()=>setConvertRow(null)}/>}
