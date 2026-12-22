@@ -16,8 +16,8 @@ const documents:Record<string,{title:string;sections:[string,string][]}>={
   ['Privacy questions','Use the contact below for questions about your information. If your employer or client manages your workspace, contact its administrator about access to workplace records.'],
  ]},
  refunds:{title:'Refunds and cancellation',sections:[
-  ['Cancelling','You can cancel your subscription at any time from Billing in your workspace. You keep access until the end of the month you have paid for, and you are not charged again. Your workspace records are not deleted when you cancel.'],
-  ['Refunds','We refund duplicate or mistaken charges in full. We do not refund part of a month you have already paid for.'],
+  ['Cancelling','You can cancel your subscription at any time from Billing in your workspace. You keep access until the end of the period you have paid for, and you are not charged again. Your workspace records are not deleted when you cancel.'],
+  ['Refunds','We refund duplicate or mistaken charges in full. We do not refund part of a period you have already paid for, whether that is a month, a quarter or a year.'],
   ['Asking for a refund','Email us at the address below with your company name, the payment date and the amount. Refunds go back to the payment method you used.'],
  ]},
 };

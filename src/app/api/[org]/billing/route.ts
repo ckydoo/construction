@@ -8,13 +8,24 @@ import { cancelSubscription, createSubscriptionInvoice, startNoCardTrial } from 
 import { cancelOpenPlanChange, requestPlanChange } from '@/lib/billing-plan-change';
 import { confirmNoPaynowPayment, PAYMENT_CONFIRMED } from '@/lib/paynow-billing';
 import { revokeDpoCard } from '@/lib/dpo-billing';
-import { isPlanId } from '@/lib/billing-plans';
+import { TERMS, TERM_IDS, PLAN_IDS, isPlanId, isTerm, longTermsEnabled, planAmountMinor, termOf } from '@/lib/billing-plans';
 import { canChoosePlan, hasProviderCheckout, CHECKOUT_SWITCH_BLOCKED } from '@/lib/billing-checkout-safety';
 import { cancelDodoPlanChange, changeDodoPlan, hasDodoMandate, publicDodo, setDodoCancellation } from '@/lib/dodo-billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ org: string }> };
+
+/** Billing periods on offer, with prices, for the package cards. */
+function termChoices(sub: Awaited<ReturnType<typeof getSubscription>>, card: Awaited<ReturnType<typeof publicDodo>>) {
+  const term = card.term || termOf(sub?.metadata);
+  // Someone already on a longer period keeps seeing it if the offer is off.
+  const offered = TERM_IDS.filter(t => t === 'MONTHLY' || t === term || longTermsEnabled());
+  return {
+    term,
+    terms: offered.map(id => ({ id, ...TERMS[id], prices: Object.fromEntries(PLAN_IDS.map(p => [p, planAmountMinor(p, id) / 100])) })),
+  };
+}
 
 export async function GET(_req: Request, { params }: Ctx) {
   const { org } = await params;
@@ -24,7 +35,7 @@ export async function GET(_req: Request, { params }: Ctx) {
       publicBilling(a.orgId, a.role), getSubscription(a.orgId), getInvoices(a.orgId, 36), getOrgCountryText(a.orgId),
     ]);
     const card = await publicDodo(subscription, country);
-    return NextResponse.json({ billing: { ...billing, canChoosePlan: canChoosePlan(subscription) }, card, subscription, invoices, config: billingConfigPublic() },
+    return NextResponse.json({ billing: { ...billing, canChoosePlan: canChoosePlan(subscription), ...termChoices(subscription, card) }, card, subscription, invoices, config: billingConfigPublic() },
       { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) { return billingFailure(e); }
 }
@@ -44,6 +55,10 @@ export async function POST(req: Request, { params }: Ctx) {
       if (action === 'changePlan') {
         if (!isPlanId(b.planId)) return NextResponse.json({ error: 'Choose Starter, Pro or Enterprise.' }, { status: 400 });
         return NextResponse.json({ ok: true, ...await changeDodoPlan(sub, b.planId) });
+      }
+      if (action === 'changeTerm') {
+        if (!isTerm(b.term)) return NextResponse.json({ error: 'Choose monthly, quarterly or annual.' }, { status: 400 });
+        return NextResponse.json({ ok: true, ...await changeDodoPlan(sub, sub.plan_id, b.term) });
       }
       if (action === 'cancelPlanChange') return NextResponse.json({ ok: true, ...await cancelDodoPlanChange(sub) });
       if (action === 'cancel' || action === 'keepSubscription') {

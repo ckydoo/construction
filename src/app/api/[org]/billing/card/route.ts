@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { billingAdmin, billingFailure, billingMutationError } from '@/lib/billing-api';
 import { baseUrl, getSubscription } from '@/lib/billing';
 import { dodoCardUpdateUrl, recoverDodoCheckout, startDodoSubscription, syncDodoSubscription } from '@/lib/dodo-billing';
-import { isPlanId } from '@/lib/billing-plans';
+import { isPlanId, isTerm } from '@/lib/billing-plans';
 import { confirmNoPaynowPayment, PAYMENT_CONFIRMED } from '@/lib/paynow-billing';
 import { dodoId } from '@/lib/dodo-client';
 
@@ -24,12 +24,14 @@ export async function POST(req: Request, { params }: Ctx) {
 
     if (b.action === 'subscribe') {
       if (b.agreeRecurring !== true)
-        return NextResponse.json({ error: 'Confirm that your card can be charged each month.' }, { status: 400 });
+        return NextResponse.json({ error: 'Confirm that your card can be charged automatically.' }, { status: 400 });
       if (b.planId !== undefined && !isPlanId(b.planId))
         return NextResponse.json({ error: 'Choose Starter, Pro or Enterprise.' }, { status: 400 });
+      if (b.term !== undefined && !isTerm(b.term))
+        return NextResponse.json({ error: 'Choose monthly, quarterly or annual.' }, { status: 400 });
       if ((await confirmNoPaynowPayment(a.orgId, baseUrl(req))).paid)
         return NextResponse.json({ ok: true, paid: true, message: PAYMENT_CONFIRMED });
-      return NextResponse.json({ ok: true, ...await startDodoSubscription({ sub, planId: b.planId, email: a.email, name: a.name || a.email, billingUrl }) });
+      return NextResponse.json({ ok: true, ...await startDodoSubscription({ sub, planId: b.planId, term: b.term, email: a.email, name: a.name || a.email, billingUrl }) });
     }
     if (b.action === 'updateCard') return NextResponse.json({ ok: true, ...await dodoCardUpdateUrl(sub, billingUrl) });
     if (b.action === 'refresh') {
