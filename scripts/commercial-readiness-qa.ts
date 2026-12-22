@@ -39,7 +39,7 @@ p=pipelineRows(leads,[]);assert.equal(p.leads.length,1);
 p=pipelineRows(leads,[{...draft,pipelineBase:200},{...draft,id:'revision',total:220,pipelineBase:220}]);assert.equal(p.quotes.length,1);assert.equal(p.quotes[0].total,220);
 const money=moneyByCurrency([{status:'PARTIALLY_PAID',total:471.5,amountPaid:100,currency:'USD'},{status:'DRAFT',total:999}], [{status:'DRAFT',total:250}], defaultCurrencyConfig('USD'));
 assert.equal(money.billed[0].amount,471.5);assert.equal(money.receivables[0].amount,371.5);assert.equal(money.payables.length,0);
-for(const path of ['src/app/api/[org]/pdf/[resource]/[id]/route.ts','src/app/preview/[org]/[resource]/[id]/page.tsx'])assert.ok(readFileSync(path,'utf8').includes('recordInvariantErrors(resource, row)'));
+for(const path of ['src/lib/document-pdf.ts','src/app/preview/[org]/[resource]/[id]/page.tsx'])assert.ok(readFileSync(path,'utf8').includes('recordInvariantErrors(resource, row)'));
 console.log('PASS: quotation invariants, serialization/reload model, direct-update validation, document guard wiring, pipeline stages and separated currency totals. Not live API/database/browser or PDF-byte tests.');
 // Conversion provenance also deduplicates when the editable lead field is absent.
 p=pipelineRows(leads,[{id:'provenance',sourceResource:'leads',sourceId:'lead',status:'SUBMITTED',total:200}]);

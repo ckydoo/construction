@@ -34,6 +34,8 @@ export default function SettingsPage(){
   const pathname=usePathname(); const router=useRouter();
   const usersPage=pathname===`/${org}/users`;
   const [selectedTab,setTab]=useState('general');
+  // Links such as /settings?tab=branding open the right section.
+  useEffect(()=>{const t=new URLSearchParams(window.location.search).get('tab');if(t&&/^[a-z]+$/.test(t))setTab(t);},[]);
   const tab=usersPage?'users':selectedTab;
   const [mobileSection,setMobileSection]=useState(false);
   const {demo}=usePlatformPublic();

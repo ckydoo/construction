@@ -13,10 +13,14 @@ const mocks:Record<string,any>={
  '@/lib/guard':{readGuard:()=>null,capabilityGuard:()=>null},
  '@/lib/access':{buildScope:async()=>({})},
 };
-const source=readFileSync('src/app/api/[org]/pdf/[resource]/[id]/route.ts','utf8');
-const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
-const exports:any={};
-vm.runInThisContext(`(function(exports, require) {${code}\n})`)(exports,(id:string)=>mocks[id]??require(id.startsWith('@/')?resolve('src',id.slice(2)):id));
+function load(path:string){
+ const code=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+ const loaded:any={};
+ vm.runInThisContext(`(function(exports, require) {${code}\n})`)(loaded,(id:string)=>mocks[id]??require(id.startsWith('@/')?resolve('src',id.slice(2)):id));
+ return loaded;
+}
+mocks['@/lib/document-pdf']=load('src/lib/document-pdf.ts');
+const exports=load('src/app/api/[org]/pdf/[resource]/[id]/route.ts');
 async function main(){
  const call=()=>exports.GET(new Request('http://qa.invalid/pdf'),{params:Promise.resolve({org:'qa',resource:'estimates',id:'quote'})});
  row={id:'quote',number:'QA-QUOTE',name:'QA roof',status:'SUBMITTED',total:200,currency:'USD',scope:'Repair'};
