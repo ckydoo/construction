@@ -13,6 +13,8 @@ import { num, date } from '@/lib/format';
 import { useDisplayMoney } from './DisplayCurrencyProvider';
 import { useToast } from './Providers';
 import ConvertFlow from './ConvertFlow';
+import SendDocument, { SentHistory } from './SendDocument';
+import { emailState } from '@/lib/document-email';
 import ReceiptAllocations from './ReceiptAllocations';
 import ReceiptAllocationForm from './ReceiptAllocationForm';
 import FileDropZone, { isExternalFileDrag } from './FileDropZone';
@@ -28,6 +30,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const formatMoney=useDisplayMoney();
   const qc=useQueryClient(); const toast=useToast(); const [comment,setComment]=useState(''); const [sending,setSending]=useState(false); const [uploading,setUploading]=useState(false); const [expanded,setExpanded]=useState<Record<string,boolean>>({}); const [revNotes,setRevNotes]=useState<Record<string,string>>({}); const [convertOpen,setConvertOpen]=useState(false); const [dropRevisionId,setDropRevisionId]=useState<string|null>(null);
   const [receiptOpen,setReceiptOpen]=useState(false);
+  const [sendOpen,setSendOpen]=useState(false);
   const canConvert=canEdit&&!!row?.id&&CONVERTIBLE_RESOURCE_IDS.has(def.id);
   const {data:meta,error:metaError}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const config=meta?.config||{modules:[],resources:[]};
@@ -119,6 +122,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     <div className="border-b divider px-4 py-3"><div className="flex flex-wrap items-center gap-2"><StatusPill status={displayRow?.status}/><Badge tone="slate">{displayRow?.number}</Badge>{row?.projectId&&<span className="text-xs muted">Linked to a project</span>}
       {row?.sourceResource&&row?.sourceId&&relatedGroups.some((g:any)=>g.resource===row.sourceResource&&g.items.some((it:any)=>it.id===row.sourceId))&&<Link href={row.sourceResource==='projects'?`/${org}/projects/${encodeURIComponent(row.sourceId)}`:`/${org}/m/${row.sourceResource}?open=${encodeURIComponent(row.sourceId)}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">Created from {row.sourceLabel||row.sourceNumber||row.sourceResource} →</Link>}
     </div></div>
+    {canPreview&&canEdit&&<SentHistory org={org} resource={def.id} id={row.id}/>}
     <div id="record-fields" className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
       {fields.filter(f=>f.key!=='status').map(f=><div key={f.key} className={f.wide||f.type==='textarea'||f.type==='items'?'sm:col-span-2':''}>
         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide muted">{f.label}</p><div className="text-sm text-ink-800 dark:text-slate-200">{display(f,displayRow?.[f.key])}</div>
@@ -184,8 +188,11 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const subtitle=`${row?.number||''} · ${def.singular}`;
   const convertButton = canConvert&&<Button size="sm" variant="outline" icon="ArrowRightLeft" onClick={()=>setConvertOpen(true)}>Next step…</Button>;
   const previewButton = canPreview&&<Button size="sm" variant="outline" icon="Eye" onClick={()=>document.getElementById('document-preview')?.scrollIntoView({behavior:'smooth',block:'start'})}>Preview</Button>;
+  const canSend = canPreview&&canEdit&&emailState(def.id,displayRow?.status)!=='no';
+  const sendButton = canSend&&<Button size="sm" variant="primary" icon="Send" onClick={()=>setSendOpen(true)}>Email to client</Button>;
+  const sendFlow = canSend&&<SendDocument org={org} resource={def.id as 'estimates'|'arInvoices'} row={displayRow} open={sendOpen} onClose={()=>setSendOpen(false)} onEdit={onEdit}/>;
   const downloadLink = <a href={pdfHref} download><Button size="sm" icon="FileDown">Download PDF</Button></a>;
-  const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-[11px] muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant="primary" size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
+  const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-[11px] muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
   const inlineActions = <div className="flex flex-wrap gap-2">
     {convertButton}
     {previewButton}
@@ -200,6 +207,6 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     {body}
     {flow}{receiptFlow}
   </Card>;
-  return <Drawer open={open} onClose={onClose} title={title} subtitle={subtitle} footer={footer} width={canPreview?'max-w-4xl':'max-w-xl'}>{body}{flow}{receiptFlow}</Drawer>;
+  return <Drawer open={open} onClose={sendOpen?()=>{}:onClose} title={title} subtitle={subtitle} footer={footer} width={canPreview?'max-w-4xl':'max-w-xl'}>{body}{flow}{receiptFlow}{sendFlow}</Drawer>;
 
 }
