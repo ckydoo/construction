@@ -2,7 +2,7 @@
  * migrations, against an in-memory PostgreSQL built from every migration and a
  * fake Dodo that follows its documented behaviour. Contacts nothing real. */
 import assert from 'node:assert/strict';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -112,6 +112,11 @@ function renew(s: any) {
   return charge(s, 'renewal', products[s.product_id], at);
 }
 async function dodoFetch(url: string, init: any) {
+  if (String(url).startsWith('https://www.paynow.co.zw/')) {
+    const values = ['Ok', 'https://www.paynow.co.zw/pay/1', 'https://www.paynow.co.zw/poll/1'];
+    const hash = createHash('sha512').update(`${values.join('')}key`).digest('hex').toUpperCase();
+    return { ok: true, status: 200, text: async () => new URLSearchParams({ status: values[0], browserurl: values[1], pollurl: values[2], hash }).toString() };
+  }
   const u = new URL(url), [, kind, id, action, extra] = u.pathname.split('/');
   assert.equal(u.origin, 'https://live.dodopayments.com');
   assert.equal(init.headers.Authorization, 'Bearer dodo_live_fake');
@@ -231,11 +236,82 @@ async function subscribe() {
   assert.equal(await webhook('subscription.active', { subscription_id: s.subscription_id }), 200);
   return s;
 }
+/** Open a Paynow payment for the first unpaid invoice. */
+async function paynow() { return post(payRoute, { invoiceId: (await invoices()).find(i => i.status !== 'paid')!.id }); }
+const paidByPaynow = async () => lifecycle.activatePaidInvoice((await invoices()).find(i => i.gateway === 'paynow' && i.status === 'pending'), { gateway: 'paynow' });
 /** A paying customer, partway through a month Dodo has collected. */
 async function paying() {
   await onTrial();
   await set("status='locked', trial_ends_at=now()-interval '10 days', current_period_end=now()+interval '20 days'");
   return subscribe();
+}
+
+/** Zimbabwean customers can use either, so moving between them must not charge twice. */
+async function switching() {
+  // Card page opened, Paynow paid instead, then the card page finished as well.
+  await onTrial('ZW');
+  const opened = await card('subscribe');
+  assert.equal((await get()).card.checkoutOpen, true);
+  assert.equal((await paynow()).status, 200, 'an unfinished card page does not block Paynow');
+  await paidByPaynow();
+  const until = (await sub()).current_period_end; near(until, later(37.5), 1.6);
+  dodo.fail = 'refuse'; alerts.length = 0;
+  const s = complete(sessionOf(opened.body.url)); await changed(s);
+  assert.equal(alerts.length, 1, 'support is told if the charge date cannot be moved');
+  dodo.fail = ''; await runBillingSweep();
+  near(s.next_billing_date, until); near((await sub()).current_period_end, until);
+  await runBillingSweep(later(20)); assert.equal((await sub()).status, 'active');
+  assert.equal((await invoices()).filter(i => i.status === 'paid').length, 1);
+  alerts.length = 0; renew(s); await changed(s);
+  assert.equal((await invoices()).filter(i => i.status === 'paid').length, 2); assert.equal(alerts.length, 0, 'the months do not overlap');
+  near((await sub()).current_period_end, s.next_billing_date);
+
+  // The same, but the customer opens the card page again: it is priced afresh.
+  await onTrial('ZW');
+  const before = await card('subscribe'); await paidByPaynow();
+  const fresh = await card('subscribe');
+  assert.notEqual(fresh.body.url, before.body.url);
+  assert.ok(dodo.sessions[sessionOf(fresh.body.url)].subscription_data.trial_period_days >= 35);
+
+  // Card finished but its webhook is late: Paynow is refused, not charged.
+  await onTrial('ZW'); const late = complete(sessionOf((await card('subscribe')).body.url));
+  const r = await paynow(); assert.equal(r.status, 409); assert.equal((await sub()).gateway, 'dodo');
+  // While the card is active, and while its cancellation is pending, no Paynow.
+  assert.equal((await post(payRoute, { start: true })).status, 409);
+  await post(billingRoute, { action: 'cancel' });
+  assert.equal((await post(payRoute, { start: true })).status, 409);
+
+  // Card ended: back to Paynow, with the month starting at payment.
+  late.status = 'cancelled'; await runBillingSweep(after(late, 0.2));
+  assert.equal((await sub()).status, 'cancelled');
+  assert.equal((await post(payRoute, { start: true })).status, 200);
+  const count = (await invoices()).length;
+  await runBillingSweep(); assert.equal((await sub()).status, 'cancelled', 'an unpaid return changes nothing');
+  assert.equal((await post(payRoute, { start: true })).status, 200); assert.equal((await invoices()).length, count, 'one invoice, however often it is opened');
+  await paidByPaynow();
+  assert.equal((await sub()).status, 'active'); assert.equal((await sub()).gateway, 'paynow'); assert.equal((await sub()).cancelled_at, null);
+  near((await sub()).current_period_end, month(new Date()));
+  await changed(late); assert.equal((await sub()).status, 'active', 'the old card changes nothing');
+  // And back to a card: nothing is charged until the Paynow month ends.
+  const back = await subscribe();
+  assert.ok(new Date(back.next_billing_date) >= month(new Date(Date.now() - DAY / 24))); assert.equal((await invoices()).filter(i => i.gateway === 'dodo').length, 0);
+
+  // Locked, both pages opened and both paid today: access is right, and support
+  // and the customer are told that one payment needs a refund.
+  await onTrial('ZW');
+  await set("status='locked', trial_ends_at=now()-interval '10 days', current_period_end=now()+interval '20 days'");
+  const both = await card('subscribe'); assert.equal((await paynow()).status, 200); await paidByPaynow();
+  assert.equal((await sub()).status, 'active'); alerts.length = 0; notices.length = 0;
+  await changed(complete(sessionOf(both.body.url)));
+  assert.ok(alerts.some(m => /same month/.test(m))); assert.ok(notices.some(m => /double payment/.test(m)));
+  assert.equal((await sub()).status, 'active'); alerts.length = 0;
+
+  // Card stopped early at Dodo with days left: Paynow continues from there.
+  await onTrial('ZW'); const early = await subscribe(); early.status = 'cancelled'; await changed(early);
+  assert.equal((await sub()).status, 'trialing');
+  assert.equal((await post(payRoute, { start: true })).status, 200);
+  const next = (await invoices()).find(i => i.status === 'pending')!; near(next.period_start, (await sub()).trial_ends_at);
+  await paidByPaynow(); assert.equal((await sub()).status, 'trialing'); near((await sub()).current_period_end, next.period_end);
 }
 
 async function main() {
@@ -247,10 +323,12 @@ async function main() {
   for (const c of [null, '', 'zw', ' Zimbabwe ', 'ZWE']) assert.equal(isZimbabwe(c), true);
   for (const c of ['ZA', 'South Africa', 'OTHER']) assert.equal(isZimbabwe(c), false);
   await onTrial('ZW');
-  assert.equal((await get()).card.available, false);
-  assert.equal((await card('subscribe')).status, 409);
+  assert.equal((await get()).card.available, true); assert.equal((await get()).card.paynow, true);
+  assert.equal((await card('subscribe')).status, 200, 'cards work in Zimbabwe');
   await onTrial('South Africa');
-  assert.equal((await get()).card.available, true);
+  assert.equal((await get()).card.available, true); assert.equal((await get()).card.paynow, false);
+  assert.equal((await paynow()).status, 409, 'Paynow is refused outside Zimbabwe');
+  assert.equal((await post(payRoute, { start: true })).status, 409);
   assert.equal((await card('subscribe', { agreeRecurring: false })).status, 400);
   actor.role = 'MEMBER'; assert.equal((await card('subscribe')).status, 403); actor.role = 'OWNER';
   env.DODO_LIVE_BILLING_ENABLED = 'false';
@@ -258,6 +336,7 @@ async function main() {
   assert.equal((await card('subscribe')).status, 503);
   env.DODO_LIVE_BILLING_ENABLED = 'true';
   env.DODO_BILLING_TEST_MODE = 'true'; assert.equal(dodoLiveConfig().environment, 'live', 'test mode is refused on Vercel'); delete env.DODO_BILLING_TEST_MODE;
+  env.DODO_LIVE_BILLING_ENABLED = 'false'; assert.equal((await paynow()).status, 200, 'Paynow stands in while cards are off'); env.DODO_LIVE_BILLING_ENABLED = 'true';
   await set("status='comped'"); assert.equal((await card('subscribe')).status, 409);
   const price = products.pdt_starter; products.pdt_starter = 700;
   await set("status='trialing'"); assert.equal((await card('subscribe')).status, 503, 'a wrong Dodo price is refused');
@@ -434,6 +513,7 @@ async function main() {
   assert.ok(new Date(s.next_billing_date) >= prepaid); near((await sub()).current_period_end, s.next_billing_date);
   assert.equal((await sub()).status, 'trialing');
   await runBillingSweep(later(10)); assert.equal((await sub()).status, 'active');
+  await switching();
   // Complimentary status survives provider news.
   await set("status='comped'"); s.status = 'on_hold'; await runBillingSweep(after(s, 9)); assert.equal((await sub()).status, 'comped');
 

@@ -30,7 +30,7 @@ export function dodoPlanForProduct(products: Record<PlanId, string>, productId: 
   return isPlanId(plan) ? plan : null;
 }
 
-/** Zimbabwean companies pay with Paynow; everyone else can use a card. Settings
+/** Cards work in every country; Paynow is only for Zimbabwean companies. Settings
  * accepts free text, so common spellings are recognised and blank means Zimbabwe. */
 export function isZimbabwe(country: unknown): boolean {
   return ['', 'ZW', 'ZWE', 'ZIMBABWE'].includes(String(country ?? '').trim().toUpperCase());

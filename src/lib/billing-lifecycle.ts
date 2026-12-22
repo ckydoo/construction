@@ -284,7 +284,7 @@ export async function activatePaidInvoice(
 
 /** Reopen an unpaid invoice before sending the customer to a gateway.
  *
- * A locked workspace had no access, so its month restarts at the time of
+ * A locked or ended workspace had no access, so its month restarts at the time of
  * payment instead of charging for days it could not use. Reminder timestamps
  * are filled in so the daily sweep does not run a second grace cycle. */
 export async function reopenInvoiceForCheckout(
@@ -294,7 +294,7 @@ export async function reopenInvoiceForCheckout(
   if (sub.gateway === 'dodo' && sub.metadata?.dodoMandate === 'active')
     billingError('Your card subscription pays this automatically. Update your card in Billing if a payment failed.', 409);
   if (!invoiceIsPayable(invoice, all)) billingError('This invoice is no longer awaiting payment.', 409);
-  const restart = sub.status === 'locked' && invoice.metadata?.invoiceKind !== 'plan_adjustment';
+  const restart = ['locked', 'cancelled'].includes(sub.status) && invoice.metadata?.invoiceKind !== 'plan_adjustment';
   if (invoice.status === 'pending' && !restart) return invoice;
   const now = new Date();
   const at = now.toISOString();
@@ -315,6 +315,27 @@ export async function reopenInvoiceForCheckout(
   return data as BillingInvoice;
 }
 
+/** Open a Paynow invoice for a workspace whose subscription has ended, so the
+ * customer can come back or move from a card to Paynow. */
+export async function startPaynowPeriod(sub: BillingSubscription, email?: string | null): Promise<BillingInvoice> {
+  if (sub.status === 'comped') billingError('This workspace is complimentary, so no payment is due.', 409);
+  if (sub.gateway === 'dodo' && sub.metadata?.dodoMandate === 'active')
+    billingError('Cancel your card subscription first. You can pay with Paynow when the time already covered ends.', 409);
+  const now = new Date();
+  const endedCard = sub.gateway === 'dodo' && sub.metadata?.dodoMandate === 'ended';
+  if (sub.status !== 'cancelled' && !(endedCard && ['active', 'trialing'].includes(sub.status)))
+    billingError('Pay the open invoice in Billing.', 409);
+  const until = sub.status === 'cancelled' ? null
+    : [sub.current_period_end, sub.status === 'trialing' ? sub.trial_ends_at : null]
+      .filter((d): d is string => Boolean(d && new Date(d) > now)).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+  const { invoice } = await createSubscriptionInvoice(sub, until || now, {
+    email, ...(sub.status === 'trialing' ? { metadata: { prepayAfterTrial: true, trialEndsAt: sub.trial_ends_at } } : {}),
+  });
+  // Nothing is owed until the customer pays, so the sweep sends no reminders.
+  const at = now.toISOString();
+  return updateInvoice(invoice.id, { reminder_upcoming_at: at, reminder_due_at: at, reminder_grace_at: at });
+}
+
 /** A decline/expiry starts the 3-day read-only grace, never a deletion. */
 export async function markInvoiceFailed(invoice: BillingInvoice, reason: string, rawStatus?: string | null): Promise<void> {
   if (invoice.status === 'paid') return;
@@ -326,7 +347,7 @@ export async function markInvoiceFailed(invoice: BillingInvoice, reason: string,
     && invoice.metadata?.invoiceKind !== 'plan_adjustment');
   // An abandoned checkout must not end free access, a trial or a paid month early, nor start a
   // new grace period for a locked workspace. The invoice stays open to retry.
-  if (sub && (covered || sub.status === 'locked')) {
+  if (sub && (covered || sub.status === 'locked' || sub.status === 'cancelled')) {
     await updateInvoice(invoice.id, { raw_status: rawStatus || 'Failed', failure_reason: reason });
     await notifyBilling(invoice.organization_id, 'Payment not completed',
       covered ? 'No payment was taken and your access has not changed. You can try again from Billing.'
