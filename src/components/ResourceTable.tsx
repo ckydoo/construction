@@ -13,6 +13,7 @@ import { money as baseMoney, num, date, ago } from '@/lib/format';
 import { useDisplayMoney } from './DisplayCurrencyProvider';
 import { Button, Icon, Badge, StatusPill, Skeleton, TableSkeleton, EmptyState, Card, ConfirmDialog, ProgressBar } from './ui';
 import { useToast } from './Providers';
+import { portalDef } from '@/lib/portal';
 import RecordForm, { type RefOptions } from './RecordForm';
 import RecordDetail from './RecordDetail';
 import ConvertFlow from './ConvertFlow';
@@ -60,7 +61,7 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
 export default function ResourceTable({org,resource,embedded=false,fixedProjectId,initialOpenId,initialNew=false,initialProjectId}:{
   org:string; resource:string; embedded?:boolean; fixedProjectId?:string; initialOpenId?:string|null; initialNew?:boolean; initialProjectId?:string;
 }){
-  const def=RESOURCE_MAP[resource]; const qc=useQueryClient(); const toast=useToast(); const router=useRouter(); const {demo}=usePlatformPublic();
+  const qc=useQueryClient(); const toast=useToast(); const router=useRouter(); const {demo}=usePlatformPublic();
   const [page,setPage]=useState(1), [qInput,setQInput]=useState(''), [q,setQ]=useState('');
   const [status,setStatus]=useState('ALL'), [projectFilter,setProjectFilter]=useState(fixedProjectId||'ALL');
   const [sort,setSort]=useState(''), [dir,setDir]=useState<'asc'|'desc'>('desc');
@@ -74,6 +75,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
 
   const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const role=meta?.role||'ADMIN';
+  const def=useMemo(()=>portalDef(RESOURCE_MAP[resource],role),[resource,role]);
   const config=meta?.config||{modules:[],resources:[]};
   const canEdit=canWrite(role,resource), canRemove=canDelete(role);
   const enabled=!meta||resourceFullyEnabled(config,resource);
@@ -176,7 +178,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const bulkMut=useMutation({ mutationFn:(ids:string[])=>apiSend(orgApi(org,`records/${resource}/bulk`),'DELETE',{ids}),
     onMutate:async(ids:string[])=>{await qc.cancelQueries({queryKey:['records',org,resource]});const prev=qc.getQueryData(listKey);
       qc.setQueryData(listKey,(old:any)=>old?{...old,rows:old.rows.filter((r:any)=>!ids.includes(r.id)),total:Math.max(0,old.total-ids.length)}:old);return {prev};},
-    onError:(e:any,_v,ctx:any)=>{if(ctx?.prev)qc.setQueryData(listKey,ctx.prev);toast.push({tone:'error',title:'Could not delete selected items',description:userMessage(e, 'We couldn’t delete the selected items. Please try again.')});},
+    onError:(e:any,_v,ctx:any)=>{setConfirm(null);if(ctx?.prev)qc.setQueryData(listKey,ctx.prev);toast.push({tone:'error',title:'Could not delete selected items',description:userMessage(e, 'We couldn’t delete the selected items. Please try again.')});},
     onSuccess:(_d,v:string[])=>{setSelected(new Set());setConfirm(null);toast.push({tone:'success',title:`Deleted ${v.length} records`});},onSettled:invalidate });
 
   if(metaError||listError)return <Card className="p-5 space-y-3"><p role="alert">This register could not be loaded. Existing records have not been removed.</p><Button onClick={()=>{refetch();reloadMeta();}}>Retry loading records</Button></Card>;
@@ -302,7 +304,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     {resource==='payments'&&<ReceiptAllocationForm org={org} open={receiptOpen} onClose={()=>setReceiptOpen(false)}/>}
     {convertRow&&<ConvertFlow org={org} resource={resource} row={convertRow} open={!!convertRow} onClose={()=>setConvertRow(null)}/>}
     <ConfirmDialog open={!!confirm} onClose={()=>setConfirm(null)} loading={bulkMut.isPending||deleteMut.isPending}
-      title={`Delete ${confirm?.label||'record'}?`} description="This record will be moved to the recycle bin (soft delete). You can restore it from the database."
+      title={`Delete ${confirm?.label||'record'}?`} description="If something else still uses it, it will be kept. Otherwise it leaves this list, and you can bring it back from Settings, under Data tools."
       onConfirm={()=>{if(!confirm)return;setConfirm(null);if(confirm.ids.length===1)deleteMut.mutate(confirm.ids[0]);else bulkMut.mutate(confirm.ids);}}/>
   </div>;
 }

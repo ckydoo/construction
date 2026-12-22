@@ -5,7 +5,8 @@ import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { readGuard, capabilityGuard } from '@/lib/guard';
-import { canRead } from '@/lib/catalog';
+import { canRead, isExternal } from '@/lib/catalog';
+import { portalDef } from '@/lib/portal';
 import { getResource } from '@/lib/resources';
 import { getRecord } from '@/lib/records';
 import { buildScope, rowsForScoped } from '@/lib/access';
@@ -93,12 +94,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   // Use the exact same approved-budget/transaction policy as Reports.
   const cost = computeJobProfitability({org,project,cfg,budgets:grouped.budgets||[],apBills:grouped.apBills||[],expenses:grouped.expenses||[],timesheets:grouped.timesheets||[]}).actualCost;
   return NextResponse.json({
-    supplierPayables:payableSummary(grouped.apBills||[],cfg),
+    supplierPayables:isExternal(a.role)?null:payableSummary(grouped.apBills||[],cfg),
     sourceDocument: source ? {title:source.name||source.title||source.number,number:source.number,resource:sourceResource,href:`/${encodeURIComponent(org)}/m/${sourceResource}?open=${encodeURIComponent(source.id)}`,items:normaliseLines(source.items).slice(0,100).map(line=>({description:line.description,unit:line.unit,qty:line.qty,unitPrice:line.unitPrice,total:line.total}))} : null,
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,
     display: {
       currency: cfg.base, originalCurrency,
-      contractValue: contract, costToDate: cost, margin: contract - cost,
+      contractValue: contract, ...(isExternal(a.role) ? {} : { costToDate: cost, margin: contract - cost }),
     },
     wallet: walletsOn ? {
       clientId: walletClientId, clientName: clientRec?.name || clientRec?.title || null,
@@ -113,6 +114,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       })),
       href: `/wallets?client=${encodeURIComponent(walletClientId)}`,
     } : null,
-    defs: Object.fromEntries(related.map(r => [r, getResource(r)])),
+    defs: Object.fromEntries(related.map(r => [r, portalDef(getResource(r), a.role)])),
   });
 }

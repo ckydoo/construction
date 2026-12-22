@@ -204,7 +204,10 @@ export function financialTotalsPatch(resourceId: string, current: Record<string,
   if (resourceId === 'estimates') {
     const markup = n(current.markup);
     patch.total = round2(subtotal * (1 + markup / 100));
-  } else if (resourceId === 'arInvoices' || resourceId === 'apBills' || resourceId === 'purchaseOrders') {
+  } else if (resourceId === 'purchaseOrders') {
+    // An order keeps one figure, "Order value". Lines without prices leave a typed value alone.
+    if (subtotal) patch.amount = round2(subtotal * (1 + n(current.vatPct ?? 0) / 100));
+  } else if (resourceId === 'arInvoices' || resourceId === 'apBills') {
     const vatPct = n(current.vatPct ?? 0);
     const vat = round2(subtotal * vatPct / 100);
     if (cfg.vatKey) patch[cfg.vatKey] = vat;
@@ -213,4 +216,10 @@ export function financialTotalsPatch(resourceId: string, current: Record<string,
     patch[cfg.amountKey] = subtotal;
   }
   return patch;
+}
+
+/** Orders saved before their value was worked out from the lines have none stored. */
+export function withOrderValue<T extends Record<string, any>>(resourceId: string, row: T): T {
+  if (resourceId !== 'purchaseOrders' || (row.amount !== null && row.amount !== undefined && row.amount !== '')) return row;
+  return { ...row, ...financialTotalsPatch(resourceId, row, normaliseLines(row.items)) };
 }

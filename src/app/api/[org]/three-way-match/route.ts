@@ -1,6 +1,7 @@
 /* Read-only three-way procure-to-pay match API. Derives exceptions from the
  * existing purchase order, goods receipt and supplier bill registers. */
 import { NextResponse } from 'next/server';
+import { isExternal } from '@/lib/catalog';
 import { apiAuth } from '@/lib/auth';
 import { billingGuard, guardModule, readGuard } from '@/lib/guard';
 import { buildScope, visibleResources, rowsForScoped } from '@/lib/access';
@@ -13,6 +14,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const { org } = await params;
   const a = await apiAuth(org);
   if (!a) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (isExternal(a.role)) return NextResponse.json({ error: 'Your role cannot view this module' }, { status: 403 });
   const g = billingGuard(a)
     || guardModule(a.config, 'procurement')
     || guardModule(a.config, 'finance')

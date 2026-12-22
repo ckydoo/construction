@@ -2,6 +2,7 @@
 /* A calm, full-page quotation builder. It writes a normal estimates record,
  * so every downstream PDF, conversion and report works unchanged. */
 import { useState } from 'react';
+import { useUnsavedGuard } from './useUnsavedGuard';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -42,6 +43,8 @@ export default function QuoteStudio({
   const router = useRouter(); const qc = useQueryClient(); const toast = useToast();
   const formatMoney=useDisplayMoney(); const display=useDisplayCurrency();
   const [draft, setDraft] = useState<QuoteDraft>(() => initialRow ? quoteDraftFromRow(initialRow) : initialDraft ? withDefaultDates({...initialDraft,status:'DRAFT'}) : blankQuoteDraft());
+  const [opened] = useState(() => JSON.stringify(draft));
+  const guard = useUnsavedGuard(JSON.stringify(draft) !== opened, () => router.push(backHref));
   const [step, setStep] = useState(startAtReview ? 4 : mode === 'edit' || initialDraft ? 1 : 0);
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<QuoteTemplate | null>(null);
@@ -232,7 +235,7 @@ export default function QuoteStudio({
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{mode==='edit'?'Polish this quotation':'Create a quotation without the guesswork'}</h1>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-300">Five calm steps, plain-language pricing and a live preview. Start from a reusable package or build your own — every total is calculated for you.</p>
         </div>
-        <div className="flex flex-wrap gap-2"><Link href={backHref}><Button variant="outline" icon="ArrowLeft">Back to quotes</Button></Link></div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" icon="ArrowLeft" onClick={guard.requestClose}>Back to quotes</Button></div>
       </div>
     </div>
 
@@ -336,6 +339,7 @@ export default function QuoteStudio({
       <aside className="min-w-0 lg:col-span-3">{summary}</aside>
     </div>
 
+    <ConfirmDialog {...guard.dialog}/>
     <ConfirmDialog open={!!pendingTemplate} onClose={()=>setPendingTemplate(null)} title="Replace the current draft?"
       description="Using a template replaces the title, pricing lines, markup and scope. Your client, date and status will be kept."
       confirmLabel="Use template" onConfirm={()=>pendingTemplate&&applyTemplate(pendingTemplate)}/>

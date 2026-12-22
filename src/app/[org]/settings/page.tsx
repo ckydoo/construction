@@ -13,6 +13,7 @@ import { usePlatformPublic } from '@/lib/use-platform-public';
 import { Card, CardHead, Button, Icon, Badge, Field, Tabs, Toggle, Skeleton, ConfirmDialog, EmptyState } from '@/components/ui';
 import { useToast } from '@/components/Providers';
 import {MobileActionTile} from '@/components/MobileDesign';
+import DeletedRecords from '@/components/DeletedRecords';
 import NotificationSettings from '@/components/NotificationSettings';
 import CompanyControls from '@/components/CompanyControls';
 import { date, num, money } from '@/lib/format';
@@ -281,6 +282,7 @@ export default function SettingsPage(){
         <div className="grid gap-4 p-5 sm:grid-cols-[220px_1fr]"><Field label="Target resource"><select className="select" value={csvResource} onChange={e=>setCsvResource(e.target.value)}>{csvDefs.map((r:any)=><option key={r.id} value={r.id}>{r.label}</option>)}</select></Field>
           <Field label="CSV data"><textarea className="input min-h-[100px] font-mono text-xs" value={csv} onChange={e=>setCsv(e.target.value)} placeholder={'name,type,city,status\nNew Client,Private developer,Harare,ACTIVE'}/></Field>
           <div className="sm:col-span-2"><Button variant="primary" icon="Upload" loading={busy} onClick={()=>{const rows=parseCsv(csv);if(!rows.length){toast.push({tone:'error',title:'No rows found',description:'Include a header row and at least one data row.'});return;}send('importCsv',{resource:csvResource,rows},'POST');}}>Import rows</Button></div></div></Card>
+      {caps.includes('records.delete')&&<DeletedRecords org={org}/>}
       <Card><CardHead title="Export & clear" subtitle="Download any dataset or wipe business records"/>
         <div className="flex flex-wrap items-center gap-3 p-5"><select className="select w-auto min-w-[200px]" value={csvResource} onChange={e=>setCsvResource(e.target.value)}>{csvDefs.map((r:any)=><option key={r.id} value={r.id}>{r.label}</option>)}</select>
           <a href={orgApi(org,`records/${csvResource}?mode=csv`)} download><Button icon="Download">Export CSV</Button></a>

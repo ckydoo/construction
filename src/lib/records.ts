@@ -8,8 +8,10 @@ import { supabase, unwrap, dbError } from './supabase';
 import { fetchAll } from './fetch';
 import { type ResourceDef } from './resources';
 import { validateFields } from './field-validation';
-import { rowAllowed, type Scope } from './access';
-import { normaliseLines, financialTotalsPatch } from './financial';
+import { rowAllowed, scopePortal, type Scope } from './access';
+import { portalRow } from './portal';
+import { recordUsage, usageMessage } from './record-usage';
+import { normaliseLines, financialTotalsPatch, withOrderValue } from './financial';
 import { projectLimitMessage } from './billing-limits';
 import { recordInvariantErrors } from './record-invariants';
 import { taxDefault } from './tax-settings';
@@ -71,7 +73,7 @@ export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<s
 
 export function toRow(rec: any): Row {
   const data: Record<string,any> = (rec.data && typeof rec.data === 'object') ? rec.data : {};
-  return { ...data, ...(rec.resource==='apBills'?{outstanding:billOutstanding({...data,status:rec.status})}:{}), id:rec.id, number:rec.number || undefined, title:rec.title || undefined,
+  return { ...withOrderValue(rec.resource, data), ...(rec.resource==='apBills'?{outstanding:billOutstanding({...data,status:rec.status})}:{}), id:rec.id, number:rec.number || undefined, title:rec.title || undefined,
     status:rec.status || undefined, projectId:rec.project_id || undefined,
     createdAt:rec.created_at, updatedAt:rec.updated_at };
 }
@@ -122,7 +124,9 @@ export async function listRecords(orgId:string, def:ResourceDef, p:ListParams, s
   // Fast path: push filter, search, ordering, count and the page window into
   // Postgres. RLS applies to the cookie-bound client; the JS scope check is
   // kept as defence in depth on the returned page.
-  const serverPage = !p.all && !!dbSort;
+  // Outside logins skip it: the page and total must not count rows they may not see.
+  const portal = scopePortal(scope);
+  const serverPage = !p.all && !!dbSort && !portal;
   if (serverPage) {
     const sb = await supabase();
     let query = sb.from('records').select('*', { count:'exact' })
@@ -148,9 +152,9 @@ export async function listRecords(orgId:string, def:ResourceDef, p:ListParams, s
     return y;
   });
   let rows = recs.map(toRow);
+  if (scope?.kind) rows = rows.filter(r => rowAllowed(scope, def.id, r)).map(r => portalRow(portal, def.id, r));
   const needle = q.toLowerCase();
   if (needle) rows = rows.filter(r => `${r.title || ''} ${r.number || ''} ${JSON.stringify(r)}`.toLowerCase().includes(needle));
-  if (scope?.kind) rows = rows.filter(r => rowAllowed(scope, def.id, r));
   if (sortKey && !DB_SORT[sortKey]) {
     rows.sort((a,b)=>{
       const av=a[sortKey], bv=b[sortKey];
@@ -178,7 +182,7 @@ export async function getRecord(orgId:string, resourceId:string, id:string, scop
   if (!rec) return null;
   const row = toRow(rec);
   if (scope?.kind && !rowAllowed(scope, resourceId, row)) return null;
-  return row;
+  return portalRow(scopePortal(scope), resourceId, row);
 }
 
 export async function refOptions(orgId:string, def:ResourceDef, limit=300, scope?:Scope, q?:string, ids?:string[], filters?:{ clientId?:string; currency?:string; issued?:boolean }) {
@@ -313,15 +317,22 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   return { ok:true as const, row:toRow(rec) };
 }
 
-export async function deleteRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, expectedUpdatedAt?:string) {
+/** The database refuses to delete invoices, receipts and approvals that others rely on. */
+const LOCKED_DELETE = 'This record is locked because payments or an approval depend on it. Reverse those first.';
+
+export async function deleteRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, expectedUpdatedAt?:string, undo=false) {
   const sb = await supabase();
   const { data: rec } = await sb.from('records').select('id,title,number,updated_at')
     .eq('id', id).eq('organization_id', orgId).eq('resource', def.id).is('deleted_at', null).maybeSingle();
   if (!rec) return { ok:false as const, error:'Record not found' };
   if(expectedUpdatedAt && rec.updated_at!==expectedUpdatedAt)return {ok:false as const,error:'This record changed since review. Prepare a new proposal.'};
+  // `undo` rolls back a record made a moment ago, so there is nothing to protect.
+  const usage = undo ? [] : await recordUsage(orgId, def.id, id);
+  if (usage.length) return { ok:false as const, status:409 as const, error:usageMessage('This record', usage) };
   let deletion=sb.from('records').update({deleted_at:new Date().toISOString()}).eq('id',id).eq('organization_id',orgId).eq('resource',def.id).is('deleted_at',null);
   if(expectedUpdatedAt)deletion=deletion.eq('updated_at',expectedUpdatedAt);
   const {data:deleted,error}=await deletion.select('id').maybeSingle();
+  if(error?.code==='P0001')return {ok:false as const,status:409 as const,error:LOCKED_DELETE};
   if(error)dbError(error);
   if(!deleted)return {ok:false as const,error:'The record changed or is no longer available. Nothing was deleted.'};
   await logActivity(orgId, userId, actor, 'DELETE', def.id, `Deleted ${def.singular.toLowerCase()} “${rec.title}” (${rec.number})`);
@@ -330,12 +341,58 @@ export async function deleteRecord(orgId:string, userId:string|undefined, actor:
 
 export async function deleteMany(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, ids:string[]) {
   const sb = await supabase();
+  const wanted = Array.from(new Set(ids.map(String))).slice(0, 500);
+  const { data: found, error: findError } = await sb.from('records').select('id,title,number')
+    .in('id', wanted).eq('organization_id', orgId).eq('resource', def.id).is('deleted_at', null);
+  if (findError) dbError(findError);
+  const rows = found || [];
+  // All or nothing: one record still in use stops the whole selection.
+  for (let i = 0; i < rows.length; i += 10) {
+    const batch = rows.slice(i, i + 10);
+    const used = await Promise.all(batch.map(r => recordUsage(orgId, def.id, r.id, wanted)));
+    const at = used.findIndex(u => u.length);
+    if (at >= 0) return { ok:false as const, status:409 as const, error:`Nothing was deleted. ${usageMessage(String(batch[at].number || 'One of them'), used[at])}` };
+  }
   const { data, error } = await sb.from('records').update({ deleted_at: new Date().toISOString() })
-    .in('id', ids).eq('organization_id', orgId).eq('resource', def.id)
+    .in('id', rows.map(r => r.id)).eq('organization_id', orgId).eq('resource', def.id)
     .is('deleted_at', null).select('id');
+  if (error?.code === 'P0001') return { ok:false as const, status:409 as const, error:`Nothing was deleted. ${LOCKED_DELETE}` };
   if (error) dbError(error);
   await logActivity(orgId, userId, actor, 'DELETE', def.id, `Deleted ${data?.length || 0} ${def.label.toLowerCase()}`);
   return { ok:true as const, count: data?.length || 0 };
+}
+
+export async function listDeleted(orgId:string, resources:string[], scope?:Scope) {
+  if (!resources.length) return [];
+  const sb = await supabase();
+  const { data, error } = await sb.from('records').select('*').eq('organization_id', orgId).in('resource', resources)
+    .not('deleted_at', 'is', null).order('deleted_at', { ascending:false }).limit(200);
+  if (error) dbError(error);
+  return (data || []).filter(r => !scope?.kind || rowAllowed(scope, r.resource, toRow(r)))
+    .map(r => ({ id:r.id as string, resource:r.resource as string, title:String(r.title || r.number || ''), number:String(r.number || ''), deletedAt:r.deleted_at as string }));
+}
+
+export async function restoreRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, scope?:Scope, limits?:{projects?:number}) {
+  const sb = await supabase();
+  const { data: rec, error: findError } = await sb.from('records').select('*')
+    .eq('id', id).eq('organization_id', orgId).eq('resource', def.id).not('deleted_at', 'is', null).maybeSingle();
+  if (findError) dbError(findError);
+  if (!rec || (scope?.kind && !rowAllowed(scope, def.id, toRow(rec)))) return { ok:false as const, status:404 as const, error:'This record is no longer in the deleted list.' };
+  const limitMessage = await projectLimitMessage(orgId, def.id, limits);
+  if (limitMessage) return { ok:false as const, status:402 as const, error:limitMessage };
+  // Bringing back an invoice whose client is still deleted would only move the damage.
+  const missing = Object.keys(await validateRefs(orgId, def, rec.data || {}));
+  if (missing.length) {
+    const names = missing.map(k => def.fields.find(f => f.key === k)?.label || k).join(', ');
+    return { ok:false as const, status:409 as const, error:`Please restore the linked record first: ${names}.` };
+  }
+  const { data: back, error } = await sb.from('records').update({ deleted_at:null })
+    .eq('id', id).eq('organization_id', orgId).eq('resource', def.id).not('deleted_at', 'is', null).select('id').maybeSingle();
+  if (error && ['P0001','23505','23514'].includes(String(error.code))) return { ok:false as const, status:409 as const, error:error.message };
+  if (error) dbError(error);
+  if (!back) return { ok:false as const, status:404 as const, error:'This record is no longer in the deleted list.' };
+  await logActivity(orgId, userId, actor, 'UPDATE', def.id, `Restored ${def.singular.toLowerCase()} “${rec.title}” (${rec.number})`);
+  return { ok:true as const, row:toRow(rec) };
 }
 
 export async function statsFor(orgId:string) {

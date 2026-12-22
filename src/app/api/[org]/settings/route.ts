@@ -1,3 +1,4 @@
+import { validateWorkflowCreate } from '@/lib/workflow';
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { findAccountByEmail } from '@/lib/auth-email';
@@ -317,6 +318,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ org: st
     for (const raw of rows.slice(0, 200)) {
       // CSV import must not be able to forge Convert to… provenance links.
       const row: Record<string, any> = Object.fromEntries(Object.entries(raw).filter(([k]) => !hidden.has(k)));
+      if (!validateWorkflowCreate(resource, String(row.status || ''), a.role).ok) { failed++; continue; }
       const r = await createRecord(a.orgId, a.userId, a.name, def, row, a.config.limits, a.config.tax);
       if (r.ok) ok++; else failed++;
     }

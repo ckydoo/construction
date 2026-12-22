@@ -29,7 +29,7 @@ export default function ProfitabilityPage() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('margin');
   const [methodOpen, setMethodOpen] = useState(false);
-  const { data, isLoading, isFetching, refetch } = useQuery<ProfitabilityResponse>({
+  const { data, error, isLoading, isFetching, refetch } = useQuery<ProfitabilityResponse>({
     queryKey: ['profitability', org],
     queryFn: () => apiGet(orgApi(org, 'profitability')),
     staleTime: 30_000,
@@ -88,6 +88,7 @@ export default function ProfitabilityPage() {
       icon: 'ClipboardList', tone: 'amber' }] : []),
   ] : [];
 
+  if ((error as any)?.status === 403) return <Card><EmptyState icon="Lock" title="This page isn’t available" description="Your access does not include this page. Choose another section from the menu."/></Card>;
   return <div className="space-y-4" data-testid="profitability-page">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>

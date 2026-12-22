@@ -1,5 +1,6 @@
 import { fetchAll } from './fetch';
 import { supabase, dbError } from './supabase';
+import { withOrderValue } from './financial';
 
 export async function rowsFor(orgId: string, resource: string, projectId?: string): Promise<Record<string, any>[]> {
   const recs = await fetchAll('records', q => {
@@ -8,7 +9,7 @@ export async function rowsFor(orgId: string, resource: string, projectId?: strin
     return x;
   });
   return recs.map(r => ({
-    ...(r.data || {}),
+    ...withOrderValue(resource, r.data || {}),
     id: r.id, number: r.number, title: r.title, status: r.status,
     projectId: r.project_id, createdAt: r.created_at,
   }));

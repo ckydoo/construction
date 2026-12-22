@@ -104,7 +104,7 @@ export function Drawer({open,onClose,title,subtitle,children,footer,width='max-w
     </div>
   </Overlay>;
 }
-export function ConfirmDialog({open,onClose,onConfirm,title,description,confirmLabel='Delete',loading}:{open:boolean;onClose:()=>void;onConfirm:()=>void;title:string;description?:string;confirmLabel?:string;loading?:boolean}){
+export function ConfirmDialog({open,onClose,onConfirm,title,description,confirmLabel='Delete',cancelLabel='Cancel',loading}:{open:boolean;onClose:()=>void;onConfirm:()=>void;title:string;description?:string;confirmLabel?:string;cancelLabel?:string;loading?:boolean}){
   if(!open)return null;
   return <Overlay kind="confirm-dialog" className="mobile-form-surface z-[60] flex items-center justify-center p-4">
     <div className="absolute inset-0 bg-ink-950/50" onClick={onClose}/>
@@ -112,7 +112,7 @@ export function ConfirmDialog({open,onClose,onConfirm,title,description,confirmL
       <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 dark:border-red-500/20 dark:bg-red-500/10"><Lucide.TriangleAlert size={18}/></div>
       <h3 className="section-title">{title}</h3>
       {description&&<p className="caption mt-1.5">{description}</p>}
-      <div className="mt-6 flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="danger" onClick={onConfirm} loading={loading}>{confirmLabel}</Button></div>
+      <div className="mt-6 flex justify-end gap-2"><Button onClick={onClose}>{cancelLabel}</Button><Button variant="danger" onClick={onConfirm} loading={loading}>{confirmLabel}</Button></div>
     </div>
   </Overlay>;
 }

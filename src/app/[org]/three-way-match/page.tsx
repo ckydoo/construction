@@ -23,7 +23,7 @@ export default function ThreeWayMatchPage() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('variance');
   const [methodOpen, setMethodOpen] = useState(false);
-  const { data, isLoading, isFetching, refetch } = useQuery<ThreeWayResponse>({
+  const { data, error, isLoading, isFetching, refetch } = useQuery<ThreeWayResponse>({
     queryKey: ['three-way-match', org],
     queryFn: () => apiGet(orgApi(org, 'three-way-match')),
     staleTime: 30_000,
@@ -82,6 +82,7 @@ export default function ThreeWayMatchPage() {
     <Link href={doc.href} className="text-[11px] font-medium text-brand-600 hover:underline dark:text-brand-300">Open →</Link>
   </div>;
 
+  if ((error as any)?.status === 403) return <Card><EmptyState icon="Lock" title="This page isn’t available" description="Your access does not include this page. Choose another section from the menu."/></Card>;
   return <div className="space-y-4" data-testid="three-way-page">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>

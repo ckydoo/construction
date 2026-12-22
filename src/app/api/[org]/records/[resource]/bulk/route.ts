@@ -12,5 +12,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ org: 
   const { ids } = await req.json();
   if (!Array.isArray(ids)) return NextResponse.json({ error: 'ids must be an array' }, { status: 400 });
   const r = await deleteMany(a.orgId, a.userId, a.name, def, ids);
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   return NextResponse.json(r);
 }

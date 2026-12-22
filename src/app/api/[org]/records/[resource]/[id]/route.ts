@@ -57,6 +57,6 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   const scope = await buildScope(a);
   if (!(await getRecord(a.orgId, resource, id, scope))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const result = await deleteRecord(a.orgId, a.userId, a.name, def, id);
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 404 });
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: ('status' in result && result.status) || 404 });
   return NextResponse.json({ ok: true });
 }
