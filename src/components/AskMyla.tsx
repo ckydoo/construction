@@ -1,12 +1,17 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+/* One conversation with Myla: questions, the checks behind each answer, and
+ * changes waiting for approval. A saved chat reopens with its records read again. */
+import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
-import {Button,Card,Icon} from './ui';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {Button,Icon} from './ui';
 import AIHelp from './AIHelp';
 import MylaActions from './MylaActions';
-import MylaProblem,{askServer,problemFrom,type Problem} from './MylaProblem';
-import {orgApi} from '@/lib/client';
-import {MYLA_LABELS,type MylaAnswer,type MylaResource} from '@/lib/ask-myla';
+import MylaProblem,{problemFrom,type Problem} from './MylaProblem';
+import {chatsKey} from './MylaChatHistory';
+import {apiGet,orgApi} from '@/lib/client';
+import {askMyla} from '@/lib/myla-stream';
+import {mylaFollowUps,MYLA_LABELS,type MylaAnswer,type MylaChatSummary,type MylaOutcome,type MylaRecord,type MylaResource,type MylaTurn} from '@/lib/ask-myla';
 
 /** Built-in searches. They never use the AI service, so they run at once. */
 const SEARCHES:{resource:MylaResource;icon:string;text:string}[]=[
@@ -17,54 +22,144 @@ const SEARCHES:{resource:MylaResource;icon:string;text:string}[]=[
   {resource:'projects',icon:'HardHat',text:'Show my recent jobs'},
 ];
 const CHANGE='Update the phone number of ';
+type Turn={key:string;id?:string;question:string;state:'busy'|'done'|'stopped'|'failed';steps:string[];reply?:MylaAnswer;problem?:Problem;outcome?:MylaOutcome;live?:boolean;unsaved?:boolean};
+const LINK='font-semibold text-brand-800 hover:underline dark:text-brand-300';
 
-export default function AskMyla({org,resources,canChangeClients}:{org:string;resources:MylaResource[];canChangeClients:boolean}){
-  const [question,setQuestion]=useState(''),[busy,setBusy]=useState(false),[problem,setProblem]=useState<Problem|null>(null);
-  const [result,setResult]=useState<MylaAnswer|null>(null),[round,setRound]=useState(0),[changing,setChanging]=useState(false);
-  const locked=useRef(false),stop=useRef<AbortController|null>(null),box=useRef<HTMLInputElement>(null),heading=useRef<HTMLHeadingElement>(null);
-  const searches=[...SEARCHES.filter(s=>resources.includes(s.resource)),...resources.filter(r=>!SEARCHES.some(s=>s.resource===r)).map(r=>({resource:r,icon:'Search',text:`Count ${MYLA_LABELS[r].toLowerCase()}`}))].slice(0,4);
-  useEffect(()=>{if(result&&!result.actionIntent)heading.current?.focus();},[result]);
-  async function ask(text:string){
-    const q=text.trim();if(locked.current||changing||q.length<3)return;
-    locked.current=true;setQuestion(q);setBusy(true);setProblem(null);setResult(null);
-    const control=stop.current=new AbortController();
-    try{setResult(await askServer(orgApi(org,'ai/ask'),{question:q,consent:true},90000,control.signal));setRound(n=>n+1);}
-    catch(e){if(!control.signal.aborted)setProblem(problemFrom(e,'The request timed out. No records were changed. Please try again.'));}
-    finally{locked.current=false;setBusy(false);}
-  }
-  function clear(){setResult(null);setProblem(null);setQuestion('');box.current?.focus();}
-  const start=!busy&&!result&&!problem;
-  return <div className="max-w-[820px] space-y-5">
-    <form onSubmit={e=>{e.preventDefault();void ask(question);}} className="flex gap-2 sm:gap-2.5">
-      <label htmlFor="myla-question" className="sr-only">Your question</label>
-      <input ref={box} id="myla-question" type="text" autoComplete="off" enterKeyHint="send" className="input !h-[50px] min-w-0 flex-1 !rounded-lg !border-ink-400 !px-4 !text-base sm:!h-[54px]" maxLength={2000} readOnly={busy||changing} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="Ask a question or request a change"/>
-      <Button type="submit" variant="primary" aria-label="Ask" className="!h-[50px] w-[50px] shrink-0 !rounded-lg !px-0 !text-[15px] sm:!h-[54px] sm:w-[104px]" disabled={busy||changing||question.trim().length<3}><Icon name="ArrowUp" size={22} className="sm:hidden"/><span className="hidden sm:inline">Ask</span></Button>
-    </form>
-    {start&&<section className="space-y-3"><h2 className="text-[17px] font-semibold text-ink-900 dark:text-white">Suggested questions</h2>
-      <Card className="p-1.5">
-        {searches.map(s=><Example key={s.text} icon={s.icon} text={s.text} onClick={()=>void ask(s.text)}/>)}
-        {canChangeClients&&<Example icon="Pencil" text="Update a client’s phone number" onClick={()=>{setQuestion(CHANGE);requestAnimationFrame(()=>{box.current?.focus();box.current?.setSelectionRange(CHANGE.length,CHANGE.length);});}}/>}
-      </Card></section>}
-    {busy&&<Card className="space-y-1.5 p-4 sm:p-5"><div role="status"><h2 className="flex items-center gap-2.5 text-lg font-semibold text-ink-900 dark:text-white"><Icon name="Loader2" size={18} className="animate-spin text-brand-600"/>Searching your records…</h2><p className="mt-1.5 text-[15px]">This can take up to a minute. No records are being changed.</p></div>
-      <div className="pt-2"><Button className="h-11 !rounded-lg px-5 !text-sm font-semibold" onClick={()=>stop.current?.abort()}>Stop</Button></div></Card>}
-    {problem&&<MylaProblem problem={problem} searches>{problem.code==='MYLA_LIMIT'?<Button className="h-11 !rounded-lg px-4 !text-sm font-semibold" onClick={clear}>View suggested searches</Button>:<Button className="h-11 !rounded-lg px-4 !text-sm font-semibold" onClick={()=>void ask(question)}>Try again</Button>}</MylaProblem>}
-    {result?.actionIntent?<MylaActions key={round} org={org} intent={result.actionIntent} onBusyChange={setChanging} onClose={clear}/>
-      :result&&<Answer result={result} heading={heading}/>}
-    <AIHelp ask/>
+export default function AskMyla({org,chatId,onSaved,resources,canChangeClients}:{org:string;chatId:string|null;onSaved:(id:string)=>void;resources:MylaResource[];canChangeClients:boolean}){
+  const qc=useQueryClient();
+  const [turns,setTurns]=useState<Turn[]>([]),[question,setQuestion]=useState('');
+  // The chat these turns belong to. It changes without a reload when a new chat is first saved.
+  const [shown,setShown]=useState<string|null>(null);
+  const stop=useRef<AbortController|null>(null),view=useRef(0),count=useRef(0),box=useRef<HTMLTextAreaElement>(null),last=useRef<HTMLElement>(null);
+  const stored=useQuery<{id:string;title:string;turns:MylaTurn[]}>({queryKey:['myla-chat',org,chatId],queryFn:()=>apiGet(orgApi(org,`ai/chats/${chatId}`)),enabled:!!chatId&&chatId!==shown,staleTime:0,gcTime:0,retry:1,refetchOnWindowFocus:false});
+  const busy=turns.some(t=>t.state==='busy');
+  const loading=!!chatId&&chatId!==shown;
+  useEffect(()=>{
+    if(chatId===shown)return;
+    // Another chat was opened. An answer still on its way is saved to its own chat.
+    view.current++;stop.current=null;setTurns([]);setQuestion('');setShown(null);
+  // Only a new address opens another chat.
+  },[chatId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{
+    if(!stored.data||stored.data.id!==chatId||chatId===shown)return;
+    setTurns(stored.data.turns.map(t=>({key:t.id,id:t.id,question:t.question,state:'done',steps:t.reply.steps||[],reply:t.reply,outcome:t.outcome})));setShown(chatId);
+    requestAnimationFrame(()=>window.scrollTo({top:document.documentElement.scrollHeight}));
+  },[stored.data,chatId,shown]);
+  // The box grows with the question, up to about six lines.
+  useEffect(()=>{const el=box.current;if(!el)return;el.style.height='auto';el.style.height=`${Math.min(el.scrollHeight,168)}px`;},[question]);
+  // The new question moves to the top, so its answer is read from the start.
+  const asked=turns.filter(t=>t.live).length;
+  useEffect(()=>{if(asked)last.current?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});},[asked]);
+
+  const ask=useCallback(async(text:string,replace?:string)=>{
+    const q=text.trim();if(stop.current||loading||q.length<3)return;
+    const control=stop.current=new AbortController(),mine=view.current,key=`new-${++count.current}`;
+    const change=(patch:(t:Turn)=>Partial<Turn>)=>{if(view.current===mine)setTurns(all=>all.map(t=>t.key===key?{...t,...patch(t)}:t));};
+    setQuestion('');setTurns(all=>[...all.filter(t=>t.key!==replace),{key,question:q,state:'busy',steps:[],live:true}]);
+    try{
+      const {saved,...reply}=await askMyla(orgApi(org,'ai/ask'),{question:q,consent:true,chat:shown},90000,control.signal,step=>change(t=>({steps:[...t.steps,step]})));
+      change(()=>({state:'done',reply,steps:reply.steps||[],id:saved?saved.turnId:undefined,unsaved:!saved}));
+      if(saved){
+        const entry:MylaChatSummary={id:saved.chatId,title:saved.title,updatedAt:new Date().toISOString()};
+        qc.setQueryData<{chats:MylaChatSummary[]}>(chatsKey(org),d=>d&&{chats:[{...entry,title:d.chats.find(c=>c.id===entry.id)?.title||entry.title},...d.chats.filter(c=>c.id!==entry.id)]});
+        if(view.current===mine&&!shown){setShown(saved.chatId);onSaved(saved.chatId);}
+      }
+    }catch(e){
+      if(control.signal.aborted)change(()=>({state:'stopped'}));
+      else change(()=>({state:'failed',problem:problemFrom(e,'The request timed out. No records were changed. Please try again.')}));
+    }finally{if(stop.current===control)stop.current=null;}
+  },[org,shown,loading,onSaved,qc]);
+  function suggestChange(){setQuestion(CHANGE);requestAnimationFrame(()=>{box.current?.focus();box.current?.setSelectionRange(CHANGE.length,CHANGE.length);});}
+
+  const searches=[...SEARCHES.filter(s=>resources.includes(s.resource)),...resources.filter(r=>!SEARCHES.some(s=>s.resource===r)).map(r=>({resource:r,icon:'Search',text:`Count ${MYLA_LABELS[r].toLowerCase()}`}))].slice(0,canChangeClients?3:4);
+  const empty=!turns.length&&!loading;
+  return <div className="mx-auto flex min-h-[calc(100dvh-212px)] w-full max-w-[760px] flex-col lg:min-h-[calc(100dvh-160px)]">
+    <div className="flex-1" aria-busy={busy||loading}>
+      {loading&&(stored.isError?<div role="alert" className="space-y-2 py-10 text-center"><h2 className="text-lg font-semibold text-ink-900 dark:text-white">This chat could not be opened</h2><p className="text-[15px] muted">{stored.error instanceof Error?stored.error.message:'Please try again.'}</p><Button className="h-11 !rounded-lg px-4 !text-sm font-semibold" onClick={()=>void stored.refetch()}>Try again</Button></div>
+        :<p role="status" className="flex items-center justify-center gap-2.5 py-16 text-[15px] muted"><Icon name="Loader2" size={17} className="animate-spin text-brand-600"/>Opening chat and checking its records…</p>)}
+      {empty&&<section className="pb-6 pt-6 sm:pt-[12vh]"><h2 className="text-center text-2xl font-semibold tracking-tight text-ink-900 dark:text-white sm:text-[28px]">How can I help?</h2>
+        <p className="mt-2 text-center text-[15px] muted">Find records, check what is overdue or request a change.</p>
+        <div className="mt-7 grid gap-2.5 sm:grid-cols-2" role="group" aria-label="Suggested questions">
+          {searches.map(s=><Suggestion key={s.text} icon={s.icon} text={s.text} onClick={()=>void ask(s.text)}/>)}
+          {canChangeClients&&<Suggestion icon="Pencil" text="Update a client’s phone number" onClick={suggestChange}/>}
+        </div></section>}
+      <div className="space-y-8 pb-8">{turns.map((t,i)=>{
+        const newest=i===turns.length-1,before=turns.slice(0,i).reverse().find(x=>x.reply?.records.length);
+        const recent=before?.reply?.resource===t.reply?.actionIntent?.resource?before?.reply?.records.slice(0,5):undefined;
+        return <article key={t.key} ref={newest?last:undefined} aria-label={`Question: ${t.question}`} className={`scroll-mt-20 space-y-4 lg:scroll-mt-24 ${newest&&t.live&&i>0?'min-h-[calc(100dvh-330px)] lg:min-h-[calc(100dvh-290px)]':''}`}>
+          <div className="flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-slate-100 px-4 py-2.5 text-[15px] leading-relaxed text-ink-900 dark:bg-ink-800 dark:text-white">{t.question}</p></div>
+          <div className="space-y-3">
+            <Progress turn={t}/>
+            {t.state==='stopped'&&<p role="status" className="text-[15px] muted">Stopped. No records were changed. <button type="button" className={LINK} onClick={()=>void ask(t.question,t.key)}>Ask again</button></p>}
+            {t.problem&&<MylaProblem problem={t.problem} searches>{t.problem.code!=='MYLA_LIMIT'&&newest&&<Button className="h-11 !rounded-lg px-4 !text-sm font-semibold" onClick={()=>void ask(t.question,t.key)}>Try again</Button>}</MylaProblem>}
+            {t.reply&&(t.reply.actionIntent?t.live?<MylaActions org={org} intent={t.reply.actionIntent} turnId={t.id} recent={recent}/>:<Outcome outcome={t.outcome}/>
+              :<Answer reply={t.reply} saved={!t.live} onRepeat={newest&&!busy?()=>void ask(t.question):undefined}/>)}
+            {t.unsaved&&<p className="text-sm muted">This answer could not be saved to your chat history.</p>}
+            {newest&&t.state==='done'&&!t.reply?.actionIntent&&<FollowUps items={mylaFollowUps(t.reply?.resource,t.reply?.filter).filter(x=>resources.includes(t.reply!.resource!)&&x!==t.question)} onAsk={x=>void ask(x)}/>}
+          </div>
+        </article>;})}</div>
+    </div>
+    <div className="app-canvas sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] z-10 -mx-4 px-4 pb-2.5 pt-2 sm:mx-0 sm:px-0 lg:bottom-0 lg:pb-4">
+      <form onSubmit={e=>{e.preventDefault();void ask(question);}} className="flex items-end gap-2 rounded-[26px] bg-slate-100 p-1.5 pl-5 focus-within:outline focus-within:outline-2 focus-within:outline-brand-500 dark:bg-ink-800">
+        <label htmlFor="myla-question" className="sr-only">Your question</label>
+        <textarea ref={box} id="myla-question" rows={1} autoComplete="off" enterKeyHint="send" maxLength={2000} value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void ask(question);}}} placeholder="Ask a question or request a change" className="max-h-[168px] min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-6 text-ink-900 outline-none placeholder:text-slate-500 dark:text-white dark:placeholder:text-slate-400"/>
+        {busy?<button type="button" aria-label="Stop" title="Stop" onClick={()=>stop.current?.abort()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink-900 text-white transition hover:bg-ink-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 dark:bg-white dark:text-ink-900"><span className="h-3.5 w-3.5 rounded-[3px] bg-current"/></button>
+          :<button type="submit" aria-label="Send" title="Send" disabled={loading||question.trim().length<3} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-500 text-ink-900 transition hover:bg-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:bg-slate-300 disabled:text-white dark:disabled:bg-ink-700 dark:disabled:text-ink-400"><Icon name="ArrowUp" size={21} strokeWidth={2.2}/></button>}
+      </form>
+      <div className="mt-2 px-2"><AIHelp ask/></div>
+    </div>
   </div>;
 }
-function Example({icon,text,onClick}:{icon:string;text:string;onClick:()=>void}){
-  return <button type="button" onClick={onClick} className="flex min-h-[52px] w-full items-center gap-3.5 rounded-lg px-3 py-3 text-left text-[15px] font-medium transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-ink-800 sm:px-4"><Icon name={icon} size={19} className="shrink-0 muted"/><span className="flex-1">{text}</span><Icon name="ChevronRight" size={18} className="shrink-0 muted"/></button>;
+function Suggestion({icon,text,onClick}:{icon:string;text:string;onClick:()=>void}){
+  return <button type="button" onClick={onClick} className="flex min-h-[56px] items-center gap-3 rounded-xl bg-slate-50 px-4 py-3 text-left text-[15px] font-medium text-ink-900 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 dark:bg-ink-900 dark:text-white dark:hover:bg-ink-800"><Icon name={icon} size={18} className="shrink-0 muted"/><span>{text}</span></button>;
 }
-function Answer({result,heading}:{result:MylaAnswer;heading:React.RefObject<HTMLHeadingElement|null>}){
-  const time=new Date(result.checkedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-  const list=result.records.length>0;
-  return <Card><section aria-label="Answer">
-    <h2 ref={heading} tabIndex={-1} className="px-3.5 pt-4 text-lg font-semibold leading-snug tracking-tight text-ink-900 outline-none dark:text-white sm:px-5 sm:pt-5 sm:text-xl">{result.answer}</h2>
-    {!list&&result.note&&<p className="px-3.5 pt-1.5 text-[15px] sm:px-5">{result.note.replace(/[^.]$/,'$&.')}</p>}
-    <div className="px-1.5 pt-2.5">{result.records.map(r=><Link key={r.id} href={r.href} className="flex items-center gap-3 rounded-lg px-2 py-3 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-ink-800 sm:gap-5 sm:px-3.5">
-      <div className="min-w-0 flex-1"><p className="break-words text-[15px] font-semibold text-ink-900 dark:text-white">{r.title}</p>{r.detail&&<p className="mt-0.5 text-[13px] muted sm:text-sm">{r.detail}</p>}{r.amount&&<p className="mt-1 text-[15px] font-semibold tabular-nums sm:hidden">{r.amount}</p>}</div>
-      {r.amount&&<p className="hidden shrink-0 text-[15px] font-semibold tabular-nums sm:block">{r.amount}</p>}<Icon name="ChevronRight" size={18} className="shrink-0 muted"/></Link>)}</div>
-    {(list||result.register)&&<div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 px-3.5 pb-2.5 pt-1.5 text-sm sm:px-5"><span className="muted">{list?`${result.note} at ${time}`:`Checked at ${time}`}</span>{result.register&&<Link href={result.register.href} className="flex min-h-10 items-center font-semibold text-brand-800 hover:underline dark:text-brand-300">{result.register.label}</Link>}</div>}
-  </section></Card>;
+/** The checks the server really made: listed while they run, folded away after. */
+function Progress({turn}:{turn:Turn}){
+  const {steps,state}=turn;
+  if(state==='busy')return <div role="status" className="space-y-2 text-[15px]">{(steps.length?steps:['Sending your question']).map((s,i,all)=>{const now=i===all.length-1;return <p key={i} className={`flex items-center gap-2.5 ${now?'font-medium text-ink-900 dark:text-white':'muted'}`}><Icon name={now?'Loader2':'Check'} size={16} className={now?'animate-spin text-brand-600 motion-reduce:animate-none':'text-emerald-600 dark:text-emerald-400'}/>{s}{now&&'…'}</p>;})}</div>;
+  if(state!=='done'||!steps.length)return null;
+  return <details className="group text-sm muted"><summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 hover:text-ink-900 dark:hover:text-white [&::-webkit-details-marker]:hidden"><Icon name="Check" size={15} className="text-emerald-600 dark:text-emerald-400"/>Completed {steps.length} {steps.length===1?'step':'steps'}<Icon name="ChevronRight" size={14} className="transition group-open:rotate-90"/></summary><ol className="mt-1 space-y-1.5 pb-1 pl-[21px]">{steps.map((s,i)=><li key={i}>{s}</li>)}</ol></details>;
+}
+function when(iso:string,saved:boolean){
+  const d=new Date(iso),time=d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  return saved?`${d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})} at ${time}`:time;
+}
+function Answer({reply,saved,onRepeat}:{reply:MylaAnswer;saved:boolean;onRepeat?:()=>void}){
+  const [copied,setCopied]=useState(false);
+  const {records,note='',missing=0}=reply,stop=(s:string)=>s.replace(/[^.]$/,'$&.');
+  async function copy(){
+    const text=[reply.answer,...records.map((r:MylaRecord)=>`- ${[r.title,r.detail,r.amount].filter(Boolean).join(' · ')}`),note&&stop(note)].filter(Boolean).join('\n');
+    try{await navigator.clipboard.writeText(text);setCopied(true);setTimeout(()=>setCopied(false),2000);}catch{/* the answer can still be selected */}
+  }
+  const tool='inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium muted transition hover:bg-slate-100 hover:text-ink-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-ink-800 dark:hover:text-white';
+  return <section aria-label="Answer" className="space-y-3">
+    <div role={saved?undefined:'status'}><h2 className="text-lg font-semibold leading-snug tracking-tight text-ink-900 dark:text-white">{reply.answer}</h2>
+      {!records.length&&note&&<p className="mt-1.5 text-[15px] leading-relaxed">{stop(note)}</p>}</div>
+    {records.length>0&&<ul className="-mx-3 space-y-0.5">{records.map(r=><li key={r.id}><Link href={r.href} className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-ink-800 sm:gap-5">
+      <div className="min-w-0 flex-1"><p className="break-words text-[15px] font-semibold text-ink-900 dark:text-white">{r.title}</p>{r.detail&&<p className="mt-0.5 text-sm muted">{r.detail}</p>}{r.amount&&<p className="mt-1 text-[15px] font-semibold tabular-nums sm:hidden">{r.amount}</p>}</div>
+      {r.amount&&<p className="hidden shrink-0 text-[15px] font-semibold tabular-nums sm:block">{r.amount}</p>}<Icon name="ChevronRight" size={17} className="shrink-0 muted"/></Link></li>)}</ul>}
+    {missing>0&&<p className="text-sm muted">{missing===1?'1 record from this answer is':`${missing} records from this answer are`} no longer available to you.</p>}
+    <p className="text-sm muted">{records.length>0?`${note} · ${when(reply.checkedAt,saved)}`:`Checked ${saved?'on':'at'} ${when(reply.checkedAt,saved)}`}{saved&&records.length>0&&'. The details above are current.'}</p>
+    <div className="-ml-2 flex flex-wrap items-center gap-x-1"><button type="button" className={tool} onClick={()=>void copy()}><Icon name={copied?'Check':'Copy'} size={15}/><span aria-live="polite">{copied?'Copied':'Copy'}</span></button>
+      {onRepeat&&<button type="button" className={tool} onClick={onRepeat}><Icon name="RefreshCw" size={15}/>Check again</button>}
+      {reply.register&&<Link href={reply.register.href} className={`${tool} !text-brand-800 dark:!text-brand-300`}><Icon name="ArrowUpRight" size={15}/>{reply.register.label}</Link>}</div>
+  </section>;
+}
+function FollowUps({items,onAsk}:{items:string[];onAsk:(text:string)=>void}){
+  if(!items.length)return null;
+  return <div role="group" aria-label="Suggested follow-ups" className="flex flex-wrap gap-2 pt-1">{items.map(x=><button key={x} type="button" onClick={()=>onAsk(x)} className="min-h-10 rounded-full bg-slate-100 px-4 py-2 text-left text-sm font-medium text-ink-900 transition hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 dark:bg-ink-800 dark:text-white dark:hover:bg-ink-700">{x}</button>)}</div>;
+}
+const OUTCOMES:Record<MylaOutcome['state'],[string,string]>={
+  succeeded:['Change approved and saved',''],
+  cancelled:['Change cancelled','No records were changed.'],
+  none:['Change not submitted','No records were changed.'],
+  pending:['Change not approved','No records were changed. Ask again to review it.'],
+  failed:['Change not completed','No records were changed.'],
+  executing:['Outcome not confirmed','Check the record before requesting this change again.'],
+  unknown:['Outcome not confirmed','Check the record before requesting this change again.'],
+};
+/** A change in a reopened chat. It reports what happened and cannot be approved from here. */
+function Outcome({outcome}:{outcome?:MylaOutcome}){
+  const [title,text]=OUTCOMES[outcome?.state||'none'];
+  return <section aria-label="Requested change" className="space-y-1"><h2 className="text-lg font-semibold leading-snug tracking-tight text-ink-900 dark:text-white">{title}</h2>{outcome?.title&&<p className="break-words text-[15px]">{outcome.title}</p>}{text&&<p className="text-[15px] muted">{text}</p>}{outcome?.href&&<Link href={outcome.href} className={`inline-flex min-h-10 items-center text-sm ${LINK}`}>Open record</Link>}</section>;
 }

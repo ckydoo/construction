@@ -23,8 +23,10 @@ export function builtInMylaPlan(question:string):MylaPlan|null{
     'which invoices are overdue':{resource:'arInvoices',filter:'overdue',query:''},
     'show overdue tasks':{resource:'tasks',filter:'overdue',query:''},
     'which quotations are awaiting a decision':{resource:'estimates',filter:'awaiting',query:''},
-    'show my recent jobs':{resource:'projects',filter:'recent',query:''},
+    'which invoices are unpaid':{resource:'arInvoices',filter:'unpaid',query:''},
   };
+  const recent=key.match(/^show my recent (.+)$/)?.[1];
+  if(recent&&Object.hasOwn(aliases,recent))return {resource:aliases[recent],filter:'recent',query:''};
   return Object.hasOwn(plans,key)?{...plans[key]}:null;
 }
 export function mylaServiceFailure(status:number,body?:unknown){
@@ -86,7 +88,24 @@ export function mylaRecordLink(org:string,resource:MylaResource,id:string){
 }
 export type MylaRecord={id:string;title:string;detail:string;amount:string;href:string};
 export type MylaIntent={resource:string;operation:'create'|'update'|'delete';request:string;hasDetails:boolean};
-export type MylaAnswer={actionIntent?:MylaIntent;answer:string;note?:string;checkedAt:string;records:MylaRecord[];register?:{label:string;href:string}};
+/** `resource`, `filter` and `query` are the search that ran, so a follow-up can
+ * build on it. `steps` are the checks that really happened, in order. */
+export type MylaAnswer={actionIntent?:MylaIntent;answer:string;note?:string;checkedAt:string;records:MylaRecord[];register?:{label:string;href:string};resource?:string;filter?:string;query?:string;steps?:string[];missing?:number};
+export type MylaChatSummary={id:string;title:string;updatedAt:string};
+export type MylaOutcome={state:'none'|'pending'|'executing'|'succeeded'|'failed'|'unknown'|'cancelled';title:string;href:string};
+export type MylaTurn={id:string;question:string;reply:MylaAnswer;outcome?:MylaOutcome};
+/** Follow-ups that Myla answers without the AI service. */
+export function mylaFollowUps(resource?:string,filter?:string):string[]{
+  if(!resource||!MYLA_RESOURCES.includes(resource))return [];
+  const many=MYLA_LABELS[resource].toLowerCase();
+  const all:[string,string][]=[
+    ...(resource==='arInvoices'?[['overdue','Which invoices are overdue?'],['unpaid','Which invoices are unpaid?']] as [string,string][]:[]),
+    ...(resource==='estimates'?[['awaiting','Which quotations are awaiting a decision?']] as [string,string][]:[]),
+    ...(resource==='tasks'?[['overdue','Show overdue tasks']] as [string,string][]:[]),
+    ['recent',`Show my recent ${many}`],['count',`How many ${many} do we have?`],
+  ];
+  return all.filter(([f,text])=>f!==filter&&builtInMylaPlan(text)).map(([,text])=>text).slice(0,3);
+}
 /** One plain heading for each kind of lookup. `more` means older records exist
  * that were not checked, so the count is a minimum. */
 export function mylaHeadline(plan:MylaPlan,count:number,more:boolean):string{
