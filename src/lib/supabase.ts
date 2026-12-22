@@ -54,6 +54,31 @@ export async function supabase(): Promise<SupabaseClient> {
   });
 }
 
+/**
+ * The client to read records with. Outside logins (clients, subcontractors)
+ * cannot select job rows directly, because a row rule cannot hide the builder's
+ * own figures inside them. Their reads go through app_portal_records, which
+ * checks the same access and removes those figures. Everyone else reads the table.
+ */
+export async function recordsClient(orgId: string, portal: unknown): Promise<SupabaseClient> {
+  const sb = await supabase();
+  return portal ? portalReader(sb, orgId) : sb;
+}
+
+export function portalReader(sb: SupabaseClient, orgId: string): SupabaseClient {
+  return new Proxy(sb, {
+    get(target, key) {
+      if (key === 'from') return (table: string) => table !== 'records' ? target.from(table) : {
+        // Whole rows: the API cannot sort a function's result by a column left out of the select.
+        select: (_columns?: string, options: { count?: 'exact'; head?: boolean } = {}) =>
+          target.rpc('app_portal_records', { p_org: orgId }, options).select('*'),
+      };
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 /** Service-role client. Bypasses RLS — never expose the key to the browser. */
 export function supabaseAdmin(): SupabaseClient {
   const { url, serviceKey } = supabaseEnv();

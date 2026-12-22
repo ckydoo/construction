@@ -2,13 +2,13 @@ import { portalDef } from '@/lib/portal';
 import { NextResponse } from 'next/server';
 import { loadJobAccess } from '@/lib/job-access';
 import { apiAuth } from '@/lib/auth';
-import { supabase, supabaseAdmin } from '@/lib/supabase';
+import { recordsClient, supabase, supabaseAdmin } from '@/lib/supabase';
 import { MODULES, ROLES, COMPANY_TYPES, COMPANY_SIZES, permissionsFor, isExternal } from '@/lib/catalog';
 import { RESOURCES } from '@/lib/resources';
 import { normaliseCompanyProfile } from '@/lib/company';
 import { visibleModuleDefs, auditResourceVisible, hrefVisible } from '@/lib/module-visibility';
 import { countsByResource } from '@/lib/queries';
-import { visibleResources, buildScope, rowAllowed } from '@/lib/access';
+import { visibleResources, buildScope, rowAllowed, scopePortal } from '@/lib/access';
 import { fetchAll } from '@/lib/fetch';
 import { auditView, notificationView } from '@/lib/views';
 import { publicBilling } from '@/lib/billing';
@@ -68,7 +68,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
     visibleCounts = {};
     const recs = visible.length ? await fetchAll('records', q => q
       .eq('organization_id', a.orgId).is('deleted_at', null).in('resource', visible),
-      'id,resource,data,project_id') : [];
+      'id,resource,data,project_id', await recordsClient(a.orgId, scopePortal(scope))) : [];
     for (const r of recs) {
       const allowed = rowAllowed(scope, r.resource, { id: r.id, ...(r.data || {}), projectId: r.project_id });
       if (allowed) visibleCounts[r.resource] = (visibleCounts[r.resource] || 0) + 1;

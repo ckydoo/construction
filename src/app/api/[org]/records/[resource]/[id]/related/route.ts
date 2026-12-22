@@ -5,11 +5,11 @@ import {receiptLinkedRecords} from '@/lib/receipt-linked-records';
    workspace does not load every row into the API process. */
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
-import { supabase } from '@/lib/supabase';
+import { recordsClient } from '@/lib/supabase';
 import { readGuard } from '@/lib/guard';
 import { canRead } from '@/lib/catalog';
 import { RESOURCE_MAP, RESOURCES } from '@/lib/resources';
-import { buildScope, rowAllowed } from '@/lib/access';
+import { buildScope, rowAllowed, scopePortal } from '@/lib/access';
 import { getRecord } from '@/lib/records';
 import { fetchAll } from '@/lib/fetch';
 import { resourceFullyEnabled, moduleEnabled, hrefVisible } from '@/lib/module-visibility';
@@ -37,7 +37,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const candidates = RESOURCES.filter(r =>
     resourceFullyEnabled(a.config, r.id) && canRead(a.role, r.id)
   );
-  const sb = await supabase();
+  const sb = await recordsClient(a.orgId, scopePortal(scope));
   const groups: any[] = await Promise.all(candidates.map(async target => {
     const or = linkOr(resource, id, target.fields);
     if(!or) return null;

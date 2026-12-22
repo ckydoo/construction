@@ -5,8 +5,8 @@
  * ledger is append-only: corrections are REVERSAL entries. */
 import type { AuthCtx } from './auth';
 import type { Scope } from './access';
-import { rowAllowed, walletClientAllowed } from './access';
-import { supabase } from './supabase';
+import { rowAllowed, scopePortal, walletClientAllowed } from './access';
+import { recordsClient, supabase } from './supabase';
 import { fetchAll } from './fetch';
 import { normaliseCurrencyConfig, toBase, currencyBreakdown } from './currency';
 
@@ -53,7 +53,7 @@ function txView(t: any) {
 /** All wallets in the workspace, one card per client (including zero balances). */
 export async function listWallets(a: AuthCtx, scope: Scope) {
   const [clientRows, wallets, txs] = await Promise.all([
-    fetchAll('records', q => q.eq('organization_id', a.orgId).eq('resource', 'clients').is('deleted_at', null), 'id,number,title,status,data'),
+    fetchAll('records', q => q.eq('organization_id', a.orgId).eq('resource', 'clients').is('deleted_at', null), 'id,number,title,status,data', await recordsClient(a.orgId, scopePortal(scope))),
     fetchAll('wallets', q => q.eq('organization_id', a.orgId)),
     fetchAll('wallet_transactions', q => q.eq('organization_id', a.orgId), 'id,wallet_id,client_id,kind,amount_cents,project_id,reversed_at,created_at'),
   ]);
@@ -104,7 +104,7 @@ export async function listWallets(a: AuthCtx, scope: Scope) {
 }
 
 export async function walletDetail(a: AuthCtx, clientId: string, scope: Scope) {
-  const sb = await supabase();
+  const sb = await recordsClient(a.orgId, scopePortal(scope));
   const { data: client } = await sb.from('records').select('*')
     .eq('organization_id', a.orgId).eq('resource', 'clients').eq('id', clientId)
     .is('deleted_at', null).maybeSingle();
@@ -117,7 +117,7 @@ export async function walletDetail(a: AuthCtx, clientId: string, scope: Scope) {
   const txs = w ? (await fetchAll('wallet_transactions', q => q.eq('wallet_id', w.id).eq('organization_id', a.orgId))) : [];
   txs.sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
   const projectsRaw = await fetchAll('records', q => q
-    .eq('organization_id', a.orgId).eq('resource', 'projects').is('deleted_at', null), 'id,number,title,status,data');
+    .eq('organization_id', a.orgId).eq('resource', 'projects').is('deleted_at', null), 'id,number,title,status,data', sb);
   const projects = projectsRaw.filter(p => dataOf(p.data).clientId === clientId).map(p => {
     const d = dataOf(p.data);
     return { id: p.id, name: d.name || p.title || p.number, code: d.code || p.number,

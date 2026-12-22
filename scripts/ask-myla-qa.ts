@@ -25,8 +25,8 @@ const modules:Record<string,any>={
  'next/server':{NextResponse:{json:(body:any,opts:any)=>Response.json(body,opts)}},
  '@/lib/myla-actions':{actionGuard:async()=>{},MylaActionError:class extends Error{}},
  '@/lib/auth':{apiAuth:async()=>auth},'@/lib/guard':{billingGuard:(a:any)=>a.billing?.access===false?Response.json({error:'locked'},{status:402}):null},
- '@/lib/supabase':{supabaseEnv:()=>({url:'https://backend.test',serviceKey:'test-server'}),supabase:async()=>({from:(table:string)=>{assert.equal(table,'records');return query;}})},
- '@/lib/access':{buildScope:async()=>({kind:'staff'}),rowAllowed:(_s:any,_r:any,row:any)=>row.projectId==='job-a'},
+ '@/lib/supabase':{supabaseEnv:()=>({url:'https://backend.test',serviceKey:'test-server'}),recordsClient:async(org:string)=>(assert.equal(org,'tenant-a'),{from:(table:string)=>{assert.equal(table,'records');return query;}})},
+ '@/lib/access':{buildScope:async()=>({kind:'staff'}),scopePortal:()=>null,rowAllowed:(_s:any,_r:any,row:any)=>row.projectId==='job-a'},
  '@/lib/myla-evidence':{mylaRecordFacts:()=>[{label:'Evidence',value:'Stored value'}]},
  '@/lib/myla-count':{countMylaRecords:async(_sb:any,org:string,resource:string)=>{assert.equal(org,'tenant-a');assert.equal(resource,'clients');return {complete:true,count:501};}},
  '@/lib/ask-myla':ask
