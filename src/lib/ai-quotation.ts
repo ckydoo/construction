@@ -19,17 +19,19 @@ export function parseSuggestion(raw: unknown): AISuggestion {
   });
   return {name:text(r.name,150)||'Draft quotation', scope:text(r.scope,4000), questions:strings(r.questions), assumptions:strings(r.assumptions), items};
 }
-export function prepareAIDraft(suggestion: AISuggestion, rates: AIRate[], currency: string): {draft: QuoteDraft; warnings: string[]} {
+export function prepareAIDraft(suggestion: AISuggestion, rates: AIRate[], currency: string): {draft: QuoteDraft; warnings: string[]; unmeasured: number[]} {
   const warnings = ['AI-generated draft: verify every quantity, rate, scope and exclusion before saving or sending.'];
   // Line details and scope print on the client's PDF. Review notes therefore
-  // travel separately as warnings, questions and assumptions.
-  const items = suggestion.items.map(item => {
+  // travel separately as warnings, questions and assumptions. `unmeasured`
+  // lists the lines whose quantity of 1 is a placeholder, not a measurement;
+  // a price of 0 always means the price is missing.
+  const unmeasured: number[] = [];
+  const items = suggestion.items.map((item, index) => {
     const rate = rates.find(r=>r.id===item.rateId);
-    if (!rate) warnings.push(`${item.description}: price missing. Zero is a placeholder, not a free item.`);
-    else warnings.push(`${item.description}: priced from your saved rate “${rate.description}”. Confirm the rate and unit suit the work.`);
-    if (item.qty===null) warnings.push(`${item.description}: quantity missing. One is a placeholder, not a measurement.`);
+    if (rate) warnings.push(`${item.description}: priced from your saved rate “${rate.description}”. Confirm the rate and unit suit the work.`);
+    if (item.qty===null) unmeasured.push(index);
     const qty=item.qty??1, unitPrice=rate?.unitPrice??0;
     return {description:item.description, detail:'', unit:rate?.unit||item.unit, qty, unitPrice, total:Math.round(qty*unitPrice*100)/100, category:'materials' as const};
   });
-  return {draft:{...blankQuoteDraft(),name:suggestion.name,currency,status:'DRAFT',markup:0,scope:suggestion.scope,items},warnings};
+  return {draft:{...blankQuoteDraft(),name:suggestion.name,currency,status:'DRAFT',markup:0,scope:suggestion.scope,items},warnings,unmeasured};
 }

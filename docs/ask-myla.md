@@ -1,5 +1,7 @@
 # Ask Myla — read-only record finder
 
+> Screen change, December 2026: suggested questions run at once, because they never use the AI service. Answers show a plain heading, the linked client, job or supplier, the stored amount (only when its currency is recorded) and what was checked. Tabs stay open in the background, so the discard warning is gone. A quotation draft is reviewed in the quotation editor, without a separate tick box.
+
 Myla Assistant keeps the existing /[org]/ai-assistant route and adds Ask Myla as the first/default tab. Other drafting tabs remain permission-filtered. Read-capable users can use Ask without record-create permission; read-only billing can use it while account access is allowed. Fully blocked billing, disabled resources, unknown roles and temporary-password accounts are rejected server-side.
 
 ## Supported scope

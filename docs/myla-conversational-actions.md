@@ -1,5 +1,7 @@
 # Conversational actions: explicit values → record resolution → approval
 
+> Screen change, December 2026: a requested change now goes straight from the question to one of three steps on the same page: select the record, complete the form, or review the current and proposed values. The always-open action panel, **Draft from my request** and **Prepare** buttons are gone. The server checks, the 10-minute proposal and the single explicit approval are unchanged.
+
 ## Implemented locally
 The assistant's action intent now carries the original request into **Draft from my request**. A dedicated authenticated drafting endpoint supplies only the selected register's editable scalar schema and the user's request to the existing paid-primary/free-fallback model. No stored records are sent to the provider.
 
