@@ -22,7 +22,7 @@ const DEMO = [
 const PASSWORD='Demo@1234';
 type View = 'login' | 'register' | 'forgot';
 
-function BrandPanel({demo}:{demo:boolean}){
+function BrandPanel(){
   return <div className="relative hidden w-[42%] shrink-0 flex-col justify-between overflow-hidden bg-ink-900 p-10 text-white lg:flex">
     <div className="absolute inset-0 opacity-[0.035]" style={{backgroundImage:'linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px)',backgroundSize:'44px 44px'}}/>
     <div className="relative"><Logo variant="full" light className="w-full max-w-[420px]" title={`${BRAND.name} · ${BRAND.motto}`}/></div>
@@ -33,9 +33,9 @@ function BrandPanel({demo}:{demo:boolean}){
     </div>
     <div className="relative">
       <div className="grid grid-cols-3 gap-4 border-t border-white/10 pt-5">
-        {(demo?[['34','sections'],['49','lists'],['616','demo records']]:[['34','sections'],['49','lists'],['24/7','support']]).map(([n,l])=><div key={l}><p className="text-lg font-semibold tabular-nums text-white">{n}</p><p className="text-[11px] text-slate-400">{l}</p></div>)}
+        {[['Quote','Price the work and send it'],['Build','Run the job and its costs'],['Get paid','Invoice and track money in']].map(([n,l])=><div key={n}><p className="text-sm font-semibold text-white">{n}</p><p className="mt-0.5 text-xs text-slate-300">{l}</p></div>)}
       </div>
-      <p className="mt-6 text-[11px] text-slate-500">© 2026 {BRAND.name} · <a href={`tel:${BRAND.contactPhone}`} className="hover:text-slate-300">{BRAND.contactPhone}</a> · <a href={`mailto:${BRAND.contactEmail}`} className="hover:text-slate-300">{BRAND.contactEmail}</a></p>
+      <p className="mt-6 text-xs text-slate-400">© 2026 {BRAND.name} · <a href={`tel:${BRAND.contactPhone}`} className="hover:text-slate-300">{BRAND.contactPhone}</a> · <a href={`mailto:${BRAND.contactEmail}`} className="hover:text-slate-300">{BRAND.contactEmail}</a></p>
     </div>
   </div>;
 }
@@ -88,7 +88,7 @@ export default function AuthScreen({configured=true,demo=false}:{configured?:boo
 
   const authTab = view==='login'||view==='register';
   return <div className="mobile-auth flex min-h-screen bg-white dark:bg-ink-950">
-    <BrandPanel demo={demo}/>
+    <BrandPanel/>
     <div className="auth-content flex flex-1 items-center justify-center px-5 py-10">
       <div className="w-full max-w-[400px]">
         <header className="auth-mobile-brand mb-7 lg:hidden"><Logo variant="lockup" autoDark className="h-9 w-auto max-w-full"/><p className="mt-3 text-xs font-medium tracking-wide muted">{BRAND.motto}</p></header>
@@ -107,7 +107,7 @@ export default function AuthScreen({configured=true,demo=false}:{configured?:boo
           {view==='register'&&'Create an account, then tell us about your company.'}
           {view==='forgot'&&'Enter your email and we’ll send reset instructions if your account is eligible.'}
         </p>
-        <p className="mt-2 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-brand-700 dark:text-brand-300 lg:block">{BRAND.motto}</p>
+        <p className="mt-2 hidden text-xs font-semibold uppercase tracking-[0.18em] text-brand-700 dark:text-brand-300 lg:block">{BRAND.motto}</p>
 
         {authTab&&<form onSubmit={submit} className="mt-6 space-y-4">
           {view==='register'&&<><Field label="Your full name" required><input aria-label="Your full name" autoComplete="name" className="input" value={name} onChange={e=>setName(e.target.value)} placeholder="Tendai Muchengeti" required/></Field>
@@ -137,11 +137,11 @@ export default function AuthScreen({configured=true,demo=false}:{configured?:boo
             <a href="/legal/privacy" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-brand-800 underline underline-offset-4 dark:text-brand-300">Privacy notice <span className="sr-only">(opens in a new tab)</span></a>
             <a href={`mailto:${BRAND.contactEmail}`} className="inline-flex min-h-11 items-center muted">Contact us</a>
           </nav>
-          <p className="mt-1 text-[11px] leading-relaxed muted">Legal links open in a new tab so your entered details stay here.</p>
+          <p className="mt-1 text-xs leading-relaxed muted">Legal links open in a new tab so your entered details stay here.</p>
         </footer>
 
         {demo&&view==='login'&&<div className="mt-8">
-          <div className="mb-3 flex items-center gap-3"><span className="h-px flex-1 bg-slate-200 dark:bg-ink-800"/><span className="text-[10px] font-semibold uppercase tracking-wider muted">Demo accounts · one-click access</span><span className="h-px flex-1 bg-slate-200 dark:bg-ink-800"/></div>
+          <div className="mb-3 flex items-center gap-3"><span className="h-px flex-1 bg-slate-200 dark:bg-ink-800"/><span className="text-xs font-semibold uppercase tracking-wider muted">Demo accounts · one-click access</span><span className="h-px flex-1 bg-slate-200 dark:bg-ink-800"/></div>
           <div className="flex flex-wrap gap-2">{DEMO.map(d=><button key={d.email} onClick={()=>{setEmail(d.email);setPassword(PASSWORD);setError('');setNotice('');switchView('login');}} className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${email===d.email?'border-brand-500 bg-brand-50 text-brand-800 dark:bg-brand-500/10 dark:text-brand-300':'border-slate-200 text-ink-600 hover:border-brand-300 hover:bg-brand-50/60 dark:border-ink-700 dark:text-slate-300'}`}>{d.label}</button>)}</div>
           <p className="mt-3 text-xs muted">Password: <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono dark:bg-ink-800">{PASSWORD}</code> · Full demo data is preloaded.</p>
         </div>}

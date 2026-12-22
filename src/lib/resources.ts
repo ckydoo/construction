@@ -78,7 +78,7 @@ export const RESOURCES: ResourceDef[] = [
   d('estimates','Quotations','Quotation','estimating','Clients & quotes','Calculator','EST','name',
     'Cost estimates with labour, material, plant, markup and revision history.',
     [T('name','Quotation title',{required:true}),R('clientId','Client','clients'),R('leadId','Enquiry','leads'),S('workType','Work type',PROJECT_TYPES),C('labourCost','Labour cost'),C('materialCost','Material cost'),C('plantCost','Plant & equipment'),C('subcontractCost','Subcontract cost'),C('overheads','Overheads'),P('markup','Markup — added to cost (%)',{hint:'Markup: the percentage added to your costs to set the selling price. This is not your profit margin.'}),C('total','Quotation total'),N('revision','Revision',{defaultValue:0}),D('submittedDate','Quotation date'),D('validUntil','Valid until'),B('noExpiry','No expiry — explicitly agreed'),B('submissionReviewed','I have reviewed the scope and quotation amount'),S('currency','Currency',CURRENCIES,{defaultValue:'USD'}),A('scope','Work included & not included'),IT('items','Work & materials'),STS(['DRAFT','INTERNAL_REVIEW','SUBMITTED','AWARDED','LOST','ARCHIVED'],'DRAFT'),...CONV()],
-    ['number','name','clientId','total','markup','revision','submittedDate','status'],{statusOptions:['DRAFT','INTERNAL_REVIEW','SUBMITTED','AWARDED','LOST','ARCHIVED'],amountKey:'total',dateKey:'submittedDate'}),
+    ['number','name','clientId','submittedDate','total','status'],{statusOptions:['DRAFT','INTERNAL_REVIEW','SUBMITTED','AWARDED','LOST','ARCHIVED'],amountKey:'total',dateKey:'submittedDate'}),
 
   d('bids','Tenders & bids','Tender','estimating','Clients & quotes','FileText','BID','name',
     'Tender submissions, addenda, bond requirements and outcomes.',
@@ -89,7 +89,7 @@ export const RESOURCES: ResourceDef[] = [
   d('projects','Jobs & projects','Job','projects','Jobs & sites','HardHat','PRJ','name',
     'Project portfolio: contract value, programme, budget, team and health.',
     [T('name','Job name',{required:true,placeholder:'e.g. Workshop upgrade or office renovation'}),T('code','Job reference'),R('clientId','Client','clients'),S('type','Type of job',PROJECT_TYPES),S('contractFlavour','Contract form',CONTRACT_FLAVOURS),T('location','Work location'),C('contractValue','Contract value',{min:0}),C('proposedEstimateCost','Proposed estimate cost',{min:0,hint:'Copied from the quote as a proposal; this is not an approved budget.'}),C('budget','Approved budget',{min:0}),C('costToDate','Cost to date',{min:0}),C('fundedAmount','Funded from client wallet',{readOnly:true,hint:'Sum of active wallet allocations'}),C('remainingToFund','Remaining to fund',{readOnly:true}),P('progress','Work completed (%)',{min:0,max:100}),D('startDate','Start date'),D('endDate','Planned completion'),D('actualCompletion','Actual completion'),R('manager','Job manager','employees'),S('health','Health',['ON_TRACK','AT_RISK','DELAYED','ON_HOLD']),S('currency','Currency',CURRENCIES,{defaultValue:'USD'}),A('scope','Scope of works'),T('closureType','Closure type',{hidden:true}),A('closureNote','Closure note',{hidden:true}),D('closedOn','Closed on',{hidden:true}),STS(PROJECT_STATUSES,'ACTIVE'),...CONV()],
-    ['number','name','code','clientId','type','contractValue','progress','health','status'],{statusOptions:PROJECT_STATUSES,amountKey:'contractValue',dateKey:'startDate'}),
+    ['number','name','clientId','contractValue','progress','health','status'],{statusOptions:PROJECT_STATUSES,amountKey:'contractValue',dateKey:'startDate'}),
 
   d('tasks','Job tasks','Task','projects','Jobs & sites','ListTodo','TSK','name',
     'Work breakdown schedule items, milestones, dependencies and progress.',
@@ -278,7 +278,7 @@ export const RESOURCES: ResourceDef[] = [
   d('arInvoices','Client invoices','Invoice','finance','Money & invoices','FileText','INV','name',
     'Invoices sent to clients, what they owe and when payment is due.',
     [T('name','Invoice description',{required:true}),PRJ(true),R('clientId','Client','clients'),D('invoiceDate','Invoice date'),D('dueDate','Due date'),C('amount','Net amount'),N('vatPct','VAT (%)',{defaultValue:0}),C('vatAmount','VAT'),C('total','Total incl. VAT'),C('amountPaid','Paid to date',{readOnly:true,hint:'Recorded from reconciled payments when available'}),S('currency','Currency',CURRENCIES,{defaultValue:'USD'}),T('taxInvoiceNo','Tax invoice no.'),IT('items','Work & materials'),STS(INVOICE_STATUSES,'DRAFT'),...CONV()],
-    ['number','name','clientId','projectId','invoiceDate','dueDate','total','status'],{projectScoped:true,statusOptions:INVOICE_STATUSES,amountKey:'total',dateKey:'invoiceDate'}),
+    ['number','name','clientId','projectId','dueDate','total','status'],{projectScoped:true,statusOptions:INVOICE_STATUSES,amountKey:'total',dateKey:'invoiceDate'}),
 
   d('paymentApps','Payment certificates','Payment certificate','billing','Money & invoices','Receipt','PC','name',
     'Request approval for completed work before invoicing. Track approved amounts, deductions and money held back.',
@@ -288,7 +288,7 @@ export const RESOURCES: ResourceDef[] = [
   d('apBills','Supplier bills','Supplier bill','finance','Money & invoices','FileInput','BILL','name',
     'Supplier bills and their outstanding balances. Drafts are not amounts owed. Order and delivery links are optional when enabled.',
     [T('name','Bill description',{required:true}),PRJ(),R('vendorId','Supplier','vendors'),T('supplierName','Supplier name (standalone)',{hint:'Required if no supplier record is selected. Use the supplier’s trading or legal name.'}),R('purchaseOrderId','Order to supplier','purchaseOrders'),R('goodsReceiptId','Delivery note','goodsReceipts'),T('vendorInvoiceNo','Supplier invoice no.'),D('billDate','Bill date'),D('dueDate','Due date'),C('amount','Net amount'),C('vatAmount','VAT'),C('total','Total'),C('amountPaid','Paid'),C('outstanding','Outstanding payable',{readOnly:true}),S('currency','Currency',CURRENCIES,{defaultValue:'USD'}),IT('items','Work & materials'),STS(INVOICE_STATUSES,'DRAFT')],
-    ['number','name','vendorId','supplierName','projectId','dueDate','total','amountPaid','outstanding','status'],{projectScoped:true,statusOptions:INVOICE_STATUSES,amountKey:'total',dateKey:'billDate'}),
+    ['number','name','vendorId','dueDate','total','outstanding','status'],{projectScoped:true,statusOptions:INVOICE_STATUSES,amountKey:'total',dateKey:'billDate'}),
 
   d('payments','Payments & receipts','Payment / receipt','finance','Money & invoices','Banknote','PYM','name',
     'Cash in and out against invoices and bills.',

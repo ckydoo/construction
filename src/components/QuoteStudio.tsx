@@ -2,6 +2,7 @@
 /* A calm, full-page quotation builder. It writes a normal estimates record,
  * so every downstream PDF, conversion and report works unchanged. */
 import { useState } from 'react';
+import { statusLabel } from '@/lib/labels';
 import { useUnsavedGuard } from './useUnsavedGuard';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -188,16 +189,16 @@ export default function QuoteStudio({
   }
 
   const stepRail = <Card className="p-3 lg:sticky lg:top-4">
-    <p className="px-1 text-[10px] font-semibold uppercase tracking-wider muted">Your steps</p>
+    <p className="px-1 text-xs font-semibold uppercase tracking-wider muted">Your steps</p>
     <div className="mt-3 flex gap-1.5 overflow-x-auto lg:block lg:space-y-1 lg:overflow-visible">
       {QUOTE_STEPS.map((s,i)=>{
         const active=i===step, done=i<step;
         return <button key={s.id} type="button" onClick={()=>goStep(i)}
           className={`flex min-w-[150px] items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition lg:w-full ${active?'bg-brand-50 text-brand-800 dark:bg-brand-500/10 dark:text-brand-200':done?'text-ink-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-ink-800':'muted hover:bg-slate-50 dark:hover:bg-ink-800'}`}>
-          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${active?'bg-brand-500 text-ink-950':done?'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300':'bg-slate-100 text-ink-500 dark:bg-ink-800 dark:text-slate-400'}`}>
+          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${active?'bg-brand-500 text-ink-950':done?'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300':'bg-slate-100 text-ink-500 dark:bg-ink-800 dark:text-slate-400'}`}>
             {done?<Icon name="Check" size={13}/>:i+1}
           </span>
-          <span className="min-w-0"><span className="block truncate text-xs font-semibold">{s.label}</span><span className="block truncate text-[10px] muted lg:mt-0.5">{s.hint}</span></span>
+          <span className="min-w-0"><span className="block truncate text-xs font-semibold">{s.label}</span><span className="block truncate text-xs muted lg:mt-0.5">{s.hint}</span></span>
         </button>;
       })}
     </div>
@@ -205,11 +206,11 @@ export default function QuoteStudio({
 
   const summary = <Card className="p-4 lg:sticky lg:top-4">
     <div className="flex items-start justify-between gap-3">
-      <div><p className="text-[10px] font-semibold uppercase tracking-wider muted">Live quotation</p><h3 className="mt-1 text-sm font-semibold text-ink-900 dark:text-white">{draft.name || 'Untitled quotation'}</h3></div>
+      <div><p className="text-xs font-semibold uppercase tracking-wider muted">Live quotation</p><h3 className="mt-1 text-sm font-semibold text-ink-900 dark:text-white">{draft.name || 'Untitled quotation'}</h3></div>
       <Badge tone="blue">{step+1} / {QUOTE_STEPS.length}</Badge>
     </div>
     <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-ink-800"><div className="h-full rounded-full bg-brand-500 transition-all duration-500" style={{width:`${progress}%`}}/></div>
-    {display.preference&&display.currency!==draft.currency&&<p className="mt-2 text-[10px] leading-relaxed muted">Viewing amounts in {display.currency}; the quotation will be saved in {draft.currency}.</p>}
+    {display.preference&&display.currency!==draft.currency&&<p className="mt-2 text-xs leading-relaxed muted">Viewing amounts in {display.currency}; the quotation will be saved in {draft.currency}.</p>}
     <div className="mt-4 space-y-2 text-xs">
       <div className="flex justify-between"><span className="muted">Items priced</span><span className="font-semibold tabular-nums">{totals.lines.length-unpriced} of {totals.lines.length}</span></div>
       <div className="flex justify-between"><span className="muted">Cost subtotal</span><span className="font-semibold tabular-nums">{formatMoney(totals.subtotal,draft.currency)}</span></div>
@@ -220,7 +221,7 @@ export default function QuoteStudio({
       {[
         ['Client chosen', !!draft.clientId], ['Work & materials added', totals.lines.length>0],
         ['Scope written', !!draft.scope.trim()], ['Status set', !!draft.status],
-      ].map(([label,ok])=><div key={String(label)} className="flex items-center gap-2 text-[11px]"><Icon name={ok?'CheckCircle2':'CircleDot'} size={13} className={ok?'text-emerald-500':'text-slate-300 dark:text-ink-700'}/><span className={ok?'text-ink-700 dark:text-slate-200':'muted'}>{label}</span></div>)}
+      ].map(([label,ok])=><div key={String(label)} className="flex items-center gap-2 text-xs"><Icon name={ok?'CheckCircle2':'CircleDot'} size={13} className={ok?'text-emerald-500':'text-slate-300 dark:text-ink-700'}/><span className={ok?'text-ink-700 dark:text-slate-200':'muted'}>{label}</span></div>)}
     </div>
     <Button type="button" size="sm" className="mt-4 w-full" icon="Save" disabled={!canWriteTemplates||busy} onClick={()=>openSaveTemplate('create')}>Save as template</Button>
     {activeSaved&&<Button type="button" size="sm" variant="ghost" className="mt-2 w-full" icon="RefreshCw" loading={busy} onClick={()=>updateTemplate(activeSaved)}>Update “{activeSaved.name}”</Button>}
@@ -253,15 +254,15 @@ export default function QuoteStudio({
         </Card>}
 
         {step===0&&<div className="space-y-4">
-          <Card className="p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div className="max-w-lg"><p className="text-[10px] font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-300">Start simply</p><h2 className="mt-1 text-lg font-semibold text-ink-900 dark:text-white">Blank quote or a ready-made package?</h2><p className="caption mt-1">A starter gives you sensible lines and wording to edit. You can still change every quantity, rate and word before saving.</p></div>
+          <Card className="p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div className="max-w-lg"><p className="text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-300">Start simply</p><h2 className="mt-1 text-lg font-semibold text-ink-900 dark:text-white">Blank quote or a ready-made package?</h2><p className="caption mt-1">A starter gives you sensible lines and wording to edit. You can still change every quantity, rate and word before saving.</p></div>
             <Button type="button" variant="primary" icon="ArrowRight" onClick={()=>{ if(mode==='create'){ setDraft(blankQuoteDraft()); setActiveTemplateId(null); } goStep(1); }}>{mode==='create'?'Start blank':'Use current quotation'}</Button></div></Card>
 
           <Card className="overflow-hidden"><CardHead title="Starter packages" subtitle="Built in and always available · click one to load its lines" action={<Badge tone="slate">{BUILT_IN_QUOTE_TEMPLATES.length} starters</Badge>}/>
             <div className="grid gap-3 p-4 sm:grid-cols-2">{BUILT_IN_QUOTE_TEMPLATES.map(t=>{
               const previewTotals=quoteTotals(quoteDraftFromTemplate(t));
               return <button type="button" key={t.id} onClick={()=>useTemplate(t)} className={`group rounded-lg border divider bg-gradient-to-br ${t.accent||'from-slate-50 to-white'} p-4 text-left transition hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-panel dark:from-ink-900 dark:to-ink-950`}>
-                <div className="flex items-start justify-between gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-brand-600 shadow-card dark:bg-ink-900 dark:text-brand-300"><Icon name={t.icon||'FileText'} size={17}/></span><Icon name="ArrowRight" size={15} className="mt-1 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-brand-600"/></div>
-                <p className="mt-3 text-sm font-semibold text-ink-900 dark:text-white">{t.name}</p><p className="mt-1 text-[11px] leading-relaxed muted">{t.description}</p>
+                <div className="flex items-start justify-between gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-brand-700 shadow-card dark:bg-ink-900 dark:text-brand-300"><Icon name={t.icon||'FileText'} size={17}/></span><Icon name="ArrowRight" size={15} className="mt-1 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-brand-600"/></div>
+                <p className="mt-3 text-sm font-semibold text-ink-900 dark:text-white">{t.name}</p><p className="mt-1 text-xs leading-relaxed muted">{t.description}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5"><Badge tone="slate">{t.payload.items.length} lines</Badge><Badge tone="blue">{t.payload.markup}% markup</Badge><Badge tone="green">{formatMoney(previewTotals.total,t.payload.currency)}</Badge></div>
               </button>;
             })}</div>
@@ -270,8 +271,8 @@ export default function QuoteStudio({
           <Card className="overflow-hidden"><CardHead title="Your saved templates" subtitle="Shared with your workspace · update or remove them any time" action={<Badge tone="slate">{savedTemplates.length} saved</Badge>}/>
             {templatesLoading?<div className="p-4"><Skeleton className="h-24"/></div>:!savedTemplates.length?<div className="p-6 text-center"><Icon name="Sparkles" size={20} className="mx-auto text-brand-500"/><p className="mt-2 text-sm font-semibold">No saved templates yet</p><p className="caption mt-1">Build a quote once, then use “Save as template” to reuse the wording and pricing structure.</p></div>:
               <div className="grid gap-3 p-4 sm:grid-cols-2">{savedTemplates.map(t=><div key={t.id} className="rounded-lg border divider p-3.5">
-                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-sm font-semibold">{t.name}</p><p className="mt-0.5 line-clamp-2 text-[11px] muted">{t.description||'Reusable quote package'}</p></div><Badge tone="violet">Saved</Badge></div>
-                <p className="mt-2 text-[10px] muted">{t.payload.items.length} lines · {t.payload.markup}% markup · {t.payload.currency}</p>
+                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-sm font-semibold">{t.name}</p><p className="mt-0.5 line-clamp-2 text-xs muted">{t.description||'Reusable quote package'}</p></div><Badge tone="violet">Saved</Badge></div>
+                <p className="mt-2 text-xs muted">{t.payload.items.length} lines · {t.payload.markup}% markup · {t.payload.currency}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5"><Button type="button" size="sm" variant="primary" icon="ArrowRight" onClick={()=>useTemplate(t)}>Use</Button><Button type="button" size="sm" variant="ghost" icon="RefreshCw" loading={busy} onClick={()=>updateTemplate(t)}>Update</Button><Button type="button" size="sm" variant="ghost" className="text-red-600" icon="Trash2" onClick={()=>setDeleteFor(t)}>Delete</Button></div>
               </div>)}</div>}
           </Card>
@@ -283,7 +284,7 @@ export default function QuoteStudio({
             <div className="sm:col-span-2"><Field label="Client" error={errors.clientId} hint="The client is linked to this quote and appears on the PDF. You can save a draft without one.">{clientsEnabled
               ? <SearchSelect org={org} resource="clients" value={draft.clientId} onChange={v=>setField('clientId',v)} label="Client" placeholder="Search clients by name or number…"/>
               : <div className="rounded-md border divider bg-slate-50 px-3 py-2.5 text-xs muted dark:bg-ink-950/40">The Clients module is switched off for this workspace. Enable it in Settings to link a client.</div>}</Field>
-              {clientsEnabled&&<div className="mt-2">{!showNewClient?<button type="button" className="text-[11px] font-semibold text-brand-700 hover:underline dark:text-brand-300" onClick={()=>setShowNewClient(true)}>+ Add a new client without leaving this page</button>:
+              {clientsEnabled&&<div className="mt-2">{!showNewClient?<button type="button" className="text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300" onClick={()=>setShowNewClient(true)}>+ Add a new client without leaving this page</button>:
                 <div className="flex flex-wrap items-end gap-2 rounded-md border divider bg-slate-50 p-2.5 dark:bg-ink-950/40"><div className="min-w-[200px] flex-1"><Field label="New client name"><input className="input" value={newClientName} onChange={e=>setNewClientName(e.target.value)} placeholder="Company or person name"/></Field></div><Button type="button" size="sm" variant="primary" icon="UserPlus" loading={creatingClient} onClick={createClient}>Add client</Button><Button type="button" size="sm" onClick={()=>{setShowNewClient(false);setNewClientName('');}}>Cancel</Button></div>}</div>}
             </div>
             <Field label="Work type"><select className="select" value={draft.workType} onChange={e=>setField('workType',e.target.value)}>{PROJECT_TYPES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
@@ -301,33 +302,33 @@ export default function QuoteStudio({
             <div className="p-4"><QuoteLinesEditor value={draft.items} onChange={items=>setField('items',items)} currency={draft.currency}/>{errors.items&&<p className="mt-2 text-xs text-red-600 dark:text-red-400">{errors.items}</p>}</div>
           </Card>
           <Card className="p-4"><div className="grid gap-4 sm:grid-cols-[220px_minmax(0,1fr)]"><div><Field label="Markup — added to cost (%)" hint="Markup is added to your costs to cover running costs, risk and profit. It is not the same as profit margin."><div className="relative"><input className="input pr-9" type="number" min="0" max="1000" step="any" value={draft.markup} onChange={e=>setField('markup',Math.max(0,Math.min(1000,Number(e.target.value)||0)))}/><span className="absolute right-3 top-2 text-xs muted">%</span></div></Field>
-            <div className="mt-2 flex flex-wrap gap-1.5">{[10,15,20,25].map(v=><button type="button" key={v} onClick={()=>setField('markup',v)} className={`rounded border px-2 py-1 text-[11px] font-semibold ${draft.markup===v?'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300':'divider muted hover:border-brand-400'}`}>{v}%</button>)}</div></div>
-            <div className="rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40"><p className="text-[10px] font-semibold uppercase tracking-wide muted">Cost breakdown</p><div className="mt-2 grid gap-2 sm:grid-cols-2">{LINE_CATEGORIES.map(c=><div key={c.id} className="flex items-center justify-between gap-2 text-xs"><span className="muted">{c.label}</span><span className="font-semibold tabular-nums">{formatMoney(totals.byCategory[c.id],draft.currency)}</span></div>)}</div><p className="mt-3 border-t divider pt-2 text-[11px] leading-relaxed muted">Subtotal + {totals.markupPct}% markup = <span className="font-semibold text-ink-900 dark:text-white">{formatMoney(totals.total,draft.currency)}</span> quotation total.</p></div></div>
+            <div className="mt-2 flex flex-wrap gap-1.5">{[10,15,20,25].map(v=><button type="button" key={v} onClick={()=>setField('markup',v)} className={`rounded border px-2 py-1 text-xs font-semibold ${draft.markup===v?'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300':'divider muted hover:border-brand-400'}`}>{v}%</button>)}</div></div>
+            <div className="rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40"><p className="text-xs font-semibold uppercase tracking-wide muted">Cost breakdown</p><div className="mt-2 grid gap-2 sm:grid-cols-2">{LINE_CATEGORIES.map(c=><div key={c.id} className="flex items-center justify-between gap-2 text-xs"><span className="muted">{c.label}</span><span className="font-semibold tabular-nums">{formatMoney(totals.byCategory[c.id],draft.currency)}</span></div>)}</div><p className="mt-3 border-t divider pt-2 text-xs leading-relaxed muted">Subtotal + {totals.markupPct}% markup = <span className="font-semibold text-ink-900 dark:text-white">{formatMoney(totals.total,draft.currency)}</span> quotation total.</p></div></div>
           </Card>
         </div>}
 
         {step===3&&<div className="space-y-4">
           <Card className="overflow-hidden"><CardHead title="Work details & terms" subtitle="Say what is included, excluded and how long the price is valid."/>
             <div className="p-4"><Field label="Plain-language scope" error={errors.scope}><textarea className="input min-h-[180px] resize-y py-2.5 leading-relaxed" value={draft.scope} onChange={e=>setField('scope',e.target.value)} placeholder="Example: Includes all labour, materials and supervision listed above. Excludes statutory approvals and variations. Valid for 30 days."/></Field>
-              <div className="mt-3 flex flex-wrap gap-1.5">{SCOPE_SNIPPETS.map(s=><button type="button" key={s.label} onClick={()=>addScope(s.text)} className="rounded-md border divider px-2.5 py-1.5 text-[11px] font-medium text-ink-700 transition hover:border-brand-400 hover:text-brand-700 dark:text-slate-200"><Icon name="Plus" size={11} className="mr-1 inline"/>{s.label}</button>)}<button type="button" onClick={()=>setField('scope','')} className="rounded-md px-2.5 py-1.5 text-[11px] muted hover:bg-slate-100 dark:hover:bg-ink-800">Clear</button></div>
+              <div className="mt-3 flex flex-wrap gap-1.5">{SCOPE_SNIPPETS.map(s=><button type="button" key={s.label} onClick={()=>addScope(s.text)} className="rounded-md border divider px-2.5 py-1.5 text-xs font-medium text-ink-700 transition hover:border-brand-400 hover:text-brand-700 dark:text-slate-200"><Icon name="Plus" size={11} className="mr-1 inline"/>{s.label}</button>)}<button type="button" onClick={()=>setField('scope','')} className="rounded-md px-2.5 py-1.5 text-xs muted hover:bg-slate-100 dark:hover:bg-ink-800">Clear</button></div>
             </div>
           </Card>
           <Card className="p-4"><CardHead title="A quick sanity check" subtitle="Three things clients always ask about"/><div className="grid gap-3 p-4 sm:grid-cols-3">{[
             ['Inclusions','Have you listed the work, materials and supervision you will provide?'],
             ['Exclusions','Have you named approvals, unseen conditions and work you are not pricing?'],
             ['Validity','Have you said how long the price and payment terms last?'],
-          ].map(([t,d])=><div key={t} className="rounded-lg border divider p-3"><Icon name="HelpCircle" size={16} className="text-brand-600"/><p className="mt-2 text-xs font-semibold">{t}</p><p className="mt-1 text-[11px] leading-relaxed muted">{d}</p></div>)}</div></Card>
+          ].map(([t,d])=><div key={t} className="rounded-lg border divider p-3"><Icon name="HelpCircle" size={16} className="text-brand-700"/><p className="mt-2 text-xs font-semibold">{t}</p><p className="mt-1 text-xs leading-relaxed muted">{d}</p></div>)}</div></Card>
         </div>}
 
         {step===4&&<div className="space-y-4">
           <QuotePreview draft={draft} clientLabel={clientLabel} orgName={orgName}/>
           <Card className="p-4"><CardHead title="Ready to save" subtitle="Choose where this quotation sits in your workflow."/>
-            <label className="mx-4 mt-4 flex items-start gap-2 rounded-lg border divider p-3 text-sm"><input type="checkbox" className="mt-0.5" checked={draft.submissionReviewed === true} onChange={e=>setField('submissionReviewed',e.target.checked)}/><span>I have reviewed the scope and quotation amount<span className="mt-0.5 block text-[11px] muted">Needed before this quotation can be sent or turned into a job.</span>{errors.submissionReviewed&&<span className="mt-0.5 block text-xs text-red-600">{errors.submissionReviewed}</span>}</span></label>
-            <div className="grid gap-4 p-4 sm:grid-cols-2"><Field label="Status" hint="Drafts can be saved without a client. Ready-to-send quotes need one."><select className="select" value={draft.status} onChange={e=>setStatus(e.target.value)}>{statuses.map(s=><option key={s} value={s}>{s.replace(/_/g,' ')}</option>)}</select></Field>
-              <div className="rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40"><p className="text-[10px] font-semibold uppercase tracking-wide muted">Before you save</p><div className="mt-2 space-y-1.5">{[...Object.entries(liveValidation),...stillNeeded].map(([key,v])=><button type="button" key={key} onClick={()=>goStep(quoteStepFor(key))} className="flex gap-2 text-left text-[11px] text-amber-700 hover:underline dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{v}</button>)}
-                {unpriced>0&&<p className="flex gap-2 text-[11px] text-amber-700 dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{unpriced===1?'1 item has':`${unpriced} items have`} no price yet.</p>}
-                {!Object.keys(liveValidation).length&&(stillNeeded.length||unpriced)?<p className="text-[11px] muted">You can save this as a draft now and finish the rest before you send it or turn it into a job.</p>:null}
-                {!Object.keys(liveValidation).length&&!stillNeeded.length&&!unpriced&&<p className="flex gap-2 text-[11px] text-emerald-700 dark:text-emerald-300"><Icon name="CheckCircle2" size={13} className="mt-0.5 shrink-0"/>Everything needed for a clean quotation is in place.</p>}</div></div></div>
+            <label className="mx-4 mt-4 flex items-start gap-2 rounded-lg border divider p-3 text-sm"><input type="checkbox" className="mt-0.5" checked={draft.submissionReviewed === true} onChange={e=>setField('submissionReviewed',e.target.checked)}/><span>I have reviewed the scope and quotation amount<span className="mt-0.5 block text-xs muted">Needed before this quotation can be sent or turned into a job.</span>{errors.submissionReviewed&&<span className="mt-0.5 block text-xs text-red-600">{errors.submissionReviewed}</span>}</span></label>
+            <div className="grid gap-4 p-4 sm:grid-cols-2"><Field label="Status" hint="Drafts can be saved without a client. Ready-to-send quotes need one."><select className="select" value={draft.status} onChange={e=>setStatus(e.target.value)}>{statuses.map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select></Field>
+              <div className="rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40"><p className="text-xs font-semibold uppercase tracking-wide muted">Before you save</p><div className="mt-2 space-y-1.5">{[...Object.entries(liveValidation),...stillNeeded].map(([key,v])=><button type="button" key={key} onClick={()=>goStep(quoteStepFor(key))} className="flex gap-2 text-left text-xs text-amber-700 hover:underline dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{v}</button>)}
+                {unpriced>0&&<p className="flex gap-2 text-xs text-amber-700 dark:text-amber-300"><Icon name="AlertCircle" size={13} className="mt-0.5 shrink-0"/>{unpriced===1?'1 item has':`${unpriced} items have`} no price yet.</p>}
+                {!Object.keys(liveValidation).length&&(stillNeeded.length||unpriced)?<p className="text-xs muted">You can save this as a draft now and finish the rest before you send it or turn it into a job.</p>:null}
+                {!Object.keys(liveValidation).length&&!stillNeeded.length&&!unpriced&&<p className="flex gap-2 text-xs text-emerald-700 dark:text-emerald-300"><Icon name="CheckCircle2" size={13} className="mt-0.5 shrink-0"/>Everything needed for a clean quotation is in place.</p>}</div></div></div>
           </Card>
         </div>}
 

@@ -1,4 +1,5 @@
 import { recordInvariantErrors } from '@/lib/record-invariants';
+import { statusLabel } from '@/lib/labels';
 import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
 import { clientPricedLines, unitRate, QUOTE_INTERNAL_FIELDS } from '@/lib/client-pricing';
 import { taxEnabled } from '@/lib/tax-settings';
@@ -123,7 +124,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const lines = resource === 'estimates' ? clientPricedLines(costLines, quoted.total - quoted.tax) : costLines;
   const totals = resource === 'estimates' ? financialTotals(row, defn, lines, company) : quoted;
   const docCurrency = totals.currency;
-  const status = String(row.status || 'DRAFT').replace(/_/g, ' ');
+  const status = statusLabel(row.status || 'DRAFT');
   const docNo = String(row.number || (showTax && row.taxInvoiceNo) || row.tenderNo || row.certificateNo || row.vendorInvoiceNo || row.reference || '—');
   const docDate = docCfg.dateKey && row[docCfg.dateKey] ? date(row[docCfg.dateKey]) : resource==='estimates'?'Not set':date(row.createdAt);
   const dueDate = row.dueDate ? date(row.dueDate) : '';
@@ -148,7 +149,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
     if (f.type === 'boolean') return v ? 'Yes' : 'No';
     if (f.type === 'tags') return Array.isArray(v) ? v.join(', ') : String(v);
     if (f.type === 'ref') return refLabel(f.ref || 'clients', v);
-    if (f.type === 'select') return String(v).replace(/_/g, ' ');
+    if (f.type === 'select') return statusLabel(v);
     return String(v);
   }
 
@@ -190,7 +191,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const metadata: [string, string][] = [
     [docCfg.numberLabel, docNo], ['Date', docDate], [docCfg.partyLabel, partyName],
     ['Organisation', organisation], ['Address', String(partyAddress)], ['Project', projectName],
-    ['Project code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.noExpiry === true ? 'No expiry' : row.validUntil?date(row.validUntil):'Not set'):dueDate],
+    ['Job code', projectCode], ['Site / location', projectSite], [resource==='estimates'?'Valid until':'Due date', resource==='estimates'?(row.noExpiry === true ? 'No expiry' : row.validUntil?date(row.validUntil):'Not set'):dueDate],
     ['Period ending', periodEnd], ['Reference', reference], ['Status', status],
     ['Currency', docCurrency], ['Email', String(party ? party.email || '' : company.email)], ['Phone', String(party ? party.phone || '' : company.phone)],
   ].filter(([, v]) => !!v) as [string, string][];

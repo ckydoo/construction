@@ -32,7 +32,7 @@ export default function DeletedRecords({ org }: { org: string }) {
       : !rows.length ? <EmptyState compact icon="Trash2" title="Nothing has been deleted"/>
       : <ul className="max-h-[420px] divide-y overflow-y-auto divider" data-testid="deleted-records">{rows.map(r => <li key={r.id} className="flex items-center gap-3 px-4 py-2.5">
           <div className="min-w-0 flex-1"><p className="truncate text-[13px] font-medium text-ink-900 dark:text-white">{r.title}</p>
-            <p className="text-[11px] muted">{[r.label, r.number, `deleted ${ago(r.deletedAt)}`].filter(Boolean).join(' · ')}</p></div>
+            <p className="text-xs muted">{[r.label, r.number, `deleted ${ago(r.deletedAt)}`].filter(Boolean).join(' · ')}</p></div>
           <Button size="sm" icon="RotateCcw" loading={busy === r.id} disabled={!!busy} onClick={() => restore(r)} aria-label={`Restore ${r.title}`}>Restore</Button>
         </li>)}</ul>}
   </Card>;

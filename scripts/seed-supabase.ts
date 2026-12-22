@@ -104,7 +104,7 @@ async function main() {
   if (mErr) throw new Error(`Cannot create memberships: ${mErr.message}`);
 
   // 4. Records, wallets, ledger, comments, audit trail, notifications, PDFs.
-  const seeded = await seedBusinessData(admin, orgId, ownerId, 'MYLA Demo', bucket);
+  const seeded = await seedBusinessData(admin, orgId, ownerId, 'MYLA Demo', bucket, true);
 
   console.log(`  ✓ organisation: ${DEMO_ORG.name} (${orgId})`);
   console.log(`  ✓ ${seeded.records} records across ${config.resources.length} resources`);

@@ -2,9 +2,9 @@
 const PRIORITY:Record<string,string[]>={
  projects:['progress','clientId','plannedEnd','endDate','contractValue'],
  tasks:['plannedEnd','assignedTo','projectId','progress'],
- arInvoices:['total','amountPaid','dueDate','clientId'],
- apBills:['outstanding','total','dueDate','supplierName','vendorId'],
- estimates:['total','clientId','submittedDate','revision'],
+ arInvoices:['total','dueDate','clientId','projectId'],
+ apBills:['outstanding','total','dueDate','vendorId'],
+ estimates:['total','clientId','submittedDate'],
  timesheets:['totalHours','weekStart','employeeId','projectId'],
  inventory:['quantity','unit','location','reorderLevel'],
 };

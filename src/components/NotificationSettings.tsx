@@ -32,7 +32,7 @@ function Row({ title, description, checked, onChange, essential }: {
   title: string; description: string; checked: boolean; onChange?: (v: boolean) => void; essential?: boolean;
 }) {
   return <div className="flex items-center justify-between gap-4 border-b divider py-3.5 last:border-b-0">
-    <div className="min-w-0"><p className="text-[13px] font-medium text-ink-800 dark:text-slate-100">{title}</p><p className="mt-0.5 text-[11px] leading-relaxed muted">{description}</p></div>
+    <div className="min-w-0"><p className="text-[13px] font-medium text-ink-800 dark:text-slate-100">{title}</p><p className="mt-0.5 text-xs leading-relaxed muted">{description}</p></div>
     {essential ? <Badge tone="green">Always on</Badge> : <Toggle checked={checked} onChange={onChange || (() => {})} label={checked ? 'On' : 'Off'}/>}
   </div>;
 }
@@ -95,7 +95,7 @@ export default function NotificationSettings({ org }: { org: string }) {
           <div className="sm:col-span-3"><Field label="Time zone"><select className="select" value={prefs.timezone} onChange={e=>save({ timezone: e.target.value })}>
             {ZONES.map(z=><option key={z} value={z}>{z}</option>)}
           </select></Field></div>
-          <p className="text-[11px] leading-relaxed muted sm:col-span-3">A chosen summary appears once in the notification centre after quiet hours, not as a separate email.</p>
+          <p className="text-xs leading-relaxed muted sm:col-span-3">A chosen summary appears once in the notification centre after quiet hours, not as a separate email.</p>
         </div>
       </Card>
       <Card>
@@ -105,7 +105,7 @@ export default function NotificationSettings({ org }: { org: string }) {
           <Row title="Mute optional emails" description="Keeps MYLA to essential account, security and billing messages." checked={prefs.mute_all} onChange={v=>save({ mute_all: v })}/>
         </div>
         <div className="border-t divider px-5 py-4">
-          <p className="text-[11px] leading-relaxed muted">MYLA never emails for every record edit. Workspace reminders are deduplicated, targeted to the right roles and paused during your quiet hours.</p>
+          <p className="text-xs leading-relaxed muted">MYLA never emails for every record edit. Workspace reminders are deduplicated, targeted to the right roles and paused during your quiet hours.</p>
           <a href={prefs.unsubscribeUrl} className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"><Lucide.Bell size={14}/>Turn off optional emails with one click</a>
         </div>
       </Card>

@@ -18,8 +18,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!def) return NextResponse.json({ error: 'Unknown resource' }, { status: 404 });
   const scope = await buildScope(a);
   const summary = await projectCloseout(a.orgId, id, a, scope);
-  if (!summary) return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
-  if (summary.status === 'CLOSED') return NextResponse.json({ error: 'This project is already closed.' }, { status: 409 });
+  if (!summary) return NextResponse.json({ error: 'Job not found.' }, { status: 404 });
+  if (summary.status === 'CLOSED') return NextResponse.json({ error: 'This job is already closed.' }, { status: 409 });
 
   const body = await req.json().catch(() => null);
   const closureType = String(body?.closureType || '').toUpperCase() as ClosureType;
@@ -28,11 +28,11 @@ export async function POST(req: Request, { params }: Ctx) {
   const acknowledged = body?.acknowledged === true;
 
   const noteRequired = closureType !== 'COMPLETION' || summary.progress < 100;
-  if (noteRequired && !note) return NextResponse.json({ error: closureType === 'COMPLETION' ? 'This project is below 100% progress — enter a closure note explaining why it is completed.' : 'Enter a closure note recording the reason.' }, { status: 400 });
+  if (noteRequired && !note) return NextResponse.json({ error: closureType === 'COMPLETION' ? 'This job is below 100% progress — enter a closure note explaining why it is completed.' : 'Enter a closure note recording the reason.' }, { status: 400 });
 
   if (summary.issues.length > 0 && !acknowledged) {
     return NextResponse.json({
-      error: `This project has ${summary.issues.length} unresolved item${summary.issues.length === 1 ? '' : 's'}. Review them, then confirm to close anyway.`,
+      error: `This job has ${summary.issues.length} unresolved item${summary.issues.length === 1 ? '' : 's'}. Review them, then confirm to close anyway.`,
       issues: summary.issues,
       requiresAcknowledgement: true,
     }, { status: 422 });

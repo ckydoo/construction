@@ -5,10 +5,11 @@ import * as Lucide from '@/components/lucide';
 import Link from 'next/link';
 import {mobileSummaryColumns} from '@/lib/mobile-record-summary';
 import { RESOURCE_MAP, type ResourceDef, toneFor } from '@/lib/resources';
-import { canWrite, canDelete } from '@/lib/catalog';
+import { canRead, canWrite, canDelete } from '@/lib/catalog';
 import { resourceFullyEnabled, visibleRefTargets, visibleColumns, visibleFields } from '@/lib/module-visibility';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
+import { statusLabel } from '@/lib/labels';
 import { money as baseMoney, num, date, ago } from '@/lib/format';
 import { useDisplayMoney } from './DisplayCurrencyProvider';
 import { Button, Icon, Badge, StatusPill, Skeleton, TableSkeleton, EmptyState, Card, ConfirmDialog, ProgressBar } from './ui';
@@ -31,12 +32,14 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
   const formatMoney=useDisplayMoney();
   const f=def.fields.find(x=>x.key===col);
   const v=row[col];
-  if(col==='number') return <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-ink-600 dark:bg-ink-800 dark:text-slate-300">{v||'—'}</span>;
+  if(col==='number') return <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-ink-600 dark:bg-ink-800 dark:text-slate-300">{v||'—'}</span>;
+  // A bill can name a supplier who is not in the supplier list yet.
+  if(!v&&col==='vendorId'&&row.supplierName) return <span className="block max-w-[170px] truncate" title={String(row.supplierName)}>{row.supplierName}</span>;
   if(v===null||v===undefined||v==='') return <span className="muted">—</span>;
   if(col==='status') return <StatusPill status={v}/>;
   if(!f){
-    if(col===def.titleKey) return <span className="font-medium text-ink-900 dark:text-white">{v}</span>;
-    return <span className="max-w-[200px] truncate">{String(v)}</span>;
+    if(col===def.titleKey) return <span className="block max-w-[200px] truncate font-medium text-ink-900 dark:text-white" title={String(v)}>{v}</span>;
+    return <span className="block max-w-[200px] truncate">{String(v)}</span>;
   }
   if(f.type==='currency') return <span className="font-medium tabular-nums" title={`Original amount: ${baseMoney(v,row.currency||'USD')}`}>{formatMoney(v,row.currency||'USD')}</span>;
   if(f.type==='number') return <span className="tabular-nums">{num(v)}</span>;
@@ -49,13 +52,13 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
     // While the row-scoped label lookups are in flight, render a placeholder
     // instead of raw truncated ids (important on slow 3G/4G links).
     if(!label && refsLoading) return <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-slate-200 align-middle dark:bg-ink-700" aria-label="Loading…" title="Loading…"/>;
-    if(f.key==='projectId') return <Link href={`/${org}/projects/${encodeURIComponent(String(v))}`} onClick={e=>e.stopPropagation()} className="max-w-[160px] truncate text-brand-700 hover:underline dark:text-brand-300">{label||String(v).slice(-8)}</Link>;
-    return <span className="max-w-[170px] truncate text-ink-600 dark:text-slate-300">{label||String(v).slice(-8)}</span>;
+    if(f.key==='projectId') return <Link href={`/${org}/projects/${encodeURIComponent(String(v))}`} onClick={e=>e.stopPropagation()} title={label} className="block max-w-[150px] truncate text-brand-700 hover:underline dark:text-brand-300">{label||String(v).slice(-8)}</Link>;
+    return <span title={label} className="block max-w-[150px] truncate text-ink-600 dark:text-slate-300">{label||String(v).slice(-8)}</span>;
   }
-  if(f.key==='health') return <Badge tone={v==='ON_TRACK'?'green':v==='AT_RISK'?'amber':'red'}>{String(v).replace(/_/g,' ')}</Badge>;
+  if(f.key==='health') return <Badge tone={v==='ON_TRACK'?'green':v==='AT_RISK'?'amber':'red'}>{statusLabel(v)}</Badge>;
   if(f.type==='textarea') return <span className="block max-w-[210px] truncate muted">{String(v)}</span>;
-  if(col===def.titleKey) return <span className="block max-w-[260px] truncate font-medium text-ink-900 dark:text-white">{String(v)}</span>;
-  return <span className="block max-w-[190px] truncate">{String(v).replace(/_/g,' ')}</span>;
+  if(col===def.titleKey) return <span title={String(v)} className="block max-w-[200px] truncate font-medium text-ink-900 dark:text-white">{String(v)}</span>;
+  return <span className="block max-w-[190px] truncate">{statusLabel(v)}</span>;
 }
 
 export default function ResourceTable({org,resource,embedded=false,fixedProjectId,initialOpenId,initialNew=false,initialProjectId}:{
@@ -83,11 +86,11 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const newLabel=quoteStudio?'Open Quote Studio':`New ${def.singular}`;
   const openNewRecord=()=>{ setServerErrors(undefined); if(quoteStudio) router.push(`/${org}/quotes/new`); else { setEditing(null); setFormOpen(true); } };
   const openEditRecord=(row:any)=>{ setServerErrors(undefined); if(quoteStudio) router.push(`/${org}/quotes/${encodeURIComponent(row.id)}/edit`); else { setEditing(row); setFormOpen(true); } };
-  const refTargets=useMemo(()=>visibleRefTargets(def||({fields:[],columns:[]} as any),config),[def,meta]);
+  const refTargets=useMemo(()=>visibleRefTargets(def||({fields:[],columns:[]} as any),config).filter(r=>canRead(role,r)),[def,meta,role]);
   const {data:refs,isLoading:refsInitLoading}=useQuery<RefOptions>({ queryKey:['refs',org,resource], queryFn:async()=>{
     const entries=await Promise.all(refTargets.map(async r=>{ try{const d=await apiGet(orgApi(org,`records/${r}?mode=refs&limit=25`));return [r,d.options];}catch{return [r,[]];} }));
     return Object.fromEntries(entries);
-  }, enabled:!!def, staleTime:60_000 });
+  }, enabled:!!def&&!!meta, staleTime:60_000 });
   useEffect(()=>{const t=setTimeout(()=>{setQ(qInput);setPage(1);},280);return()=>clearTimeout(t);},[qInput]);
   useEffect(()=>{setSelected(new Set());},[resource,page,q,status,projectFilter]);
 
@@ -213,20 +216,20 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b divider p-2.5">
         <div className="relative min-w-[200px] flex-1"><Lucide.Search size={15} className="absolute left-3 top-2.5 text-slate-400"/><input aria-label={`Search ${def.label.toLowerCase()}`} className="input pl-9" value={qInput} onChange={e=>setQInput(e.target.value)} placeholder={`Search ${def.label.toLowerCase()}…`}/></div>
-        {def.statusOptions&&<select aria-label="Filter by status" className="select w-auto min-w-[140px]" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="ALL">All statuses</option>{def.statusOptions.map(s=><option key={s} value={s}>{s.replace(/_/g,' ')}</option>)}</select>}
-        {def.projectScoped&&!fixedProjectId&&<div className="w-[210px] min-w-[180px]"><SearchSelect org={org} resource="projects" label="Filter by project"
+        {def.statusOptions&&<select aria-label="Filter by status" className="select w-auto min-w-[140px]" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="ALL">All statuses</option>{def.statusOptions.map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select>}
+        {def.projectScoped&&!fixedProjectId&&<div className="w-[210px] min-w-[180px]"><SearchSelect org={org} resource="projects" label="Filter by job"
           value={projectFilter==='ALL'?'':projectFilter} onChange={v=>{setProjectFilter(v||'ALL');setPage(1);}}
-          placeholder="Search all projects…" pageSize={25}
+          placeholder="All jobs" pageSize={25}
           initialLabel={projectOpts.find(o=>o.value===projectFilter)?.label}/></div>}
-        {(q||status!=='ALL'||(projectFilter!=='ALL'&&!fixedProjectId))&&<Button variant="ghost" size="sm" className="h-8 px-2 text-[11px]" icon="X" onClick={()=>{setQInput('');setQ('');setStatus('ALL');setProjectFilter(fixedProjectId||'ALL');setPage(1);}}>Clear</Button>}
+        {(q||status!=='ALL'||(projectFilter!=='ALL'&&!fixedProjectId))&&<Button variant="ghost" size="sm" className="h-8 px-2 text-xs" icon="X" onClick={()=>{setQInput('');setQ('');setStatus('ALL');setProjectFilter(fixedProjectId||'ALL');setPage(1);}}>Clear</Button>}
         <span className="ml-auto hidden text-xs muted sm:block">{data?.total??0} records</span>
       </div>
-      {(q||status!=='ALL'||(projectFilter!=='ALL'&&!fixedProjectId))&&<div className="flex flex-wrap items-center gap-2 border-b divider bg-slate-50 px-3 py-1.5 text-[11px] dark:bg-ink-950/40">
+      {(q||status!=='ALL'||(projectFilter!=='ALL'&&!fixedProjectId))&&<div className="flex flex-wrap items-center gap-2 border-b divider bg-slate-50 px-3 py-1.5 text-xs dark:bg-ink-950/40">
         <span className="font-medium muted">Active filters</span>
         {q&&<span className="chip py-0.5">Search: {q}</span>}
-        {status!=='ALL'&&<span className="chip py-0.5">Status: {status.replace(/_/g,' ')}</span>}
-        {projectFilter!=='ALL'&&!fixedProjectId&&<span className="chip py-0.5">Project: {projectOpts.find(o=>o.value===projectFilter)?.label||projectFilter}</span>}
-        <Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-[11px]" icon="X" onClick={()=>{setQInput('');setQ('');setStatus('ALL');setProjectFilter(fixedProjectId||'ALL');setPage(1);}}>Reset all</Button>
+        {status!=='ALL'&&<span className="chip py-0.5">Status: {statusLabel(status)}</span>}
+        {projectFilter!=='ALL'&&!fixedProjectId&&<span className="chip py-0.5">Job: {projectOpts.find(o=>o.value===projectFilter)?.label||projectFilter}</span>}
+        <Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" icon="X" onClick={()=>{setQInput('');setQ('');setStatus('ALL');setProjectFilter(fixedProjectId||'ALL');setPage(1);}}>Reset all</Button>
       </div>}
       {selected.size>0&&<div className="flex flex-wrap items-center gap-2 border-b divider bg-slate-50 px-3 py-2 dark:bg-ink-950/50">
         <span className="text-xs font-semibold text-ink-800 dark:text-slate-200">{selected.size} selected</span>
@@ -277,11 +280,11 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
             rows.map(r=><tr key={r.id} onClick={()=>openRow(r)} className={`group cursor-pointer transition hover:bg-slate-50 dark:hover:bg-ink-800/60 ${r._optimistic?'opacity-60':''}`}>
               {canRemove&&<td className="table-td" onClick={e=>e.stopPropagation()}><input type="checkbox" checked={selected.has(r.id)} onChange={()=>toggleOne(r.id)} className="h-3.5 w-3.5 accent-brand-500"/></td>}
               {cols.map(c=><td key={c} className={`table-td ${numericCols.has(c)?'text-right':''}`} onClick={c==='status'?e=>e.stopPropagation():undefined}>
-                {c==='status'&&def.statusOptions&&canEdit?(()=>{const current=String(r.status||def.statusOptions[0]);const allowed=allowedStatusOptions(resource,current,def.statusOptions);return <select value={allowed.includes(current)?current:allowed[0]||current} onChange={e=>{const extra=(resource==='tasks'&&String(e.target.value)==='COMPLETE')?{progress:100}:{};updateMut.mutate({id:r.id,values:{status:e.target.value,...extra}});}} className={`rounded border divider bg-white px-1.5 py-1 text-[11px] font-medium focus:ring-1 focus:ring-brand-500 ${toneFor(r.status)==='green'?'text-emerald-600 dark:text-emerald-400':toneFor(r.status)==='red'?'text-red-600 dark:text-red-400':toneFor(r.status)==='amber'?'text-amber-600 dark:text-amber-400':'text-slate-600 dark:text-slate-300'}`}>
-                  {allowed.map(s=><option key={s} value={s}>{s.replace(/_/g,' ')}</option>)}</select>;})():<Cell def={def} col={c} row={r} refs={mergedRefs} org={org} refsLoading={refsLoading}/>}
+                {c==='status'&&def.statusOptions&&canEdit?(()=>{const current=String(r.status||def.statusOptions[0]);const allowed=allowedStatusOptions(resource,current,def.statusOptions);return <select value={allowed.includes(current)?current:allowed[0]||current} onChange={e=>{const extra=(resource==='tasks'&&String(e.target.value)==='COMPLETE')?{progress:100}:{};updateMut.mutate({id:r.id,values:{status:e.target.value,...extra}});}} className={`rounded border divider bg-white px-1.5 py-1 text-xs font-medium focus:ring-1 focus:ring-brand-500 ${toneFor(r.status)==='green'?'text-emerald-600 dark:text-emerald-400':toneFor(r.status)==='red'?'text-red-600 dark:text-red-400':toneFor(r.status)==='amber'?'text-amber-600 dark:text-amber-400':'text-slate-600 dark:text-slate-300'}`}>
+                  {allowed.map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select>;})():<Cell def={def} col={c} row={r} refs={mergedRefs} org={org} refsLoading={refsLoading}/>}
               </td>)}
               <td className="table-td text-right" onClick={e=>e.stopPropagation()}><div className="flex justify-end gap-1 opacity-70 transition group-hover:opacity-100 focus-within:opacity-100">
-                {resource==='projects'&&<Link href={`/${org}/projects/${encodeURIComponent(r.id)}`} aria-label={`Open full page for ${r.title||r.number}`} title="Open full project page" className="rounded-md p-1.5 hover:bg-slate-200 dark:hover:bg-ink-700"><Lucide.ExternalLink size={14}/></Link>}
+                {resource==='projects'&&<Link href={`/${org}/projects/${encodeURIComponent(r.id)}`} aria-label={`Open full page for ${r.title||r.number}`} title="Open full job page" className="rounded-md p-1.5 hover:bg-slate-200 dark:hover:bg-ink-700"><Lucide.ExternalLink size={14}/></Link>}
                 {canEdit&&CONVERTIBLE_RESOURCE_IDS.has(resource)&&<button aria-label={`Convert ${r.title||r.number}`} onClick={()=>setConvertRow(r)} className="rounded-md p-1.5 hover:bg-slate-200 dark:hover:bg-ink-700" title="Convert to…"><Lucide.ArrowRightLeft size={14}/></button>}
                 {canEdit&&<button aria-label={`Edit ${r.title||r.number}`} onClick={()=>openEditRecord(r)} className="rounded-md p-1.5 hover:bg-slate-200 dark:hover:bg-ink-700" title="Edit"><Lucide.Pencil size={14}/></button>}
                 {canRemove&&<button aria-label={`Delete ${r.title||r.number}`} onClick={()=>setConfirm({ids:[r.id],label:r.title||r.number})} className="rounded-md p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete"><Lucide.Trash2 size={14}/></button>}

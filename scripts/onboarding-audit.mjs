@@ -36,7 +36,9 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
 let service;
 const legalName = `${company} (Pvt) Ltd`;
-const qualifiers = ['multiEntity', 'ownedPlant', 'clientPortal', 'designBuild'];
+const qualifiers = ['ownedPlant', 'clientPortal'];
+// Sections with nothing behind them are never counted on screen.
+const shownSections = modules => modules.filter(id => !['scheduling', 'integrations'].includes(id)).length;
 const addons = ['rental'];
 const input = {
   companyType: 'INDUSTRIAL_EPC', size: 'MID', headcount: 85,
@@ -154,28 +156,28 @@ try {
     return 'INDUSTRIAL_EPC · MID · 85 people · $10M–$50M';
   });
 
-  await check('qualifiers visibly unlock feature flags', async () => {
-    for (const label of ['More than one registered company', 'We own our plant & equipment', 'Clients can log in to see their jobs', 'Design-and-build contracts']) {
+  await check('answers show the sections they add', async () => {
+    for (const label of ['We own our plant & equipment', 'Clients can log in to see their jobs']) {
       await page.locator('main .card button').filter({ hasText: label }).first().click();
     }
     const text = await page.locator('main .card').innerText();
-    for (const flag of ['Combine several companies', 'Trade in USD and ZWG', 'Barcode / asset tags for plant', 'Design-and-build drawings', 'Clients can log in']) {
-      assert(new RegExp(flag, 'i').test(text), `missing derived flag ${flag}`);
+    for (const flag of ['Plant & equipment', 'Client portal']) {
+      assert(new RegExp(flag, 'i').test(text), `missing added section ${flag}`);
     }
     await page.screenshot({ path: path.join(SHOTS, '18-onboarding-qualifiers.png') });
     await page.getByRole('button', { name: /Continue/ }).click();
     await page.getByRole('heading', { name: 'Ready to go' }).waitFor({ timeout: 15000 });
-    return '4 qualifiers → 5+ live flags';
+    return '2 answers → 2 sections';
   });
 
   await check('step 5 derives the module pack and an explicit add-on', async () => {
-    assert.equal(await metric(page, 'Sections'), String(expectedNoAddon.modules.length), 'base module count');
+    assert.equal(await metric(page, 'Sections'), String(shownSections(expectedNoAddon.modules)), 'base module count');
     assert.equal(await metric(page, 'Plan'), expected.plan, 'plan');
     assert.equal(await metric(page, 'People'), String(expected.limits.users), 'user limit');
     const coreBadges = await page.locator('main .card span').filter({ hasText: /^basic$/ }).count();
     assert.equal(coreBadges, 13, 'basic section badges');
     await page.getByRole('button', { name: /Leases & rentals/ }).click();
-    assert.equal(await metric(page, 'Sections'), String(expected.modules.length), 'module count after add-on');
+    assert.equal(await metric(page, 'Sections'), String(shownSections(expected.modules)), 'module count after add-on');
     const toggle = page.locator('main .card button[aria-pressed]').last();
     assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'sample-data toggle starts off');
     await toggle.click();

@@ -3,6 +3,7 @@
  * is no second register to keep in sync. Decisions run through one guarded
  * endpoint and cannot be bypassed by editing a status dropdown. */
 import { useMemo, useState } from 'react';
+import { statusLabel } from '@/lib/labels';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -75,7 +76,7 @@ export default function MyWorkPage() {
       await apiSend(orgApi(org, 'work-items/action'), 'POST', {
         resource: item.resource, id: item.id, action: action.id,
       });
-      toast.push({ title: `${action.label} · done`, description: `${item.number || item.singular} is now ${action.to.replace(/_/g, ' ').toLowerCase()}.`, tone: 'success' });
+      toast.push({ title: `${action.label} · done`, description: `${item.number || item.singular} is now ${statusLabel(action.to).toLowerCase()}.`, tone: 'success' });
       qc.invalidateQueries({ queryKey: ['work-items', org] });
       qc.invalidateQueries({ queryKey: ['overview', org] });
       qc.invalidateQueries({ queryKey: ['meta', org] });
@@ -113,7 +114,7 @@ export default function MyWorkPage() {
         { label: 'Escalated', value: summary.escalated, tone: 'violet', icon: 'TriangleAlert' },
       ].map(s => <Card key={s.label} className="flex items-start gap-3 p-3.5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-800 dark:text-slate-300"><Icon name={s.icon} size={17}/></span>
-        <div className="min-w-0 flex-1"><p className="text-[11px] font-semibold uppercase tracking-wide muted">{s.label}</p><p className="mt-1 text-[22px] font-semibold tabular-nums">{num(s.value)}</p></div>
+        <div className="min-w-0 flex-1"><p className="text-xs font-semibold uppercase tracking-wide muted">{s.label}</p><p className="mt-1 text-[22px] font-semibold tabular-nums">{num(s.value)}</p></div>
         <Badge tone={s.tone}>{s.value > 0 ? 'Action' : 'Clear'}</Badge>
       </Card>)}
     </div>
@@ -150,7 +151,7 @@ export default function MyWorkPage() {
                   {item.escalated && <Badge tone="violet">Escalated</Badge>}
                 </div>
                 <p className="mt-1 text-xs muted">{item.resourceLabel} · {item.reason}</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] muted">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs muted">
                   <span>{item.canAct ? 'Waiting on you' : `Assigned to ${item.assignedRole}`}</span>
                   {item.projectName && <span>Job: <span className="font-medium text-ink-700 dark:text-slate-200">{item.projectName}</span></span>}
                   {item.amount !== null && <span className="font-semibold tabular-nums text-ink-700 dark:text-slate-200">{formatMoney(item.amount, item.currency, true)}</span>}
@@ -159,7 +160,7 @@ export default function MyWorkPage() {
               </div>
               <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
                 <Link href={item.href}><Button size="sm" icon="ArrowUpRight">Open</Button></Link>
-                {item.actions.length === 0 && <span className="text-[11px] muted">Read-only for your role</span>}
+                {item.actions.length === 0 && <span className="text-xs muted">Read-only for your role</span>}
                 {item.actions.map(action => <Button key={action.id} data-testid={`work-item-action-${action.id}`} size="sm" variant={actionVariant(action.tone)} loading={busyKey === item.key} onClick={() => run(item, action)}>{action.label}</Button>)}
               </div>
             </div>
@@ -174,9 +175,9 @@ export default function MyWorkPage() {
       {rulesOpen && <div data-testid="workflow-rules" className="grid gap-px border-t divider bg-slate-200 dark:bg-ink-800 sm:grid-cols-2 xl:grid-cols-3">
         {WORKFLOW_RULES.map(rule => <div key={rule.resource} className="bg-white p-3.5 dark:bg-ink-900">
           <p className="text-xs font-semibold">{rule.label}</p>
-          <p className="mt-1 text-[11px] muted">Flags {rule.pending.map(s => s.replace(/_/g, ' ')).join(', ')} · target {rule.slaDays} day{rule.slaDays === 1 ? '' : 's'}</p>
-          <div className="mt-2 flex flex-wrap gap-1">{rule.actions.map(a => <Badge key={a.id} tone={a.tone}>{a.label} → {a.to.replace(/_/g, ' ')}</Badge>)}</div>
-          <p className="mt-2 text-[10px] muted">Approvers: {Array.from(new Set(rule.actions.flatMap(a => a.roles))).filter(r => !['OWNER', 'ADMIN'].includes(r)).map(r => r.replace(/_/g, ' ').toLowerCase()).join(', ')} plus Owner / Admin.</p>
+          <p className="mt-1 text-xs muted">Flags {rule.pending.map(s => statusLabel(s).toLowerCase()).join(', ')} · target {rule.slaDays} day{rule.slaDays === 1 ? '' : 's'}</p>
+          <div className="mt-2 flex flex-wrap gap-1">{rule.actions.map(a => <Badge key={a.id} tone={a.tone}>{a.label} → {statusLabel(a.to)}</Badge>)}</div>
+          <p className="mt-2 text-xs muted">Approvers: {Array.from(new Set(rule.actions.flatMap(a => a.roles))).filter(r => !['OWNER', 'ADMIN'].includes(r)).map(r => r.replace(/_/g, ' ').toLowerCase()).join(', ')} plus Owner / Admin.</p>
         </div>)}
       </div>}
     </Card>

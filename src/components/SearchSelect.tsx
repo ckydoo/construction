@@ -97,7 +97,7 @@ export default function SearchSelect({
     <div ref={listRef}
       style={{position:'fixed',top:rect.top,left:rect.left,width:rect.width,zIndex:100,maxHeight:Math.min(248,rect.below>=170?rect.below:rect.above)}}
       className="overflow-y-auto rounded-md border border-slate-200 bg-white shadow-panel dark:border-ink-700 dark:bg-ink-900">
-      <div className="flex items-center justify-between gap-2 border-b divider px-3 py-1.5 text-[10px] muted">
+      <div className="flex items-center justify-between gap-2 border-b divider px-3 py-1.5 text-xs muted">
         <span>{debounced?`Matches for “${debounced}”`:`Start typing to search ${resource}`}</span>
         {isFetching&&<Lucide.Loader2 size={12} className="animate-spin text-brand-500"/>}
       </div>
@@ -108,12 +108,12 @@ export default function SearchSelect({
           onMouseDown={e=>{e.preventDefault();choose(o);}}
           onMouseEnter={()=>setActive(i)}
           className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-[12px] ${i===active?'bg-brand-50 text-ink-900 dark:bg-brand-500/10 dark:text-white':'text-ink-700 dark:text-slate-200'}`}>
-          <Lucide.Check size={13} className={o.value===value?'text-brand-600 dark:text-brand-300':'invisible'}/>
+          <Lucide.Check size={13} className={o.value===value?'text-brand-700 dark:text-brand-300':'invisible'}/>
           <span className="min-w-0 flex-1 truncate">{o.label}</span>
-          {o.value===value&&<span className="text-[10px] font-semibold uppercase tracking-wide text-brand-600 dark:text-brand-300">Selected</span>}
+          {o.value===value&&<span className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">Selected</span>}
         </li>)}
       </ul>
-      <div className="border-t divider px-3 py-1.5 text-[10px] muted">↑ ↓ to move · Enter to choose · Esc to close</div>
+      <div className="border-t divider px-3 py-1.5 text-xs muted">↑ ↓ to move · Enter to choose · Esc to close</div>
     </div>, document.body):null;
 
   return <div ref={wrapRef} className={`relative ${className}`}>

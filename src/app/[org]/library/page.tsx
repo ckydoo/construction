@@ -176,12 +176,12 @@ export default function LibraryPage() {
   return <div className="relative space-y-4" data-testid="library-page"
     onDragEnter={pageDragEnter} onDragOver={pageDragOver} onDragLeave={pageDragLeave} onDrop={pageDrop}>
     {dropActive&&<Overlay kind="library-drop" className="pointer-events-none z-40 flex items-center justify-center bg-ink-950/25 p-6">
-      <div className="flex items-center gap-3 rounded-xl border-2 border-brand-500 bg-white px-6 py-4 shadow-panel dark:bg-ink-900"><Icon name="CloudUpload" size={22} className="text-brand-600"/><div><p className="text-sm font-semibold">Drop files into {current?.name || 'a folder'}</p><p className="text-[11px] muted">Drop onto a folder card to upload there, or onto an existing file to create a new revision.</p></div></div>
+      <div className="flex items-center gap-3 rounded-xl border-2 border-brand-500 bg-white px-6 py-4 shadow-panel dark:bg-ink-900"><Icon name="CloudUpload" size={22} className="text-brand-700"/><div><p className="text-sm font-semibold">Drop files into {current?.name || 'a folder'}</p><p className="text-xs muted">Drop onto a folder card to upload there, or onto an existing file to create a new revision.</p></div></div>
     </Overlay>}
 
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><h1 className="heading">Document library</h1><p className="caption mt-1">One place for files: drag files in to upload, organise them in folders, and drop a new version onto an existing file.</p>
-        <p className="mt-1 text-[11px] muted">Need just drawing numbers and revisions? <Link data-testid="library-register-link" href={`/${org}/m/documents`} className="font-medium text-brand-600 hover:underline dark:text-brand-300">Open document register</Link>.</p></div>
+        <p className="mt-1 text-xs muted">Need just drawing numbers and revisions? <Link data-testid="library-register-link" href={`/${org}/m/documents`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">Open document register</Link>.</p></div>
       <div className="flex items-center gap-2"><Badge tone="slate">{num(allFiles.length)} files</Badge><Button variant="ghost" size="icon" icon="RefreshCw" onClick={() => refetch()} aria-label="Refresh library"/></div>
     </div>
 
@@ -233,14 +233,14 @@ export default function LibraryPage() {
         <div className="flex items-start gap-3">
           <button onClick={() => setCurrentKey(f.key)} className="flex min-w-0 flex-1 items-start gap-3 text-left" aria-label={`Open ${f.name}`}>
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-800 dark:text-slate-300"><Icon name={f.icon || 'FolderOpen'} size={17}/></span>
-            <span className="min-w-0"><span className="block truncate text-sm font-semibold">{f.name}</span><span className="mt-0.5 block text-[11px] muted">{fileCount(f.key)} file{fileCount(f.key) === 1 ? '' : 's'} · {childrenOf(tree.folders, f.key).length} subfolder{childrenOf(tree.folders, f.key).length === 1 ? '' : 's'}</span></span>
+            <span className="min-w-0"><span className="block truncate text-sm font-semibold">{f.name}</span><span className="mt-0.5 block text-xs muted">{fileCount(f.key)} file{fileCount(f.key) === 1 ? '' : 's'} · {childrenOf(tree.folders, f.key).length} subfolder{childrenOf(tree.folders, f.key).length === 1 ? '' : 's'}</span></span>
           </button>
           {f.custom && data?.canUpload && <span className="flex shrink-0 gap-0.5">
             <button className="rounded-md p-1.5 muted hover:bg-slate-100 dark:hover:bg-ink-800" title="Rename folder" aria-label={`Rename ${f.name}`} onClick={() => setRename({ id: f.key.slice(2), name: f.name })}><Icon name="Pencil" size={13}/></button>
             {data?.canDelete && <button className="rounded-md p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete folder" aria-label={`Delete ${f.name}`} onClick={() => setConfirm({ title: `Delete ${f.name}?`, desc: 'Only empty folders can be deleted. Move the files out first.', run: async () => { await apiSend(orgApi(org, 'library'), 'POST', { action: 'deleteFolder', id: f.key.slice(2) }); } })}><Icon name="Trash2" size={13}/></button>}
           </span>}
         </div>
-        {hoverFolder === f.key && <p className="mt-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300"><Icon name="FolderInput" size={12}/>Release to drop here</p>}
+        {hoverFolder === f.key && <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300"><Icon name="FolderInput" size={12}/>Release to drop here</p>}
       </Card>
     </div>)}</div>}
 
@@ -264,7 +264,7 @@ export default function LibraryPage() {
             {cur.mime?.startsWith('image/') ? <img src={orgApi(org, `files/${cur.id}`)} alt={cur.fileName} className="h-10 w-10 shrink-0 rounded-md object-cover"/>
               : <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-slate-100 text-ink-500 dark:bg-ink-800"><Icon name={cur.mime?.includes('pdf') ? 'FileText' : 'FileImage'} size={17}/></span>}
             <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="truncate text-xs font-semibold">{cur.fileName}</p><Badge tone="green">{cur.revisionLabel || 'Rev A'}</Badge>{older.length > 0 && <Badge tone="slate">{older.length} older</Badge>}{hoverRevision === cur.id && <Badge tone="blue">Drop for new revision</Badge>}</div>
-              <p className="mt-0.5 truncate text-[11px] muted">{Math.max(1, Math.round(cur.size / 1024))} KB · {cur.uploadedByName} · {date(cur.createdAt)}{cur.note ? ` · ${cur.note}` : ''}{q.trim() && cur.folderKey ? ` · ${breadcrumbs(tree.byKey, cur.folderKey).map(c => c.name).join(' / ')}` : ''}</p></div>
+              <p className="mt-0.5 truncate text-xs muted">{Math.max(1, Math.round(cur.size / 1024))} KB · {cur.uploadedByName} · {date(cur.createdAt)}{cur.note ? ` · ${cur.note}` : ''}{q.trim() && cur.folderKey ? ` · ${breadcrumbs(tree.byKey, cur.folderKey).map(c => c.name).join(' / ')}` : ''}</p></div>
             <div className="flex shrink-0 gap-1">
               <a href={orgApi(org, `files/${cur.id}`)} target="_blank" rel="noreferrer"><Button size="sm" variant="ghost" icon="Download">Open</Button></a>
               <a href={`/${org}/m/${cur.resource}?open=${encodeURIComponent(cur.recordId)}`}><Button size="sm" variant="ghost" icon="Link2">Record</Button></a>
@@ -273,12 +273,12 @@ export default function LibraryPage() {
               {data?.canDelete && <Button size="sm" variant="ghost" className="text-red-600" icon="Trash2" aria-label={`Delete ${cur.fileName}`} onClick={() => setConfirm({ title: `Delete ${cur.fileName}?`, desc: 'The file and its revisions will be removed from storage.', run: async () => { await apiSend(orgApi(org, `files/${cur.id}`), 'DELETE'); } })}/>}
             </div>
           </div>
-          {older.length > 0 && <div className="mt-2 space-y-1 border-t divider pt-2">{older.map(o => <div key={o.id} className="flex items-center gap-2 text-[11px]"><Badge tone="slate">{o.revisionLabel}</Badge><span className="min-w-0 flex-1 truncate muted">{o.note || o.fileName} · {o.uploadedByName} · {date(o.createdAt)}</span><a href={orgApi(org, `files/${o.id}`)} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">Open</a>{data?.canDelete && <button className="text-red-500" title="Remove revision" aria-label={`Delete ${o.revisionLabel}`} onClick={() => setConfirm({ title: `Delete ${o.revisionLabel}?`, desc: 'This older revision will be removed.', run: async () => { await apiSend(orgApi(org, `files/${o.id}`), 'DELETE'); } })}><Icon name="Trash2" size={12}/></button>}</div>)}</div>}
+          {older.length > 0 && <div className="mt-2 space-y-1 border-t divider pt-2">{older.map(o => <div key={o.id} className="flex items-center gap-2 text-xs"><Badge tone="slate">{o.revisionLabel}</Badge><span className="min-w-0 flex-1 truncate muted">{o.note || o.fileName} · {o.uploadedByName} · {date(o.createdAt)}</span><a href={orgApi(org, `files/${o.id}`)} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">Open</a>{data?.canDelete && <button className="text-red-500" title="Remove revision" aria-label={`Delete ${o.revisionLabel}`} onClick={() => setConfirm({ title: `Delete ${o.revisionLabel}?`, desc: 'This older revision will be removed.', run: async () => { await apiSend(orgApi(org, `files/${o.id}`), 'DELETE'); } })}><Icon name="Trash2" size={12}/></button>}</div>)}</div>}
         </div>; })}</div>}
     </Card>
 
     <Card><CardHead title="How folders are arranged" subtitle="Automatic structure plus your own folders"/><div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
-      {[['FolderOpen', 'One folder per job', 'Every job gets its own space automatically — no setup needed.'], ['CloudUpload', 'Drop to upload', 'Drop one or many files into the current folder or straight onto a folder card.'], ['FolderInput', 'Drag to organise', 'Drag a document by its handle onto another folder; every revision moves together.'], ['GitBranch', 'Drop a revision', 'Drop a replacement file onto an existing document to create the next revision.']].map(([i, t, d]) => <div key={t} className="rounded-md border divider p-3"><Icon name={i} size={17} className="text-brand-600"/><p className="mt-2 text-xs font-semibold">{t}</p><p className="mt-1 text-[11px] leading-relaxed muted">{d}</p></div>)}
+      {[['FolderOpen', 'One folder per job', 'Every job gets its own space automatically — no setup needed.'], ['CloudUpload', 'Drop to upload', 'Drop one or many files into the current folder or straight onto a folder card.'], ['FolderInput', 'Drag to organise', 'Drag a document by its handle onto another folder; every revision moves together.'], ['GitBranch', 'Drop a revision', 'Drop a replacement file onto an existing document to create the next revision.']].map(([i, t, d]) => <div key={t} className="rounded-md border divider p-3"><Icon name={i} size={17} className="text-brand-700"/><p className="mt-2 text-xs font-semibold">{t}</p><p className="mt-1 text-xs leading-relaxed muted">{d}</p></div>)}
     </div></Card>
 
     <ConfirmDialog open={!!confirm} onClose={() => setConfirm(null)} loading={busy} title={confirm?.title || ''} description={confirm?.desc}

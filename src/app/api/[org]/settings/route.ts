@@ -4,7 +4,7 @@ import { apiAuth } from '@/lib/auth';
 import { findAccountByEmail } from '@/lib/auth-email';
 import { newInviteToken, sendWorkspaceInvite } from '@/lib/workspace-invites';
 import { supabase, supabaseAdmin, hasServiceKey } from '@/lib/supabase';
-import { resolveWorkspace, MODULES, STARTER_MODULE_IDS, SOLO_MODULE_IDS, SOLO_RESOURCE_IDS, ROLES, type WorkspaceConfig } from '@/lib/catalog';
+import { resolveWorkspace, isOfferedModule, MODULES, STARTER_MODULE_IDS, SOLO_MODULE_IDS, SOLO_RESOURCE_IDS, ROLES, type WorkspaceConfig } from '@/lib/catalog';
 import { CURRENCY_CODES, normaliseCurrencyConfig } from '@/lib/currency';
 import { normaliseCompanyProfile } from '@/lib/company';
 import { getResource } from '@/lib/resources';
@@ -12,7 +12,7 @@ import { createRecord, logActivity } from '@/lib/records';
 import { writeGuard, capabilityGuard, billingGuard } from '@/lib/guard';
 import { userLimitMessage } from '@/lib/billing-limits';
 import { planModuleIds } from '@/lib/billing-plans';
-import { seedDemo, clearDemo } from '@/lib/seed-service';
+import { seedDemo, clearDemo, OwnRecordsError } from '@/lib/seed-service';
 import { getPlatformPublic } from '@/lib/platform-public';
 import { fetchAll } from '@/lib/fetch';
 import { giveJob, takeJob } from '@/lib/job-access';
@@ -118,7 +118,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ org: s
       : [...new Set(MODULES.filter(m => cfg.modules.includes(m.id)).flatMap(m => m.resources))];
     const { error } = await sb.from('organizations').update({ config: cfg }).eq('id', a.orgId);
     if (error) return NextResponse.json({ error: error.message }, { status: 403 });
-    return NextResponse.json({ ok: true, config: cfg, message: b.pack === 'full' && ids.length < MODULES.length ? `Enabled all ${ids.length} sections included in your plan. Visit Billing for more sections.` : `Enabled ${ids.length} sections.` });
+    return NextResponse.json({ ok: true, config: cfg, message: b.pack === 'full' && ids.length < MODULES.length ? `Enabled all ${ids.filter(isOfferedModule).length} sections included in your plan. Visit Billing for more sections.` : `Enabled ${ids.filter(isOfferedModule).length} sections.` });
   }
   if (b.action === 'setRole' || b.action === 'setScope' || b.action === 'setStaffEmployee' || b.action === 'giveJob' || b.action === 'takeJob' || b.action === 'removeUser') {
     const g = capabilityGuard(a.role, 'users.manage'); if (g) return g;
@@ -301,7 +301,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ org: st
   if (b.action === 'seedDemo') {
     if (!(await getPlatformPublic()).demo) return NextResponse.json({ error: 'Demo mode is off for this platform.' }, { status: 403 });
     if (!hasServiceKey()) return NextResponse.json({ error: 'Demo data is temporarily unavailable. Please try again shortly.' }, { status: 503 });
-    const r = await seedDemo(a.orgId, a.userId, a.name);
+    let r;
+    try { r = await seedDemo(a.orgId, a.userId, a.name); }
+    catch (e) {
+      if (e instanceof OwnRecordsError) return NextResponse.json({ error: e.message }, { status: 409 });
+      console.error('Sample data could not be loaded', e);
+      return NextResponse.json({ error: 'The sample records could not be loaded. Nothing of yours was changed.' }, { status: 500 });
+    }
     return NextResponse.json({ ok: true, message: `Loaded ${r.records} demo records, ${r.wallets} wallets and ${r.pdfs} sample PDFs` });
   }
   if (b.action === 'clearData') {

@@ -94,8 +94,8 @@ export default function ProfitabilityPage() {
       <div>
         <h1 className="heading">Job profitability</h1>
         <p className="caption mt-1">Which jobs are making money, which are drifting, and what is still to be billed or collected — in {base}, your workspace base currency.</p>
-        <p className="mt-1 text-[11px] muted">In view: active, on-hold, completed and closed jobs, plus planning and bid-stage jobs with provisional costs (labelled, and excluded from company forecast totals until a budget is approved).</p>
-        <p className="mt-1 text-[11px] muted">Manual rates from Settings → Currencies. Reports, PDFs, CSV exports and saved records keep their original currency; your personal display currency does not change this cockpit.</p>
+        <p className="mt-1 text-xs muted">In view: active, on-hold, completed and closed jobs, plus planning and bid-stage jobs with provisional costs (labelled, and excluded from company forecast totals until a budget is approved).</p>
+        <p className="mt-1 text-xs muted">Manual rates from Settings → Currencies. Reports, PDFs, CSV exports and saved records keep their original currency; your personal display currency does not change this cockpit.</p>
       </div>
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon" onClick={() => refetch()} title="Refresh"><Icon name="RefreshCw" size={16} className={isFetching ? 'animate-spin' : ''}/></Button>
@@ -116,7 +116,7 @@ export default function ProfitabilityPage() {
     <div data-testid="profitability-summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {isLoading ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-24"/>) : cards.map(c => <Card key={c.label} className="flex items-start gap-3 p-3.5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-800 dark:text-slate-300"><Icon name={c.icon} size={17}/></span>
-        <div className="min-w-0 flex-1"><p className="text-[11px] font-semibold uppercase tracking-wide muted">{c.label}</p><p className="mt-1 truncate text-[20px] font-semibold tabular-nums">{c.value}</p><p className="mt-0.5 truncate text-[11px] muted">{c.sub}</p></div>
+        <div className="min-w-0 flex-1"><p className="text-xs font-semibold uppercase tracking-wide muted">{c.label}</p><p className="mt-1 truncate text-[20px] font-semibold tabular-nums">{c.value}</p><p className="mt-0.5 truncate text-xs muted">{c.sub}</p></div>
         <Badge tone={c.tone}>{c.tone === 'red' ? 'Risk' : c.tone === 'green' ? 'Positive' : 'Base'}</Badge>
       </Card>)}
     </div>
@@ -128,7 +128,7 @@ export default function ProfitabilityPage() {
           {isLoading ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10"/>) : marginJobs.length ? marginJobs.map(j => <div key={j.id} className="space-y-1">
             <div className="flex items-center justify-between gap-3 text-xs"><Link href={j.href} className="min-w-0 flex-1 truncate font-medium hover:text-brand-700 hover:underline dark:hover:text-brand-300">{j.name}{j.marginProvisional ? ' · provisional' : ''}</Link><span className={`font-semibold tabular-nums ${j.forecastMargin < 0 ? 'text-red-600 dark:text-red-300' : 'text-emerald-600 dark:text-emerald-300'}`}>{j.forecastAvailable ? fmtSigned(j.forecastMargin, true) : '—'}</span></div>
             <div className="h-2 overflow-hidden rounded-md bg-slate-100 dark:bg-ink-800"><div className={`h-full rounded-md ${j.forecastMargin < 0 ? 'bg-red-500' : j.tone === 'amber' ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.max(3, (Math.abs(j.forecastMargin) / maxMargin) * 100)}%` }}/></div>
-            <p className="text-[10px] muted">{j.forecastAvailable ? `${pct(j.marginPct)} margin` : "Forecast unavailable — approve a budget"} · {j.statusLabel}</p>
+            <p className="text-xs muted">{j.forecastAvailable ? `${pct(j.marginPct)} margin` : "Forecast unavailable — approve a budget"} · {j.statusLabel}</p>
           </div>) : <EmptyState compact icon="Gauge" title="No job margin data yet"/>}
         </div>
       </Card>
@@ -144,9 +144,9 @@ export default function ProfitabilityPage() {
         : exceptions.length ? <div className="divide-y divider">{exceptions.map(j => <div key={j.id} className="flex flex-wrap items-start gap-3 p-3.5">
           <Badge tone={j.tone}>{j.statusLabel}</Badge>
           <div className="min-w-0 flex-1"><Link href={j.href} className="text-sm font-semibold hover:text-brand-700 hover:underline dark:hover:text-brand-300">{j.name}</Link>
-            <p className="mt-0.5 text-[11px] muted">{j.clientName || 'No client'} · {j.code || j.number} · {pct(j.progress)} complete · {j.forecastAvailable ? `forecast margin ${fmt(j.forecastMargin, true)}${j.marginProvisional ? ' (provisional)' : ''}` : 'forecast unavailable'}</p>
+            <p className="mt-0.5 text-xs muted">{j.clientName || 'No client'} · {j.code || j.number} · {pct(j.progress)} complete · {j.forecastAvailable ? `forecast margin ${fmt(j.forecastMargin, true)}${j.marginProvisional ? ' (provisional)' : ''}` : 'forecast unavailable'}</p>
             <div className="mt-2 flex flex-wrap gap-1">{j.flags.map(flag => <Badge key={flag} tone={flagTone(flag)}>{flag}</Badge>)}</div></div>
-          <Link href={j.href} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">Open job →</Link>
+          <Link href={j.href} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Open job →</Link>
         </div>)}</div>
           : <div className="p-4"><EmptyState compact icon="CheckCircle2" title="No commercial exceptions" description="Every job in view is on track against the current budget and billing position."/></div>}</div>
     </Card>
@@ -169,14 +169,14 @@ export default function ProfitabilityPage() {
       {isLoading ? <div className="space-y-2 p-4">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10"/>)}</div>
         : filtered.length === 0 ? <div className="p-4"><EmptyState icon="HardHat" title="No jobs match this view" description="Try another filter, or add a job and its budget to start tracking margin." action={<Link href={`/${org}/m/projects`}><Button icon="HardHat">Open jobs</Button></Link>}/></div>
           : <div className="overflow-x-auto"><table className="w-full min-w-[1120px] text-xs">
-            <thead className="border-b divider bg-slate-50 text-[10px] font-semibold uppercase tracking-wide muted dark:bg-ink-900/60"><tr>
+            <thead className="border-b divider bg-slate-50 text-xs font-semibold uppercase tracking-wide muted dark:bg-ink-900/60"><tr>
               <th className="px-3 py-2.5 text-left">Job</th><th className="px-3 py-2.5 text-left">Status</th><th className="px-3 py-2.5 text-right">Revised contract</th>
               <th className="px-3 py-2.5 text-right">Budget</th><th className="px-3 py-2.5 text-right">Actual cost</th><th className="px-3 py-2.5 text-right">To complete</th>
               <th className="px-3 py-2.5 text-right">Forecast cost</th><th className="px-3 py-2.5 text-right">Billed</th><th className="px-3 py-2.5 text-right">Received</th>
               <th className="px-3 py-2.5 text-right">Forecast margin</th><th className="px-3 py-2.5 text-right">Margin %</th><th className="px-3 py-2.5 text-left">Progress</th>
             </tr></thead>
             <tbody className="divide-y divider">{filtered.map(j => <tr key={j.id} data-testid="profitability-row" className="hover:bg-slate-50 dark:hover:bg-ink-800/40">
-              <td className="px-3 py-2.5"><Link href={j.href} className="font-semibold text-ink-900 hover:text-brand-700 hover:underline dark:text-white dark:hover:text-brand-300">{j.name}</Link><p className="mt-0.5 text-[10px] muted">{[j.code || j.number, j.clientName, j.endDate ? `Ends ${date(j.endDate)}` : ''].filter(Boolean).join(' · ')}</p><p className="mt-0.5 text-[10px] muted">Cost from {j.costSource}{j.approvedVariations ? ` · ${fmt(j.approvedVariations, true)} approved extras` : ''}</p></td>
+              <td className="px-3 py-2.5"><Link href={j.href} className="font-semibold text-ink-900 hover:text-brand-700 hover:underline dark:text-white dark:hover:text-brand-300">{j.name}</Link><p className="mt-0.5 text-xs muted">{[j.code || j.number, j.clientName, j.endDate ? `Ends ${date(j.endDate)}` : ''].filter(Boolean).join(' · ')}</p><p className="mt-0.5 text-xs muted">Cost from {j.costSource}{j.approvedVariations ? ` · ${fmt(j.approvedVariations, true)} approved extras` : ''}</p></td>
               <td className="px-3 py-2.5"><StatusPill status={j.status}/><div className="mt-1 flex flex-wrap gap-1"><Badge tone={j.tone}>{j.statusLabel}</Badge>{j.marginProvisional && <Badge tone="amber">{j.forecastAvailable ? 'Provisional' : 'Unavailable'}</Badge>}</div></td>
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(j.revisedContract, true)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(j.budget, true)}</td>
@@ -187,7 +187,7 @@ export default function ProfitabilityPage() {
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(j.received, true)}</td>
               <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${j.forecastMargin < 0 ? 'text-red-600 dark:text-red-300' : 'text-emerald-600 dark:text-emerald-300'}`}>{j.forecastAvailable ? fmtSigned(j.forecastMargin, true) : '—'}</td>
               <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${j.marginPct < 0 ? 'text-red-600 dark:text-red-300' : ''}`}>{j.forecastAvailable ? pct(j.marginPct) : '—'}</td>
-              <td className="px-3 py-2.5"><div className="flex items-center gap-2"><ProgressBar value={j.progress} tone={j.tone === 'red' ? 'red' : j.tone === 'amber' ? 'amber' : 'green'}/><span className="w-8 text-right tabular-nums muted">{num(j.progress)}%</span></div><p className="mt-1 text-[10px] muted">{j.billingVariance < 0 ? `${fmt(-j.billingVariance, true)} underbilled` : j.billingVariance > 0 ? `${fmt(j.billingVariance, true)} overbilled` : 'Billing in line'}</p></td>
+              <td className="px-3 py-2.5"><div className="flex items-center gap-2"><ProgressBar value={j.progress} tone={j.tone === 'red' ? 'red' : j.tone === 'amber' ? 'amber' : 'green'}/><span className="w-8 text-right tabular-nums muted">{num(j.progress)}%</span></div><p className="mt-1 text-xs muted">{j.billingVariance < 0 ? `${fmt(-j.billingVariance, true)} underbilled` : j.billingVariance > 0 ? `${fmt(j.billingVariance, true)} overbilled` : 'Billing in line'}</p></td>
             </tr>)}</tbody>
           </table></div>}
     </Card>
@@ -208,7 +208,7 @@ export default function ProfitabilityPage() {
           ['Billing position', 'Net billed less earned value (revised contract × progress). A negative figure means the job is underbilled for work done.'],
           ['Cash gap', 'Gross invoiced amount less amounts paid on those invoices. Receipts with no project link are attributed through their invoice allocations to the job that earned the money. Anything still unallocated is shown separately as customer credit, never as a job’s cash.'],
           ['Unallocated customer credit', 'Money received that is pinned to no job and no allocated invoice. It stays out of every job’s cash figure until it is allocated, and is reported in the Cash received card.'],
-        ].filter(([title]) => showTax || title !== 'Billed vs net billed').map(([title, body]) => <div key={title} className="bg-white p-3.5 dark:bg-ink-900"><p className="text-xs font-semibold">{title}</p><p className="mt-1 text-[11px] leading-relaxed muted">{body}</p></div>)}
+        ].filter(([title]) => showTax || title !== 'Billed vs net billed').map(([title, body]) => <div key={title} className="bg-white p-3.5 dark:bg-ink-900"><p className="text-xs font-semibold">{title}</p><p className="mt-1 text-xs leading-relaxed muted">{body}</p></div>)}
       </div>}
     </Card>
   </div>;

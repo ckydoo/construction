@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card, Badge, Icon } from '@/components/ui';
 import * as Lucide from '@/components/lucide';
-import { MODULES } from '@/lib/catalog';
+import { OFFERED_MODULES } from '@/lib/catalog';
 import { RESOURCES, RESOURCE_MAP } from '@/lib/resources';
 import { CHAIN_STAGES } from '@/lib/conversion-chain';
 import { moduleEnabled, hrefVisible } from '@/lib/module-visibility';
@@ -45,7 +45,7 @@ function SvgFrame({ children, label, viewBox, minWidth = 760 }: { children: Reac
         {children}
       </svg>
     </div>
-    <p className="mt-1.5 text-[10px] muted sm:hidden">Swipe the picture sideways to see every step.</p>
+    <p className="mt-1.5 text-xs muted sm:hidden">Swipe the picture sideways to see every step.</p>
   </div>;
 }
 
@@ -164,9 +164,9 @@ type Step = { label: string; sub?: string };
 function FlowStrip({ steps }: { steps: Step[] }) {
   return <div className="flex flex-wrap items-stretch gap-2">
     {steps.map((s, i) => <div key={i} className="relative min-w-[126px] rounded-md border border-slate-200 bg-slate-50 py-2.5 pl-3 pr-7 dark:border-ink-700 dark:bg-ink-950/40">
-      <p className="text-[10px] font-semibold tracking-wide text-brand-600 dark:text-brand-300">{String(i + 1).padStart(2, '0')}</p>
+      <p className="text-xs font-semibold tracking-wide text-brand-700 dark:text-brand-300">{String(i + 1).padStart(2, '0')}</p>
       <p className="mt-0.5 text-[12px] font-semibold leading-tight text-ink-900 dark:text-white">{s.label}</p>
-      {s.sub && <p className="mt-0.5 text-[10px] leading-tight muted">{s.sub}</p>}
+      {s.sub && <p className="mt-0.5 text-xs leading-tight muted">{s.sub}</p>}
       {i < steps.length - 1 && <Lucide.ArrowRight size={13} className="absolute right-2 top-1/2 -translate-y-1/2 text-brand-500" aria-hidden="true" />}
     </div>)}
   </div>;
@@ -329,11 +329,11 @@ function ModuleDirectory({ org }: { org: string }) {
   const [group, setGroup] = useState('ALL');
   const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, 'meta')) });
   const config = meta?.config || { modules: [], resources: [] };
-  const groups = useMemo(() => Array.from(new Set(MODULES.map(m => m.group))), []);
-  const enabledCount = useMemo(() => MODULES.filter(m => moduleEnabled(config, m.id)).length, [config]);
+  const groups = useMemo(() => Array.from(new Set(OFFERED_MODULES.map(m => m.group))), []);
+  const enabledCount = useMemo(() => OFFERED_MODULES.filter(m => moduleEnabled(config, m.id)).length, [config]);
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return MODULES.filter(m => {
+    return OFFERED_MODULES.filter(m => {
       if (group !== 'ALL' && m.group !== group) return false;
       if (!needle) return true;
       const hay = [m.label, m.description, m.group, m.tier, m.id,
@@ -351,10 +351,10 @@ function ModuleDirectory({ org }: { org: string }) {
           <option value="ALL">All groups</option>{groups.map(g => <option key={g} value={g}>{g}</option>)}
         </select>
         {(search || group !== 'ALL') && <ButtonClear onClick={() => { setSearch(''); setGroup('ALL'); }}/>}
-        <span className="ml-auto text-xs muted">{filtered.length} shown · {enabledCount}/{MODULES.length} switched on · {RESOURCES.length} registers</span>
+        <span className="ml-auto text-xs muted">{filtered.length} shown · {enabledCount}/{OFFERED_MODULES.length} switched on · {RESOURCES.length} registers</span>
       </div>
       <div className="mt-2.5 flex flex-wrap gap-1.5 border-t divider pt-2.5">
-        {Object.entries(TIER_HELP).map(([tier, help]) => <span key={tier} className="rounded-md border divider px-2 py-1 text-[10px]"><strong>{tier}</strong> · {help}</span>)}
+        {Object.entries(TIER_HELP).map(([tier, help]) => <span key={tier} className="rounded-md border divider px-2 py-1 text-xs"><strong>{tier}</strong> · {help}</span>)}
       </div>
     </Card>
 
@@ -369,19 +369,19 @@ function ModuleDirectory({ org }: { org: string }) {
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border divider bg-slate-50 text-ink-600 dark:bg-ink-950/40 dark:text-slate-300"><Icon name={m.icon} size={16}/></span>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5"><p className="card-title">{m.label}</p><Badge tone={on ? 'green' : 'slate'}>{on ? 'On' : 'Not switched on'}</Badge></div>
-              <p className="mt-0.5 text-[10px] uppercase tracking-wide muted">{m.group} · {m.tier}</p>
+              <p className="mt-0.5 text-xs uppercase tracking-wide muted">{m.group} · {m.tier}</p>
               <p className="caption mt-1.5">{m.description}</p>
             </div>
           </div>
           <div className="mt-3 border-t divider pt-2.5">
-            <p className="text-[10px] font-semibold uppercase tracking-wide muted">What it holds</p>
+            <p className="text-xs font-semibold uppercase tracking-wide muted">What it holds</p>
             {registers.length ? <div className="mt-1.5 flex flex-wrap gap-1.5">{registers.map(r => {
               const visible = on && hrefVisible(`/m/${r.id}`, config);
               return visible
-                ? <Link key={r.id} href={`/${org}/m/${r.id}`} className="rounded-md border border-slate-200 px-2 py-1 text-[10px] font-medium text-ink-600 hover:border-brand-400 hover:text-brand-700 dark:border-ink-700 dark:text-slate-300">{r.label} →</Link>
-                : <span key={r.id} className="rounded-md border divider px-2 py-1 text-[10px] muted">{r.label}</span>;
+                ? <Link key={r.id} href={`/${org}/m/${r.id}`} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-ink-600 hover:border-brand-400 hover:text-brand-700 dark:border-ink-700 dark:text-slate-300">{r.label} →</Link>
+                : <span key={r.id} className="rounded-md border divider px-2 py-1 text-xs muted">{r.label}</span>;
             })}</div> : <p className="caption mt-1">A page or settings area — no separate record list.</p>}
-            {specials.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{specials.map(l => <Link key={l.href} href={`/${org}/${l.href}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-[10px] font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">{l.label} →</Link>)}</div>}
+            {specials.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{specials.map(l => <Link key={l.href} href={`/${org}/${l.href}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">{l.label} →</Link>)}</div>}
             {!on && <p className="mt-2 caption">An owner can switch this on in <Link href={`/${org}/settings`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">Settings → Sections</Link>.</p>}
           </div>
         </Card>;
@@ -391,7 +391,7 @@ function ModuleDirectory({ org }: { org: string }) {
 }
 
 function ButtonClear({ onClick }: { onClick: () => void }) {
-  return <button onClick={onClick} className="btn-outline btn-sm h-8 px-2 text-[11px]"><Lucide.X size={13}/>Clear</button>;
+  return <button onClick={onClick} className="btn-outline btn-sm h-8 px-2 text-xs"><Lucide.X size={13}/>Clear</button>;
 }
 
 export default function DocumentationPage() {
@@ -407,7 +407,7 @@ export default function DocumentationPage() {
 
     <nav aria-label="On this page" className="flex flex-wrap gap-1.5 border-b divider pb-3">
       {SECTIONS.map(s => <a key={s.id} href={`#${s.id}`}
-        className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-ink-600 transition hover:border-brand-400 hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-ink-700 dark:bg-ink-900 dark:text-slate-300 dark:hover:text-white">
+        className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-ink-600 transition hover:border-brand-400 hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-ink-700 dark:bg-ink-900 dark:text-slate-300 dark:hover:text-white">
         {s.label}
       </a>)}
     </nav>
@@ -461,7 +461,7 @@ export default function DocumentationPage() {
               ['Build the price', 'Add plain-language lines by cost category; quantities, rates, cost buckets, markup and the final total recalculate live.'],
               ['Scope & terms', 'Use one-click snippets for inclusions, exclusions, validity, access and payment terms.'],
               ['Review & save', 'Check a branded live preview, set the status, then save. The result is a normal quote with a PDF and the full Convert to… chain.'],
-            ].map(([t,d],i)=><div key={t} className="flex gap-2.5"><span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-100 text-[10px] font-bold text-ink-700 dark:bg-ink-800 dark:text-slate-200">{i+1}</span><div><p className="text-[12px] font-semibold">{t}</p><p className="caption">{d}</p></div></div>)}
+            ].map(([t,d],i)=><div key={t} className="flex gap-2.5"><span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-100 text-xs font-bold text-ink-700 dark:bg-ink-800 dark:text-slate-200">{i+1}</span><div><p className="text-[12px] font-semibold">{t}</p><p className="caption">{d}</p></div></div>)}
           </div>
           <p className="caption mt-3">Save any draft as a <strong>reusable template</strong>. Templates keep the title, lines, markup and scope — never a client or a date — and can be used, updated or deleted by your workspace.</p>
         </Card>
@@ -473,14 +473,14 @@ export default function DocumentationPage() {
               ['FolderInput', 'Drag to organise', 'Use the grip handle beside a document to move it onto another job or custom folder.'],
               ['GitBranch', 'Drop a revision', 'Drop a new file onto an existing document card; older revisions stay attached and visible.'],
               ['Paperclip', 'Record attachments', 'Record drawers also have a drop zone for drawings, photos and signed paperwork.'],
-            ].map(([i,t,d])=><div key={t} className="rounded-md border divider p-3"><Icon name={i} size={16} className="text-brand-600"/><p className="mt-2 text-[12px] font-semibold">{t}</p><p className="caption mt-0.5">{d}</p></div>)}
+            ].map(([i,t,d])=><div key={t} className="rounded-md border divider p-3"><Icon name={i} size={16} className="text-brand-700"/><p className="mt-2 text-[12px] font-semibold">{t}</p><p className="caption mt-0.5">{d}</p></div>)}
           </div>
           <p className="caption mt-3">The usual file picker, permissions, 12 MB limit, revision badges and controlled-document register are all still there — drag-and-drop is an easier way to reach them.</p>
         </Card>
       </div>
     </Section>
 
-    <Section id="modules" title="Every module and what it does" kicker="All 34 modules and 49 registers in MYLA, generated from the same catalogue that builds the sidebar. Search by name or by what the module holds; a grey card is simply switched off for your company.">
+    <Section id="modules" title="Every module and what it does" kicker="Everything MYLA can do, section by section. Search by name or by what the module holds; a grey card is simply switched off for your company.">
       <ModuleDirectory org={org}/>
     </Section>
 
@@ -500,7 +500,7 @@ export default function DocumentationPage() {
             [9, 'Job profitability', 'See each job’s revised contract, actual cost, forecast final cost, margin, billing position and cash gap in one read-only cockpit.'],
             [10, 'Three-way match', 'Compare purchase orders, delivery notes and supplier bills. Duplicate invoices, missing links and price variances are held before payment.'],
           ].map(([n, t, d]) => <div key={n} className="flex items-start gap-2.5">
-            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-500 text-[10px] font-bold text-white">{n}</span>
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-500 text-xs font-bold text-white">{n}</span>
             <div><p className="text-[12px] font-semibold text-ink-900 dark:text-white">{t}</p><p className="caption">{d}</p></div>
           </div>)}
         </div>
@@ -527,7 +527,7 @@ export default function DocumentationPage() {
           { icon: 'HardHat', t: '3. Jobs', d: 'What is on site, what has been done, what is left.' },
           { icon: 'Receipt', t: '4. Invoices', d: 'Bill the client, add record the receipt.' },
         ].map(x => <Card key={x.t} className="p-3.5">
-          <Icon name={x.icon} size={17} className="text-brand-600 dark:text-brand-300" />
+          <Icon name={x.icon} size={17} className="text-brand-700 dark:text-brand-300" />
           <p className="mt-2 card-title">{x.t}</p><p className="mt-1 caption">{x.d}</p>
         </Card>)}
       </div>
@@ -553,7 +553,7 @@ export default function DocumentationPage() {
           { icon: 'Wallet', t: 'Accounts person', d: 'Handles invoices, supplier bills, wages and receipts.' },
           { icon: 'Handshake', t: 'Client', d: 'If you invite them, they see only their own jobs and their own money.' },
         ].map(x => <Card key={x.t} className="p-3.5">
-          <Icon name={x.icon} size={17} className="text-brand-600 dark:text-brand-300" />
+          <Icon name={x.icon} size={17} className="text-brand-700 dark:text-brand-300" />
           <p className="mt-2 card-title">{x.t}</p><p className="mt-1 caption">{x.d}</p>
         </Card>)}
       </div>
@@ -574,7 +574,7 @@ export default function DocumentationPage() {
           </tr>)}</tbody>
         </table>
       </Card>
-      <p className="caption">Full wording rules live in <code className="rounded bg-slate-100 px-1 py-0.5 text-[11px] dark:bg-ink-800">TERMINOLOGY.md</code> in the project.</p>
+      <p className="caption">Full wording rules live in <code className="rounded bg-slate-100 px-1 py-0.5 text-xs dark:bg-ink-800">TERMINOLOGY.md</code> in the project.</p>
     </Section>
 
     <Section id="find" title="Where to find things" kicker="The sidebar is built from the sections switched on for your company. Every list works the same way: search, filter, open a record, attach a file, print or download.">
@@ -585,8 +585,8 @@ export default function DocumentationPage() {
           </tr></thead>
           <tbody>
             {MODULE_MAP.map((m, i) => <tr key={m.group} className={i ? 'border-t divider' : ''}>
-              <td className="table-td"><span className="flex items-center gap-2 font-medium"><Icon name={m.icon} size={14} className="text-brand-600 dark:text-brand-300" />{m.group}</span></td>
-              <td className="table-td"><span className="flex flex-wrap gap-1.5">{m.items.map(it => <Link key={it.href} href={`/${org}/${it.href}`} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-ink-600 transition hover:border-brand-400 hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-ink-700 dark:text-slate-300 dark:hover:text-white">{it.label}</Link>)}</span></td>
+              <td className="table-td"><span className="flex items-center gap-2 font-medium"><Icon name={m.icon} size={14} className="text-brand-700 dark:text-brand-300" />{m.group}</span></td>
+              <td className="table-td"><span className="flex flex-wrap gap-1.5">{m.items.map(it => <Link key={it.href} href={`/${org}/${it.href}`} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-ink-600 transition hover:border-brand-400 hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-ink-700 dark:text-slate-300 dark:hover:text-white">{it.label}</Link>)}</span></td>
               <td className="table-td muted">{m.holds}</td>
             </tr>)}
           </tbody>
@@ -602,7 +602,7 @@ export default function DocumentationPage() {
           { icon: 'Download', t: 'Take your data', d: 'Export CSV downloads the filtered records. Where available, Export line items CSV downloads one row per stored item; match it to the record export using Record ID. Line amounts are the saved values, not recalculated totals. The stored line JSON column preserves extra fields. Cells that could be spreadsheet formulas are prefixed with an apostrophe for safety. You can also print a MYLA-branded PDF of a record.' },
           { icon: 'Paperclip', t: 'Keep versions', d: 'Attach a drawing, then add Rev B, Rev C and so on — the latest is marked.' },
         ].map(x => <Card key={x.t} className="p-3.5">
-          <Icon name={x.icon} size={17} className="text-brand-600 dark:text-brand-300" />
+          <Icon name={x.icon} size={17} className="text-brand-700 dark:text-brand-300" />
           <p className="mt-2 card-title">{x.t}</p><p className="mt-1 caption">{x.d}</p>
         </Card>)}
       </div>

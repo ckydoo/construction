@@ -138,7 +138,7 @@ export default function SupportDesk({ org }: { org: string }) {
     </div>
 
     <div className="grid gap-3 sm:grid-cols-4">
-      {stats.map(s => <Card key={s.label} className="p-3"><div className="flex items-center justify-between"><span className="text-[11px] muted">{s.label}</span><Badge tone={s.tone}>{s.value}</Badge></div><p className="mt-2 text-2xl font-semibold">{s.value}</p></Card>)}
+      {stats.map(s => <Card key={s.label} className="p-3"><div className="flex items-center justify-between"><span className="text-xs muted">{s.label}</span><Badge tone={s.tone}>{s.value}</Badge></div><p className="mt-2 text-2xl font-semibold">{s.value}</p></Card>)}
     </div>
 
     {showNew && <div data-testid="support-report-form"><Card>
@@ -150,7 +150,7 @@ export default function SupportDesk({ org }: { org: string }) {
         <Field label="Priority"><select className="select" data-testid="support-priority" value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })}>{SUPPORT_PRIORITIES.map(p => <option key={p} value={p}>{SUPPORT_PRIORITY_LABELS[p]}</option>)}</select></Field>
         <Field label="Page or area" hint="Saved automatically from the page you are on." wide><input className="input" value={form.pageUrl} onChange={e => setForm({ ...form, pageUrl: e.target.value })} placeholder="/support" maxLength={500}/></Field>
         <div className="sm:col-span-2 flex items-center justify-between gap-3">
-          <p className="text-[11px] muted">This ticket stays inside {ticketsQuery.data?.user?.name ? `your workspace and is submitted as ${ticketsQuery.data.user.name}` : 'your workspace'}.</p>
+          <p className="text-xs muted">This ticket stays inside {ticketsQuery.data?.user?.name ? `your workspace and is submitted as ${ticketsQuery.data.user.name}` : 'your workspace'}.</p>
           <Button type="submit" variant="primary" icon="Send" loading={busy === 'create'}>Submit ticket</Button>
         </div>
       </form>
@@ -169,10 +169,10 @@ export default function SupportDesk({ org }: { org: string }) {
         {filtered.length === 0 ? <EmptyState compact icon="Inbox" title="No tickets here" description={tickets.length ? 'Try a different search or status.' : 'Report your first bug or issue to start the history.'} action={!tickets.length ? <Button variant="primary" icon="Plus" onClick={() => setShowNew(true)}>New ticket</Button> : undefined}/> :
           <div className="max-h-[620px] divide-y divider overflow-y-auto">
             {filtered.map(t => <button key={t.id} type="button" data-testid="support-ticket-row" data-ticket-no={t.ticket_no} onClick={() => setSelected(t.id)} className={`w-full px-3 py-3 text-left transition hover:bg-slate-50 dark:hover:bg-ink-800 ${active?.id === t.id ? 'bg-brand-50/70 dark:bg-brand-500/10' : ''}`}>
-              <div className="flex items-start justify-between gap-2"><span className="font-mono text-[10px] muted">{t.ticket_no}</span><Badge tone={supportTone(t.status)}>{SUPPORT_STATUS_LABELS[t.status] || t.status}</Badge></div>
+              <div className="flex items-start justify-between gap-2"><span className="font-mono text-xs muted">{t.ticket_no}</span><Badge tone={supportTone(t.status)}>{SUPPORT_STATUS_LABELS[t.status] || t.status}</Badge></div>
               <p className="mt-1 line-clamp-2 text-[13px] font-semibold text-ink-900 dark:text-white">{t.title}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5"><Badge tone={supportTone(t.category)}>{SUPPORT_CATEGORY_LABELS[t.category] || t.category}</Badge><Badge tone={supportTone(t.priority)}>{SUPPORT_PRIORITY_LABELS[t.priority] || t.priority}</Badge><span className="ml-auto text-[10px] muted">{ago(t.created_at)}</span></div>
-              <p className="mt-2 truncate text-[11px] muted">{t.reporter_name}{t.assigned_to_name ? ` · ${t.assigned_to_name}` : ''}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5"><Badge tone={supportTone(t.category)}>{SUPPORT_CATEGORY_LABELS[t.category] || t.category}</Badge><Badge tone={supportTone(t.priority)}>{SUPPORT_PRIORITY_LABELS[t.priority] || t.priority}</Badge><span className="ml-auto text-xs muted">{ago(t.created_at)}</span></div>
+              <p className="mt-2 truncate text-xs muted">{t.reporter_name}{t.assigned_to_name ? ` · ${t.assigned_to_name}` : ''}</p>
             </button>)}
           </div>}
       </Card></div>
@@ -188,7 +188,7 @@ export default function SupportDesk({ org }: { org: string }) {
                 <Badge tone={active.assigned_to_name ? 'violet' : 'slate'}>{active.assigned_to_name ? `Assigned to ${active.assigned_to_name}` : 'Unassigned'}</Badge>
               </div>
               <div><p className="label mb-1">What happened</p><div className="whitespace-pre-wrap rounded-md border divider bg-slate-50 p-3 text-[13px] leading-relaxed dark:bg-ink-950/40">{active.description}</div></div>
-              {active.page_url && <p className="text-[11px] muted">Page: <span className="font-mono">{active.page_url}</span></p>}
+              {active.page_url && <p className="text-xs muted">Page: <span className="font-mono">{active.page_url}</span></p>}
               {canManage ? <div className="grid gap-3 border-t divider pt-4 sm:grid-cols-3">
                 <Field label="Status"><select className="select" aria-label="Ticket status" data-testid="support-status-select" value={active.status} disabled={busy === 'ticket'} onChange={e => updateTicket({ status: e.target.value })}>{SUPPORT_STATUSES.map(s => <option key={s} value={s}>{SUPPORT_STATUS_LABELS[s]}</option>)}</select></Field>
                 <Field label="Priority"><select className="select" aria-label="Ticket priority" data-testid="support-detail-priority-select" value={active.priority} disabled={busy === 'ticket'} onChange={e => updateTicket({ priority: e.target.value })}>{SUPPORT_PRIORITIES.map(p => <option key={p} value={p}>{SUPPORT_PRIORITY_LABELS[p]}</option>)}</select></Field>
@@ -202,8 +202,8 @@ export default function SupportDesk({ org }: { org: string }) {
             <div data-testid="support-comment-list" className="divide-y divider">
               {commentsQuery.isLoading ? <div className="p-4"><Skeleton className="h-16"/></div> : comments.length === 0 ? <EmptyState compact icon="MessageSquare" title="No updates yet" description="Add context, a workaround or a question for the workspace team."/> :
                 comments.map(c => <div key={c.id} data-testid="support-comment" className="flex gap-3 p-4">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand-100 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">{initials(c.author_name)}</span>
-                  <div className="min-w-0 flex-1"><div className="flex flex-wrap items-baseline gap-2"><p className="text-xs font-semibold">{c.author_name}</p><span className="text-[10px] muted">{date(c.created_at)} · {ago(c.created_at)}</span></div><p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed">{c.body}</p></div>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand-100 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">{initials(c.author_name)}</span>
+                  <div className="min-w-0 flex-1"><div className="flex flex-wrap items-baseline gap-2"><p className="text-xs font-semibold">{c.author_name}</p><span className="text-xs muted">{date(c.created_at)} · {ago(c.created_at)}</span></div><p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed">{c.body}</p></div>
                 </div>)}
             </div>
             <form onSubmit={postComment} className="border-t divider p-4">

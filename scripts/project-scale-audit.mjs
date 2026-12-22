@@ -74,7 +74,7 @@ await check('project row click opens the full page, not a drawer', async () => {
   }, { timeout: 20000 });
   await page.locator('tbody tr').first().locator('td').nth(1).click();
   await page.waitForURL(new RegExp(`${ORG}/projects/`), { timeout: 20000 });
-  await page.getByRole('link', { name: 'All projects' }).waitFor();
+  await page.getByRole('link', { name: 'All jobs' }).waitFor();
   const drawer = await page.locator('div.fixed.inset-0.z-50').count();
   assert(drawer === 0, 'side drawer opened instead of the full page');
   assert(!page.url().includes('/m/projects'), 'still on the list page');
