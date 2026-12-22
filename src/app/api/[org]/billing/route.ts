@@ -8,7 +8,7 @@ import { cancelSubscription, createSubscriptionInvoice, startNoCardTrial } from 
 import { cancelOpenPlanChange, requestPlanChange } from '@/lib/billing-plan-change';
 import { revokeDpoCard } from '@/lib/dpo-billing';
 import { isPlanId } from '@/lib/billing-plans';
-import { hasProviderCheckout, CHECKOUT_SWITCH_BLOCKED } from '@/lib/billing-checkout-safety';
+import { canChoosePlan, hasProviderCheckout, CHECKOUT_SWITCH_BLOCKED } from '@/lib/billing-checkout-safety';
 import { cancelDodoPlanChange, changeDodoPlan, hasDodoMandate, publicDodo, setDodoCancellation } from '@/lib/dodo-billing';
 
 export const runtime = 'nodejs';
@@ -23,7 +23,7 @@ export async function GET(_req: Request, { params }: Ctx) {
       publicBilling(a.orgId, a.role), getSubscription(a.orgId), getInvoices(a.orgId, 36), getOrgCountryText(a.orgId),
     ]);
     const card = await publicDodo(subscription, country);
-    return NextResponse.json({ billing, card, subscription, invoices, config: billingConfigPublic() },
+    return NextResponse.json({ billing: { ...billing, canChoosePlan: canChoosePlan(subscription) }, card, subscription, invoices, config: billingConfigPublic() },
       { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) { return billingFailure(e); }
 }

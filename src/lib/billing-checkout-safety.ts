@@ -13,6 +13,18 @@ export function hasProviderCheckout(invoice: {
 
 export const CHECKOUT_SWITCH_BLOCKED = 'An existing payment checkout may still be payable. Contact support to reconcile it before switching payment methods.';
 
+/** Until something is paid, the customer may pay for any package. Afterwards a
+ * plan change needs proration or a new period, so it uses the change flow. */
+export function canChoosePlan(sub: {
+  status: string; gateway?: string | null; pending_plan_id?: string | null; metadata?: Record<string, any> | null;
+} | null | undefined): boolean {
+  if (!sub || sub.pending_plan_id || sub.metadata?.outstandingPlanAdjustmentId) return false;
+  if (sub.gateway === 'dodo' && sub.metadata?.dodoMandate === 'active') return false;
+  if (sub.status === 'trialing') return !sub.metadata?.prepaidThrough;
+  return ['grace', 'past_due', 'locked', 'cancelled', 'switch_pending'].includes(sub.status);
+}
+export const PLAN_CHOICE_CLOSED = 'This package cannot be paid for right now. Use the upgrade or downgrade button in Billing instead.';
+
 type PayableInvoice = {
   id: string; status: string; period_start: string; period_end: string;
   metadata?: Record<string, any> | null;

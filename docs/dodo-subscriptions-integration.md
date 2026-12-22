@@ -6,12 +6,13 @@ Automatic monthly card payments for companies in any country. Companies in Zimba
 
 ## How it works
 
-- **Who sees it.** Every workspace sees "Subscribe by card" in Billing once the switch is on. Paynow is offered as well when the workspace country is `ZW`, `ZWE`, `Zimbabwe` or blank, and refused elsewhere. If cards are switched off, Paynow stands in everywhere so nobody is left without a way to pay.
+- **Who sees it.** Every workspace sees "Subscribe to (package) by card" in Billing once the switch is on. Paynow is offered as well when the workspace country is `ZW`, `ZWE`, `Zimbabwe` or blank, and refused elsewhere. If cards are switched off, Paynow stands in everywhere so nobody is left without a way to pay.
 - **Webhooks only announce a change.** Every webhook, return from checkout and daily sweep runs the same `syncDodoSubscription` (`src/lib/dodo-billing.ts`): read the subscription and its payments from Dodo's API, record each successful payment once, then apply the access rules. A lost webhook is caught by the next sweep.
 - **Dodo decides the billing dates.** A payment creates one paid invoice with the dates Dodo reports. The amount before tax must equal a MYLA plan price; anything else is refused and logged to `monitor_events`.
 - **Time already covered is respected.** The remaining trial or paid days are sent to Dodo as a free period. Dodo counts whole days, so the customer may gain up to two days and never loses any.
 - **An active subscription is not proof of payment.** A locked workspace unlocks only when a payment succeeds.
 - **Failed renewals** make the workspace read-only for three days, then lock it. The customer updates their card in Billing. If Dodo cannot be reached, nobody is locked.
+- **Choosing a package.** Until something is paid (trial, overdue, locked or cancelled), Billing has a "Pay for" button on every package. The workspace moves to that package once the card is added or the Paynow invoice is paid. An unpaid Paynow invoice is repriced, or replaced if its payment page was already opened.
 - **Plan changes** are available after the first card payment. Upgrades charge the difference for the days left. Downgrades start at the next billing date.
 - **One provider at a time.** Starting a card subscription cancels unpaid Paynow invoices here. A Paynow link that was already open can still be paid; the money is recorded and flagged for a possible refund.
 - **Switching.** Paynow to card: the card is first charged when the time already paid for ends. If the customer pays with Paynow while a card page is open and then finishes both, the first card charge is moved to the end of the Paynow month. Card to Paynow: cancel the card subscription, then pay with Paynow when the covered time ends. Billing warns when both payment pages have been opened.

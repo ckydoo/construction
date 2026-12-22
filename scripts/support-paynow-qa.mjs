@@ -87,13 +87,13 @@ await check('Paynow is primary in runtime code and UI', async () => {
   const planChange = read('src/lib/billing-plan-change.ts');
   assert.match(planChange, /sub\.status !== 'active'/);
   assert.match(billing, /canChangePlan: status === 'active'/);
-  assert.match(page, /Plan changes open after your free trial/);
+  assert.match(page, /Pick the package you want to pay for/);
   const paynow = read('src/lib/paynow-billing.ts');
   assert.match(paynow, /validateInvoiceAmount\(input\.invoice, input\.planId\)/);
   const cron = read('src/lib/billing-cron.ts');
   assert.match(cron, /invoice is already available in Billing/);
   assert.match(cron, /Pay USD .* by Paynow/);
-  return 'primaryGateway paynow · plain-language billing UI · trial plan changes locked';
+  return 'primaryGateway paynow · plain-language billing UI · any package payable before the first payment';
 });
 
 await check('DPO code, webhooks, env keys and fallback QA remain configured', async () => {

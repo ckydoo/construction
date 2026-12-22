@@ -194,6 +194,29 @@ export async function activatePaidInvoice(
       'Two paid invoices overlap for one subscription period.');
   }
 
+  // This invoice was replaced, and its month is already paid. Only one paid
+  // invoice can hold a month, so note the money here and have it refunded.
+  if (duplicate && invoice.status === 'cancelled') {
+    await updateInvoice(invoice.id, {
+      raw_status: 'Paid twice, refund due', gateway_reference: opts.gatewayReference || invoice.gateway_reference,
+      failure_reason: 'Paid after another invoice for the same month; refund due',
+    });
+    await recordMonitorEvent({ kind: 'error', source: 'billing', message: 'Two payments were made for the same month; one needs a refund',
+      detail: { organizationId: invoice.organization_id, reference: invoice.reference, amountUsd: Number(invoice.amount_usd) } });
+    return sub;
+  }
+
+  if (invoice.metadata?.invoiceKind !== 'plan_adjustment') {
+    // Picking another package reissues the invoice. If the older payment page was
+    // the one paid, the other invoice for the same month is no longer owed.
+    for (const other of all) {
+      if (other.id === invoice.id || other.status !== 'pending' || other.metadata?.invoiceKind === 'plan_adjustment') continue;
+      const shared = Math.min(Date.parse(other.period_end), Date.parse(invoice.period_end))
+        - Math.max(Date.parse(other.period_start), Date.parse(invoice.period_start));
+      if (shared > 86_400_000) await updateInvoice(other.id, { status: 'cancelled', cancelled_at: iso(new Date()), failure_reason: 'This month was paid with another invoice' });
+    }
+  }
+
   const dpoMeta = { ...(invoice.metadata?.dpo || {}) };
   if (opts.transactionToken) dpoMeta.transactionToken = opts.transactionToken;
   if (opts.approval) dpoMeta.lastApproval = opts.approval;
@@ -245,8 +268,9 @@ export async function activatePaidInvoice(
   const patch: Partial<BillingSubscription> = {
     status: prepayAfterTrial ? 'trialing' : 'active',
     // The subscription plan is authoritative after an immediate upgrade; the
-    // invoice may retain its historical plan for accounting. Never revert it.
-    gateway: invoice.gateway, plan_id: sub.plan_id,
+    // invoice may retain its historical plan for accounting. Never revert it,
+    // unless the customer picked the package while paying this invoice.
+    gateway: invoice.gateway, plan_id: invoice.metadata?.planChosen ? invoice.plan_id : sub.plan_id,
     current_period_start: invoice.period_start, current_period_end: invoice.period_end,
     grace_until: null, switch_deadline: null, cancelled_at: null,
     last_payment_at: iso(new Date()),
@@ -271,7 +295,6 @@ export async function activatePaidInvoice(
     patch.paynow_last_reference = invoice.reference;
   }
   const next = await upsertSubscription(invoice.organization_id, patch);
-
   await notifyBilling(invoice.organization_id, 'Payment received',
     prepayAfterTrial
       ? `Your full ${TRIAL_DAYS}-day trial remains active. Your paid ${PLAN_MAP[invoice.plan_id].name} month starts ${new Date(invoice.period_start).toLocaleDateString('en-GB')}. No data was changed.`
@@ -339,6 +362,8 @@ export async function startPaynowPeriod(sub: BillingSubscription, email?: string
 /** A decline/expiry starts the 3-day read-only grace, never a deletion. */
 export async function markInvoiceFailed(invoice: BillingInvoice, reason: string, rawStatus?: string | null): Promise<void> {
   if (invoice.status === 'paid') return;
+  // Already replaced or withdrawn, so its outcome no longer affects access.
+  if (invoice.status === 'cancelled') { await updateInvoice(invoice.id, { raw_status: rawStatus || 'Failed' }); return; }
   const now = new Date();
   const sub = await getSubscription(invoice.organization_id);
   const coveredUntil = sub?.status === 'trialing' ? sub.trial_ends_at
