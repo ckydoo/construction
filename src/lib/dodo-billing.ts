@@ -7,6 +7,7 @@
 import {
   billingError, getSubscription, notifyBilling, recordBillingEvent, type BillingSubscription,
 } from './billing';
+import { canChoosePlan, PLAN_CHOICE_CLOSED } from './billing-checkout-safety';
 import { PLAN_IDS, PLAN_MAP, planAmountMinor, planChangeDirection, planLabel, type PlanId } from './billing-plans';
 import { createDodoClient, dodoId, DodoRequestError, type DodoClient } from './dodo-client';
 import { dodoLiveConfig, dodoPlanForProduct, isZimbabwe } from './dodo-live-config';
@@ -76,10 +77,11 @@ export function dodoCoveredTime(sub: BillingSubscription, now = new Date()): { u
 }
 
 export async function startDodoSubscription(input: {
-  sub: BillingSubscription; email: string; name: string; billingUrl: string;
+  sub: BillingSubscription; email: string; name: string; billingUrl: string; planId?: PlanId;
 }): Promise<{ url: string }> {
   const { sub } = input;
   const orgId = sub.organization_id;
+  const planId = input.planId || sub.plan_id;
   const { cfg, client } = connection();
   if (!cfg.ready) billingError('Card payments are not available right now.', 503);
   if (sub.status === 'comped') billingError('This workspace is complimentary, so no payment is due.', 409);
@@ -89,6 +91,8 @@ export async function startDodoSubscription(input: {
   if (sub.pending_plan_id || sub.metadata?.outstandingPlanAdjustmentId)
     billingError('Finish or cancel your pending plan change before switching to card payments.', 409);
 
+  if (planId !== sub.plan_id && !canChoosePlan(sub)) billingError(PLAN_CHOICE_CLOSED, 409);
+
   const covered = dodoCoveredTime(sub);
   const sameTime = (a: string | null, b: string | null) => (a ? Date.parse(a) : 0) === (b ? Date.parse(b) : 0);
   for (const open of await openAttempts(orgId, cfg.environment)) {
@@ -96,23 +100,23 @@ export async function startDodoSubscription(input: {
     const age = Date.now() - new Date(open.created_at).getTime();
     // Reuse a link that still works, leaving an hour to complete it. A Paynow
     // payment since then changes when the card should first be charged.
-    if (open.state === 'session_open' && open.checkout_url && open.plan_id === sub.plan_id && sameTime(open.covered_until, covered.until) && age < SESSION_MS - DAY / 24)
+    if (open.state === 'session_open' && open.checkout_url && open.plan_id === planId && sameTime(open.covered_until, covered.until) && age < SESSION_MS - DAY / 24)
       return { url: open.checkout_url };
     if (open.state === 'reserved' && age < 60_000) billingError('Your checkout is being prepared. Try again in a minute.', 409);
     // Expired, for another plan, or its link was never shown to anyone.
     await closeUnusedAttempt(open.id);
   }
 
-  const productId = cfg.products[sub.plan_id];
+  const productId = cfg.products[planId];
   try {
-    if (!validDodoMonthlyProduct(await client.product(productId), productId, planAmountMinor(sub.plan_id))) {
-      await alertOperator('Dodo product does not match the MYLA price', { plan: sub.plan_id });
+    if (!validDodoMonthlyProduct(await client.product(productId), productId, planAmountMinor(planId))) {
+      await alertOperator('Dodo product does not match the MYLA price', { plan: planId });
       billingError('Card payments for this plan are not available right now.', 503);
     }
   } catch (e) { dodoFailure(e); }
 
   const { data, error } = await attempts().insert({
-    organization_id: orgId, environment: cfg.environment, plan_id: sub.plan_id, product_id: productId, state: 'reserved',
+    organization_id: orgId, environment: cfg.environment, plan_id: planId, product_id: productId, state: 'reserved',
     covered_until: covered.until, covered_kind: covered.kind,
   }).select('id').single();
   if (error?.code === '23505') billingError('Your checkout is being prepared. Try again in a minute.', 409);

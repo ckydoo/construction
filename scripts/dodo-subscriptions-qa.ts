@@ -314,6 +314,78 @@ async function switching() {
   await paidByPaynow(); assert.equal((await sub()).status, 'trialing'); near((await sub()).current_period_end, next.period_end);
 }
 
+/** Paying for a package other than the one picked at sign-up. */
+async function choosing() {
+  const pay = async (planId: string) => post(payRoute, { invoiceId: (await invoices()).find(i => ['pending', 'failed'].includes(i.status))!.id, planId });
+  const open = async () => (await invoices()).filter(i => i.status === 'pending');
+
+  // Card, during the trial: nothing changes until the card is added.
+  await onTrial('ZW');
+  assert.equal((await get()).billing.canChoosePlan, true);
+  assert.equal((await card('subscribe', { planId: 'GOLD' })).status, 400);
+  const starter = await card('subscribe'), pro = await card('subscribe', { planId: 'PRO' });
+  assert.notEqual(starter.body.url, pro.body.url);
+  assert.equal(dodo.sessions[sessionOf(pro.body.url)].product_cart[0].product_id, 'pdt_pro');
+  assert.equal((await card('subscribe', { planId: 'PRO' })).body.url, pro.body.url);
+  assert.equal((await sub()).plan_id, 'STARTER');
+  let s = complete(sessionOf(pro.body.url)); await changed(s);
+  assert.equal((await sub()).plan_id, 'PRO'); assert.equal((await sub()).status, 'trialing');
+  assert.equal((await get()).billing.canChoosePlan, false);
+  assert.equal((await card('subscribe', { planId: 'STARTER' })).status, 409);
+  renew(s); await changed(s);
+  assert.equal((await invoices()).filter(i => i.status === 'paid')[0].amount_usd, '14.00');
+
+  // Card, overdue: the chosen price is charged today.
+  await onTrial(); await set("status='grace', trial_ends_at=now(), grace_until=now()+interval '3 days'");
+  s = complete(sessionOf((await card('subscribe', { planId: 'ENTERPRISE' })).body.url)); await changed(s);
+  assert.equal((await sub()).plan_id, 'ENTERPRISE'); assert.equal((await sub()).status, 'active');
+
+  // Paynow, during the trial. Changing your mind leaves one open invoice.
+  await onTrial('ZW');
+  for (const p of ['PRO', 'STARTER', 'PRO', 'ENTERPRISE', 'PRO']) {
+    assert.equal((await pay(p)).status, 200);
+    assert.equal((await open()).length, 1); assert.equal((await open())[0].plan_id, p);
+  }
+  assert.equal((await open())[0].amount_usd, '14.00'); assert.equal((await sub()).plan_id, 'STARTER', 'leaving the page changes nothing');
+  await paidByPaynow();
+  assert.equal((await sub()).plan_id, 'PRO'); near((await sub()).current_period_end, month(new Date((await sub()).trial_ends_at)));
+  assert.equal((await get()).billing.canChoosePlan, false);
+
+  // The older Paynow page is paid after another package was opened: they get
+  // what they paid for, and the other invoice is no longer owed.
+  await onTrial('ZW'); await pay('STARTER'); const older = (await open())[0]; await pay('PRO');
+  await lifecycle.activatePaidInvoice((await invoices()).find(i => i.id === older.id), { gateway: 'paynow' });
+  assert.equal((await sub()).plan_id, 'STARTER'); assert.equal((await open()).length, 0);
+  // The second page is paid too: kept on record for a refund, nothing changes.
+  const replaced = (await invoices()).find(i => i.plan_id === 'PRO')!, ends = (await sub()).current_period_end; alerts.length = 0;
+  await lifecycle.activatePaidInvoice(JSON.parse(JSON.stringify(replaced)), { gateway: 'paynow', gatewayReference: '77' });
+  assert.equal((await sub()).plan_id, 'STARTER'); near((await sub()).current_period_end, ends);
+  assert.ok(alerts.some(m => /one needs a refund/.test(m))); alerts.length = 0;
+  // A late "cancelled" notice for a replaced page does not touch the new one.
+  await onTrial('ZW'); await pay('STARTER'); const left = (await open())[0].id; await pay('PRO');
+  await set("status='grace', grace_until=now()+interval '1 day'");
+  await lifecycle.markInvoiceFailed((await invoices()).find(i => i.id === left), 'Paynow status Cancelled', 'Cancelled');
+  assert.equal((await sub()).status, 'grace'); assert.equal((await open())[0].plan_id, 'PRO');
+
+  // Paynow, locked: unlocks on the chosen package, for a month from today.
+  await onTrial('ZW');
+  await set("status='locked', trial_ends_at=now()-interval '10 days'");
+  await db.query("update billing_invoices set status='failed', period_start=now()-interval '10 days', period_end=now()+interval '20 days' where organization_id=$1", [actor.orgId]);
+  assert.equal((await pay('PRO')).status, 200); await runBillingSweep(); assert.equal((await sub()).status, 'locked');
+  await paidByPaynow();
+  assert.equal((await sub()).plan_id, 'PRO'); assert.equal((await sub()).status, 'active'); near((await sub()).current_period_end, month(new Date()));
+
+  // Overdue: opening another package does not extend the three days.
+  await onTrial('ZW'); await runBillingSweep(later(7.1)); assert.equal((await sub()).status, 'grace');
+  const until = (await sub()).grace_until; await pay('STARTER'); await pay('PRO');
+  await runBillingSweep(later(8)); near((await sub()).grace_until, until);
+  await runBillingSweep(later(10.5)); assert.equal((await sub()).status, 'locked');
+
+  // Paying customers use upgrade and downgrade instead.
+  await set("status='active', current_period_end=now()+interval '20 days'");
+  assert.equal((await pay('ENTERPRISE')).status, 409);
+}
+
 async function main() {
   await db.exec(readFileSync('scripts/fixtures/supabase-stub.sql', 'utf8'));
   for (const f of readdirSync('supabase/migrations').sort())
@@ -514,6 +586,7 @@ async function main() {
   assert.equal((await sub()).status, 'trialing');
   await runBillingSweep(later(10)); assert.equal((await sub()).status, 'active');
   await switching();
+  await choosing();
   // Complimentary status survives provider news.
   await set("status='comped'"); s.status = 'on_hold'; await runBillingSweep(after(s, 9)); assert.equal((await sub()).status, 'comped');
 

@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { billingAdmin, billingFailure, billingMutationError } from '@/lib/billing-api';
 import { getInvoices, getOrgCountryText, getSubscription } from '@/lib/billing';
-import { invoiceIsPayable } from '@/lib/billing-checkout-safety';
+import { canChoosePlan, invoiceIsPayable, PLAN_CHOICE_CLOSED } from '@/lib/billing-checkout-safety';
+import { invoiceForChosenPlan } from '@/lib/billing-plan-change';
+import { isPlanId } from '@/lib/billing-plans';
 import { confirmNoCardCheckout, paynowAllowed } from '@/lib/dodo-billing';
 import { reopenInvoiceForCheckout, startPaynowPeriod } from '@/lib/billing-lifecycle';
 import { startDpoCheckout } from '@/lib/dpo-billing';
@@ -17,6 +19,8 @@ export async function POST(req: Request, { params }: Ctx) {
   const blocked = billingMutationError(); if (blocked) return blocked;
   try {
     const b = await req.json();
+    if (b.planId !== undefined && !isPlanId(b.planId))
+      return NextResponse.json({ error: 'Choose Starter, Pro or Enterprise.' }, { status: 400 });
     await confirmNoCardCheckout(a.orgId);
     const sub = await getSubscription(a.orgId);
     if (!sub) return NextResponse.json({ error: 'Billing subscription not found.' }, { status: 404 });
@@ -35,7 +39,10 @@ export async function POST(req: Request, { params }: Ctx) {
     if (!['dpo','mock','paynow'].includes(found.gateway))
       return NextResponse.json({ error: 'This invoice is not a Paynow/DPO invoice.' }, { status: 400 });
     // Overdue and declined invoices stay payable: paying one unlocks the workspace.
-    const invoice = await reopenInvoiceForCheckout(found, sub, invoices);
+    if (isPlanId(b.planId) && b.planId !== found.plan_id && (found.metadata?.invoiceKind === 'plan_adjustment' || !canChoosePlan(sub)))
+      return NextResponse.json({ error: PLAN_CHOICE_CLOSED }, { status: 409 });
+    let invoice = await reopenInvoiceForCheckout(found, sub, invoices);
+    if (isPlanId(b.planId)) invoice = await invoiceForChosenPlan(invoice, b.planId);
     // Invoice metadata is authoritative: Paynow is primary, while DPO/webhook
     // fallback invoices (including the local mock) retain their own rail.
     const dpoInvoice = Boolean(invoice.metadata?.dpo)

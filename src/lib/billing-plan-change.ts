@@ -66,6 +66,13 @@ function policyMetadata(extra: Record<string, any> = {}) {
   };
 }
 
+/** The customer picked this package while paying. The workspace moves to it only
+ * once the invoice is paid, so leaving the payment page changes nothing. */
+export async function invoiceForChosenPlan(invoice: BillingInvoice, plan: PlanId): Promise<BillingInvoice> {
+  if (invoice.plan_id === plan) return invoice;
+  return repriceInvoice({ ...invoice, metadata: { ...(invoice.metadata || {}), planChosen: true } }, plan);
+}
+
 async function repriceInvoice(invoice: BillingInvoice, toPlan: PlanId): Promise<BillingInvoice> {
   const amount = planAmountFixed(toPlan);
   if (invoice.status !== 'pending') return invoice;
@@ -95,7 +102,11 @@ async function repriceInvoice(invoice: BillingInvoice, toPlan: PlanId): Promise<
     periodStart: invoice.period_start, periodEnd: invoice.period_end,
     dueAt: invoice.due_at, amountUsd: Number(amount), metadata,
   });
-  return replacement;
+  // Keep the reminder history, or the sweep would start a second grace period.
+  return updateInvoice(replacement.id, {
+    reminder_upcoming_at: invoice.reminder_upcoming_at, reminder_due_at: invoice.reminder_due_at,
+    reminder_grace_at: invoice.reminder_grace_at,
+  });
 }
 
 export async function repriceFutureInvoices(

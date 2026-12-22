@@ -43,7 +43,7 @@ function CardPayments({ card, plan, busy, agreed, setAgreed, send, cancel }: any
       <span>I agree that my card is charged {price} plus any tax each month until I cancel. I can cancel here at any time. <a href="/legal/refunds" target="_blank" rel="noopener noreferrer" className="underline">Refunds and cancellation</a></span>
     </label>
     <Button variant="primary" icon="CreditCard" disabled={!agreed} loading={busy === 'card-start'}
-      onClick={() => send('billing/card', { action: 'subscribe', agreeRecurring: true }, 'card-start')}>Subscribe by card</Button>
+      onClick={() => send('billing/card', { action: 'subscribe', agreeRecurring: true, planId: plan?.id }, 'card-start')}>Subscribe to {plan?.name} by card</Button>
   </div>;
   const next = shortDate(card.nextChargeAt);
   return <div className="space-y-3 p-4">
@@ -91,6 +91,9 @@ export default function BillingPage() {
   const useCard = Boolean(card?.available && !card.mandate && !['comped', 'trial_required'].includes(status));
   const usePaynow = !card?.mandate && card?.paynow !== false;
   const paynowRestart = usePaynow && !firstPayable && (status === 'cancelled' || (billing?.gateway === 'dodo' && ['active', 'trialing'].includes(status)));
+  // Until something is paid, any package can be picked and paid for.
+  const choosing = Boolean(billing?.canChoosePlan && active && (useCard || usePaynow));
+  const payPlanId = choosing ? selected : billing?.plan;
   const cardPlan = card?.mandate && sub?.pending_plan_id ? {
     toPlan: sub.pending_plan_id, effectiveAt: sub.pending_plan_effective_at, direction: 'downgrade', status: 'pending',
   } : null;
@@ -155,11 +158,21 @@ export default function BillingPage() {
   }
   // Two payment pages can be open at once, and each can still be paid.
   async function pay(body: any, key: string) {
+    const openPaynow = invoices.find((i: any) => i.gateway === 'paynow' && i.hosted_url && i.status === 'pending');
+    if (body.planId && openPaynow && openPaynow.plan_id !== body.planId && !window.confirm('You already opened a Paynow payment for another package. If you paid there, press Cancel and wait for it to appear here, or you may pay twice. Continue with this package?')) return;
     if (card?.checkoutOpen && !window.confirm('You also opened the card payment page. If you finished it there, press Cancel and wait for it to appear here, or you may pay twice. Continue with Paynow?')) return;
     await send('billing/pay', body, key);
   }
   async function payNow() {
-    if (firstPayable) await pay({ invoiceId: firstPayable.id }, 'pay-now');
+    const planId = choosing ? { planId: payPlanId } : {};
+    await pay(firstPayable ? { invoiceId: firstPayable.id, ...planId } : { start: true, ...planId }, 'pay-now');
+  }
+  function choosePlan(planId: string) {
+    if (planId !== selected) setAgreed(false); // The agreement names a price.
+    setSelected(planId);
+    const panel = document.getElementById('payment-options');
+    panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    panel?.focus({ preventScroll: true });
   }
   async function cardAction(path: string, body: any, key: string) {
     const paynowOpen = invoices.some((i: any) => i.gateway === 'paynow' && i.hosted_url && invoiceIsPayable(i, invoices));
@@ -183,6 +196,7 @@ export default function BillingPage() {
   if (!canManage) return <Card><EmptyState icon="ShieldCheck" title="Billing is restricted" description="Only organisation owners and administrators can view or change subscription details."/></Card>;
 
   const planCards = (billing?.plans || []);
+  const payPlan = planCards.find((p: any) => p.id === payPlanId);
   const trialDate = shortDate(billing?.trialEndsAt);
   const periodDate = shortDate(billing?.currentPeriodEnd);
   const changeDate = shortDate(pendingChange?.effectiveAt);
@@ -197,13 +211,12 @@ export default function BillingPage() {
     {active && billing?.needsPayment && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">Payment needed to keep editing</p><p className="mt-1 text-xs muted">{status === 'locked' ? 'Your data is safe. ' + (card?.mandate ? 'Update your card below to unlock your workspace.' : useCard ? `Subscribe by card${usePaynow ? ' or pay with Paynow' : ''} below to unlock your workspace.` : 'Pay your invoice to unlock your workspace; your paid month starts when you pay.') : 'Your data is safe. Choose a plan to start your free trial, or pay an open invoice.'}</p></div><div className="flex flex-wrap items-center gap-2">{status === 'locked' && usePaynow && !useCard && firstPayable && <Button variant="primary" icon="CreditCard" loading={busy === 'pay-now'} onClick={payNow}>Pay now</Button>}<Badge tone="red">Editing paused</Badge></div></div></Card>}
     {active && billing?.readOnly && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">Editing is paused while payment is overdue{billing?.graceUntil ? ` until ${shortDate(billing.graceUntil)}` : ''}</p><p className="mt-1 text-xs muted">{card?.mandate ? 'Update your card below' : useCard ? `Subscribe by card${usePaynow ? ' or pay with Paynow' : ''} below` : 'Pay the open invoice'} to restore full access. Your data is safe.</p></div><Badge tone="amber">Payment overdue</Badge></div></Card>}
     {active && status === 'trialing' && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">Your 7-day free trial is active</p><p className="mt-1 text-xs muted">Your workspace is ready until {trialDate || 'the trial ends'}. {card?.mandate ? 'Your card is charged automatically after that.' : <>{useCard ? `Add a card${usePaynow ? ' or pay with Paynow' : ''} below` : 'Pay now'} whenever you are ready — your paid month starts {trialDate || 'when the trial ends'}, so the full trial is unchanged.</>}</p></div><div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={() => window.location.assign(`/${encodeURIComponent(org)}/dashboard`)}>Continue to workspace</Button>{usePaynow && !useCard && firstPayable && <Button variant="primary" icon="CreditCard" loading={busy === 'pay-now'} onClick={payNow}>Pay now</Button>}{!card?.mandate && <Badge tone="blue">No card required</Badge>}</div></div></Card>}
-    {active && status === 'trialing' && <Card><div className="flex items-start gap-3 p-4"><Icon name="ShieldCheck" size={19}/><div><p className="text-sm font-semibold">Plan changes open after your free trial</p><p className="mt-1 text-xs muted">Your current plan stays in place while you try MYLA. After the trial, you can upgrade right away or schedule a downgrade for the end of the billing period.</p></div></div></Card>}
     {status === 'comped' && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">No payment required</p><p className="mt-1 text-xs muted">Your workspace is active, and no payment is due.</p></div><Badge tone="green">No payment required</Badge></div></Card>}
     {pendingChange && <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">{pendingChange.direction === 'upgrade' ? 'Upgrade confirmed' : `${planCards.find((p: any) => p.id === pendingChange.toPlan)?.name || 'New'} plan scheduled`}</p><p className="mt-1 text-xs muted">{pendingChange.status === 'payment_pending'
       ? `Pay the USD ${Number(pendingChange.prorationUsd).toFixed(2)} plan adjustment shown in Invoices to finish the upgrade.`
       : `Your current plan stays active until ${changeDate || 'the end of the period'}. Your next invoice uses the new price.`}</p></div><div className="flex flex-wrap gap-2"><Badge tone="violet">{pendingChange.direction === 'upgrade' ? 'Upgrade' : 'Scheduled change'}</Badge><Button variant="ghost" loading={busy === 'cancel-change'} onClick={cancelPlanChange}>Cancel change</Button></div></div></Card>}
 
-    <p className="text-xs muted">Plan changes are available after your free trial. Upgrade to a higher plan any time; downgrades take effect at period end. Every change is recorded in your billing history.</p>
+    <p className="text-xs muted">{choosing ? 'Pick the package you want to pay for. Your package changes once the payment is confirmed.' : 'Once your subscription is active, you can upgrade at any time. Downgrades start at the end of the paid period.'}</p>
     <div className="grid gap-4 lg:grid-cols-3">
       {planCards.map((p: any) => {
         const current = p.id === billing?.plan;
@@ -224,6 +237,7 @@ export default function BillingPage() {
                 <Button variant={selected === p.id ? 'primary' : 'ghost'} className="w-full" loading={busy === `plan-${p.id}`} onClick={() => selectPlan(p.id)}>{selected === p.id ? 'Selected' : 'Select plan'}</Button>
                 {selected === p.id && <Button variant="primary" className="w-full" icon="Rocket" loading={busy === 'trial'} disabled={!active || p.id !== selected} onClick={() => startTrial(p.id)}>Start 7-day free trial</Button>}
               </>}
+              {choosing && <Button variant={selected === p.id ? 'primary' : 'outline'} className="w-full" icon="CreditCard" onClick={() => choosePlan(p.id)}>Pay for {p.name}</Button>}
               {canChange && <Button variant={direction === 'Upgrade' ? 'primary' : 'ghost'} className="w-full" loading={busy === `change-${p.id}`} onClick={() => card?.mandate ? cardUpgrade(p.id, p.name, p.priceUsd) : changePlan(p.id)}>{direction} to {p.name}</Button>}
               {p.contactSales && <Button variant="ghost" className="w-full" loading={busy === 'sales'} disabled={!active || status === 'trial_required'} onClick={() => send('billing', { action: 'contactSales' }, 'sales')}>Contact sales</Button>}
               {status !== 'trial_required' && current && <div className="rounded-md bg-slate-50 px-3 py-2 text-center text-xs muted dark:bg-ink-950/40">{periodDate ? `Current period ends ${periodDate}` : `Trial ends ${trialDate || 'in 7 days'}`}</div>}
@@ -234,17 +248,17 @@ export default function BillingPage() {
     </div>
 
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card><CardHead title="Payment options" subtitle="Secure monthly payments"/>
-        {card?.mandate || useCard ? <CardPayments card={card} plan={planCards.find((p: any) => p.id === billing?.plan)} busy={busy}
+      <div id="payment-options" tabIndex={-1} className="min-w-0 scroll-mt-20 outline-none"><Card><CardHead title="Payment options" subtitle={choosing ? `${payPlan?.name} package, USD ${payPlan?.priceUsd} a month` : 'Secure monthly payments'}/>
+        {card?.mandate || useCard ? <CardPayments card={card} plan={payPlan} busy={busy}
           agreed={agreed} setAgreed={setAgreed} send={cardAction} cancel={cancel}/> : null}
         {card?.mandate && card.paynow && <p className="px-4 pb-4 text-xs muted">To pay with Paynow instead, cancel the card subscription. You can start paying with Paynow here when the time already covered ends.</p>}
         {usePaynow && <div className={`space-y-3 p-4 ${useCard ? 'border-t divider' : ''}`}>
           <div className="flex flex-wrap gap-2"><Badge tone="blue">Paynow</Badge>{billing?.dpoFallbackAvailable && <Badge tone="green">Alternative payment option available</Badge>}</div>
           <p className="text-xs muted">Your monthly invoice can be paid securely online, including during the free trial. If the usual option is unavailable, another secure payment option will be offered when available.</p>
-          {(paynowRestart || (useCard && firstPayable)) && <Button variant="ghost" icon="CreditCard" loading={busy === 'pay-now'}
-            onClick={() => firstPayable ? payNow() : pay({ start: true }, 'pay-now')}>{dpoInvoice(firstPayable) ? 'Pay with DPO Pay' : 'Pay with Paynow'}</Button>}
+          {(paynowRestart || ((useCard || choosing) && firstPayable)) && <Button variant="outline" icon="CreditCard" loading={busy === 'pay-now'}
+            onClick={payNow}>{dpoInvoice(firstPayable) ? 'Pay with DPO Pay' : 'Pay with Paynow'}{choosing ? ` (USD ${payPlan?.priceUsd})` : ''}</Button>}
           {['active','trialing','grace','past_due','switch_pending'].includes(status) && !sub?.cancelled_at && <Button variant="ghost" icon="X" loading={busy === 'cancel'} onClick={cancel}>Cancel at period end</Button>}
-        </div>}</Card>
+        </div>}</Card></div>
       <div id="invoices" className="min-w-0"><Card><CardHead title="Invoices" subtitle="Your billing history"/>
         <div className="p-4">
           {invoices.length === 0 ? <EmptyState icon="Receipt" title="No invoices yet" description="Invoices appear here when your subscription starts or renews."/> :
