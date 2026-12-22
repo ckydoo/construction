@@ -104,6 +104,16 @@ export default function BillingPage() {
   // Back from the card page: ask for the latest state instead of waiting for it.
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
+    if (query.get('paynow') === 'return') {
+      window.history.replaceState(null, '', window.location.pathname);
+      toast.push({ tone: 'info', title: 'Checking your Paynow payment', description: 'This can take a few minutes. This page updates when it is confirmed.' });
+      const check = () => apiSend(orgApi(org, 'billing/pay'), 'POST', { check: true }).catch(() => undefined).then(() => Promise.all([
+        qc.invalidateQueries({ queryKey: ['billing', org] }), qc.invalidateQueries({ queryKey: ['meta', org] }),
+      ]));
+      check();
+      [15_000, 60_000, 180_000].forEach(delay => window.setTimeout(check, delay));
+      return;
+    }
     if (!query.has('card')) return;
     const returned = query.get('card') === 'return';
     const subscriptionId = query.get('subscription_id');

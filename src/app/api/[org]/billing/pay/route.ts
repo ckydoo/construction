@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { billingAdmin, billingFailure, billingMutationError } from '@/lib/billing-api';
-import { getInvoices, getOrgCountryText, getSubscription } from '@/lib/billing';
+import { baseUrl, getInvoices, getOrgCountryText, getSubscription } from '@/lib/billing';
 import { canChoosePlan, invoiceIsPayable, PLAN_CHOICE_CLOSED } from '@/lib/billing-checkout-safety';
 import { invoiceForChosenPlan } from '@/lib/billing-plan-change';
 import { isPlanId } from '@/lib/billing-plans';
 import { confirmNoCardCheckout, paynowAllowed } from '@/lib/dodo-billing';
 import { reopenInvoiceForCheckout, startPaynowPeriod } from '@/lib/billing-lifecycle';
 import { startDpoCheckout } from '@/lib/dpo-billing';
-import { startPaynowCheckout } from '@/lib/paynow-billing';
+import { checkOpenPaynowPages, confirmNoPaynowPayment, PAYMENT_CONFIRMED, startPaynowCheckout } from '@/lib/paynow-billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,6 +21,13 @@ export async function POST(req: Request, { params }: Ctx) {
     const b = await req.json();
     if (b.planId !== undefined && !isPlanId(b.planId))
       return NextResponse.json({ error: 'Choose Starter, Pro or Enterprise.' }, { status: 400 });
+    // Back from Paynow: record the payment without waiting for the notification.
+    if (b.check === true) {
+      const { paid } = await checkOpenPaynowPages(a.orgId, baseUrl(req));
+      return NextResponse.json({ ok: true, paid });
+    }
+    const earlier = await confirmNoPaynowPayment(a.orgId, baseUrl(req));
+    if (earlier.paid) return NextResponse.json({ ok: true, paid: true, message: PAYMENT_CONFIRMED });
     await confirmNoCardCheckout(a.orgId);
     const sub = await getSubscription(a.orgId);
     if (!sub) return NextResponse.json({ error: 'Billing subscription not found.' }, { status: 404 });
@@ -49,7 +56,7 @@ export async function POST(req: Request, { params }: Ctx) {
       || invoice.gateway === 'dpo' || invoice.gateway === 'mock';
     const result = await (dpoInvoice
       ? startDpoCheckout({req, orgId:a.orgId, slug:a.orgSlug, planId:invoice.plan_id, email:a.email, name:a.name, invoice, sub})
-      : startPaynowCheckout({req, orgId:a.orgId, slug:a.orgSlug, planId:invoice.plan_id, email:a.email, invoice, sub}));
+      : startPaynowCheckout({req, orgId:a.orgId, slug:a.orgSlug, planId:invoice.plan_id, email:a.email, invoice, sub, reuse: earlier.reusable.has(invoice.id)}));
     return NextResponse.json({ ok: true, ...result });
   } catch (e) { return billingFailure(e); }
 }

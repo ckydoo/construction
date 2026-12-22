@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { billingAdmin, billingConfigPublic, billingFailure, billingMutationError } from '@/lib/billing-api';
 import {
-  billingConfig, getInvoices, getSubscription, invoiceGateway, iso, notifyBilling,
+  baseUrl, billingConfig, getInvoices, getSubscription, invoiceGateway, iso, notifyBilling,
   getOrgCountryText, publicBilling, recordBillingEvent, upsertSubscription,
 } from '@/lib/billing';
 import { cancelSubscription, createSubscriptionInvoice, startNoCardTrial } from '@/lib/billing-lifecycle';
 import { cancelOpenPlanChange, requestPlanChange } from '@/lib/billing-plan-change';
+import { confirmNoPaynowPayment, PAYMENT_CONFIRMED } from '@/lib/paynow-billing';
 import { revokeDpoCard } from '@/lib/dpo-billing';
 import { isPlanId } from '@/lib/billing-plans';
 import { canChoosePlan, hasProviderCheckout, CHECKOUT_SWITCH_BLOCKED } from '@/lib/billing-checkout-safety';
@@ -107,6 +108,10 @@ export async function POST(req: Request, { params }: Ctx) {
         preference === 'dpo' ? 'DPO Pay fallback selected before first payment; Paynow remains the default.' : 'Paynow primary rail confirmed before first payment.');
       return NextResponse.json({ ok: true, subscription: next });
     }
+
+    // An open payment page may already have been paid for the current plan.
+    if (['changePlan', 'cancelPlanChange'].includes(action) && (await confirmNoPaynowPayment(a.orgId, baseUrl(req))).paid)
+      return NextResponse.json({ ok: true, paid: true, message: `${PAYMENT_CONFIRMED} Check your plan before you change it.` });
 
     if (action === 'changePlan') {
       const result = await requestPlanChange(sub, b.planId, {

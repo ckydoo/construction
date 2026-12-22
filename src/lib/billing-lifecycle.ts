@@ -122,6 +122,7 @@ export async function createSubscriptionInvoice(
 }
 
 /** Mark a verified invoice paid and restore full workspace access. */
+export const PAID_TWICE = 'Paid twice, refund due';
 export async function activatePaidInvoice(
   invoice: BillingInvoice,
   opts: {
@@ -196,12 +197,12 @@ export async function activatePaidInvoice(
 
   // This invoice was replaced, and its month is already paid. Only one paid
   // invoice can hold a month, so note the money here and have it refunded.
-  if (duplicate && invoice.status === 'cancelled') {
+  if (invoice.status === 'cancelled' && (duplicate || invoice.metadata?.invoiceKind === 'plan_adjustment')) {
     await updateInvoice(invoice.id, {
-      raw_status: 'Paid twice, refund due', gateway_reference: opts.gatewayReference || invoice.gateway_reference,
-      failure_reason: 'Paid after another invoice for the same month; refund due',
+      raw_status: PAID_TWICE, gateway_reference: opts.gatewayReference || invoice.gateway_reference,
+      failure_reason: duplicate ? 'Paid after another invoice for the same month; refund due' : 'Paid after the plan change was cancelled; refund due',
     });
-    await recordMonitorEvent({ kind: 'error', source: 'billing', message: 'Two payments were made for the same month; one needs a refund',
+    await recordMonitorEvent({ kind: 'error', source: 'billing', message: duplicate ? 'Two payments were made for the same month; one needs a refund' : 'A cancelled plan change was paid; it needs a refund',
       detail: { organizationId: invoice.organization_id, reference: invoice.reference, amountUsd: Number(invoice.amount_usd) } });
     return sub;
   }

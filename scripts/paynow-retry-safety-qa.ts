@@ -17,12 +17,12 @@ async function main() {
   };
   const mocks:any={'node:crypto':crypto,'./billing':billing,'./billing-lifecycle':{
     activatePaidInvoice:async()=>{activations++;invoice.status='paid';},markInvoiceFailed:async()=>{failures++;},
-  },'./billing-plans':{PLAN_MAP:{}}};
+  },'./billing-plans':{PLAN_MAP:{}},'./monitor':{recordMonitorEvent:async()=>{}}};
   let pollStatus='Pending';
   let pollBody='';
   const exports:any={};
   vm.runInNewContext(ts.transpileModule(readFileSync('src/lib/paynow-billing.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
-    {exports,require:(name:string)=>{assert.ok(name in mocks,name);return mocks[name];},Date,URL,URLSearchParams,Buffer,fetch:async()=>({ok:true,text:async()=>pollBody})});
+    {exports,require:(name:string)=>{assert.ok(name in mocks,name);return mocks[name];},Date,URL,URLSearchParams,Buffer,AbortSignal,fetch:async()=>({ok:true,text:async()=>pollBody})});
   const payload=(status:string)=>exports.buildMockPaynowPayload({reference:'MYLA-TEST',amount:'6.00',pollUrl:'https://www.paynow.co.zw/status',status,key:cfg.paynowEffectiveKey});
   const webhook=payload('Paid');
   pollBody=payload(pollStatus);

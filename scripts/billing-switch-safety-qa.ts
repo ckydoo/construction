@@ -20,6 +20,7 @@ async function main() {
     },
     '@/lib/billing-lifecycle':{cancelSubscription:async()=>{},createSubscriptionInvoice:async()=>{creates++;},startNoCardTrial:async()=>{}},
     '@/lib/billing-plan-change':{cancelOpenPlanChange:async()=>{},requestPlanChange:async()=>{}},
+    '@/lib/paynow-billing':{confirmNoPaynowPayment:async()=>({paid:false}),PAYMENT_CONFIRMED:''},
     '@/lib/dpo-billing':{revokeDpoCard:async()=>{}}, '@/lib/billing-plans':{isPlanId:()=>true},
     '@/lib/billing-checkout-safety':{hasProviderCheckout,CHECKOUT_SWITCH_BLOCKED},
     '@/lib/dodo-billing':{hasDodoMandate:()=>false},
