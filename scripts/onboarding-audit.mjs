@@ -232,7 +232,7 @@ try {
       await nav.waitFor({ timeout: 20000 });
       return nav.innerText();
     };
-    assert(/Leases & hire/.test(await tabs('arInvoices', 'Money')), 'explicit add-on resource missing from the Money tabs');
+    assert(/Leases & hire/.test(await tabs('arInvoices', 'Finances')), 'explicit add-on resource missing from the Finances tabs');
     assert(/handover/i.test(await tabs('projects', 'Jobs')), 'type-defining resource missing from the Jobs tabs');
     assert(/Plant/.test(await tabs('purchaseOrders', 'Buying')), 'qualifier-derived resource missing from the Buying tabs');
     assert(!/Stands & unit sales/.test(await tabs('clients', 'Clients & quotes')), 'disabled module leaked into the menu');

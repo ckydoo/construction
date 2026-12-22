@@ -93,7 +93,7 @@ function JobFlow() {
 
 /* 2 — An illustrated home screen with numbered, plain-language callouts. */
 function HomeScreen() {
-  const menu = ['Home', 'My work', 'Clients & quotes', 'Jobs', 'Buying', 'People', 'Money', 'Reports'];
+  const menu = ['Home', 'My work', 'Clients & quotes', 'Jobs', 'Buying', 'People', 'Finances', 'Reports'];
   const tasks = ['Remind clients about 2 late invoices', 'Approve 3 time sheets', 'Answer 1 site query'];
   const figures = [['Clients owe you', '$48,200'], ['You owe suppliers', '$12,900'], ['Received this month', '$31,000']];
   const jobs: [string, number, string][] = [['House at Borrowdale', 62, 'On time'], ['Shop fit-out, Avondale', 34, 'At risk']];
@@ -105,10 +105,11 @@ function HomeScreen() {
     <text x={22} y={32} fontSize={15} fontWeight={700} className={C.text}>MYLA</text>
     <rect x={10} y={50} width={170} height={28} rx={5} className="fill-slate-100 dark:fill-ink-800" />
     {menu.map((label, i) => <text key={label} x={24} y={69 + i * 32} fontSize={11.5} fontWeight={i ? 400 : 600} className={C.text}>{label}</text>)}
+    <text x={24} y={382} fontSize={11} className={C.muted}>Users &amp; roles</text>
     <text x={24} y={410} fontSize={11} className={C.muted}>Settings</text>
     <text x={24} y={438} fontSize={11} className={C.muted}>Help</text>
     <text x={214} y={38} fontSize={17} fontWeight={600} className={C.text}>Good morning, Tino</text>
-    <rect x={896} y={18} width={80} height={28} rx={5} className={C.accent} /><text x={936} y={36} textAnchor="middle" fontSize={11.5} fontWeight={600} className="fill-ink-900">+ New</text>
+    <text x={952} y={41} textAnchor="middle" fontSize={24} className={C.text}>+</text>
     <text x={214} y={76} fontSize={12} fontWeight={600} className={C.text}>Needs you today</text>
     <rect x={214} y={88} width={762} height={132} rx={6} strokeWidth={1} className={C.box} />
     {tasks.map((label, i) => <g key={label}>
@@ -129,7 +130,7 @@ function HomeScreen() {
       <rect x={560} y={373 + i * 50} width={200} height={6} rx={3} className={C.faint} /><rect x={560} y={373 + i * 50} width={done * 2} height={6} rx={3} className="fill-ink-900 dark:fill-white" />
       <text x={958} y={380 + i * 50} textAnchor="end" fontSize={11} className={C.muted}>{state}</text>
     </g>)}
-    {pin(1, 976, 88)}{pin(2, 976, 238)}{pin(3, 976, 350)}{pin(4, 190, 64)}{pin(5, 896, 18)}
+    {pin(1, 976, 88)}{pin(2, 976, 238)}{pin(3, 976, 350)}{pin(4, 190, 64)}{pin(5, 976, 18)}
     <rect x={0.5} y={0.5} width={999} height={469} rx={8} fill="none" strokeWidth={1} className={C.strokeFaint} />
   </SvgFrame>;
 }
@@ -222,9 +223,10 @@ const MODULE_MAP = [
   { group: 'Jobs', icon: 'HardHat', holds: 'Jobs, tasks, files, work reports, safety and quality', items: [{ label: 'All jobs', href: 'm/projects' }, { label: 'Tasks', href: 'm/tasks' }, { label: 'Work reports', href: 'm/dailyLogs' }, { label: 'Files', href: 'library' }, { label: 'Site queries', href: 'm/rfis' }, { label: 'Safety', href: 'm/incidents' }, { label: 'Quality', href: 'm/inspections' }] },
   { group: 'Buying', icon: 'ShoppingCart', holds: 'Orders, suppliers, deliveries, stock and plant', items: [{ label: 'Orders', href: 'm/purchaseOrders' }, { label: 'Suppliers', href: 'm/vendors' }, { label: 'Deliveries', href: 'm/goodsReceipts' }, { label: 'Bill checking', href: 'three-way-match' }, { label: 'Stock', href: 'm/inventory' }] },
   { group: 'People', icon: 'Users', holds: 'Staff, time sheets, leave, wages and certificates', items: [{ label: 'Staff', href: 'm/employees' }, { label: 'Time sheets', href: 'm/timesheets' }, { label: 'Wages', href: 'm/payRuns' }, { label: 'Certificates', href: 'm/certifications' }] },
-  { group: 'Money', icon: 'Wallet', holds: 'Invoices, bills, payments, job costs and client wallets', items: [{ label: 'Client invoices', href: 'm/arInvoices' }, { label: 'Supplier bills', href: 'm/apBills' }, { label: 'Payments', href: 'm/payments' }, { label: 'Job costs', href: 'profitability' }, { label: 'Client wallets', href: 'wallets' }] },
+  { group: 'Finances', icon: 'Wallet', holds: 'Invoices, bills, payments, job costs and client wallets', items: [{ label: 'Client invoices', href: 'm/arInvoices' }, { label: 'Supplier bills', href: 'm/apBills' }, { label: 'Payments', href: 'm/payments' }, { label: 'Job costs', href: 'profitability' }, { label: 'Client wallets', href: 'wallets' }] },
   { group: 'Reports', icon: 'BarChart3', holds: 'Ready-made lists and downloads', items: [{ label: 'Reports', href: 'reports' }] },
-  { group: 'Settings', icon: 'Settings', holds: 'Company details, sections, people and billing', items: [{ label: 'Settings', href: 'settings' }, { label: 'Users', href: 'users' }] },
+  { group: 'Users & roles', icon: 'UserCog', holds: 'Your team, invitations and what each person can see', items: [{ label: 'Users & roles', href: 'users' }] },
+  { group: 'Settings', icon: 'Settings', holds: 'Company details, sections and billing', items: [{ label: 'Settings', href: 'settings' }] },
 ];
 
 const GLOSSARY: [string, string][] = [
@@ -465,8 +467,8 @@ export default function DocumentationPage() {
             [1, 'Needs you today', 'Up to five things waiting for you, the most urgent first. See all my work opens the full list.'],
             [2, 'Your money', 'What clients owe you, what you owe suppliers and what came in this month.'],
             [3, 'Your jobs', 'Work done, money spent and whether each job is on time.'],
-            [4, 'The menu', 'Eight links at most. Everything else is a tab inside them, and you only see what your role and company use. On a computer, the button at the top left collapses it to icons.'],
-            [5, 'New', 'Start a job, invoice, order or time sheet from any page.'],
+            [4, 'The menu', 'Eight everyday links at most, with Users & roles, Settings and Help at the foot. Everything else is a tab inside them, and you only see what your role and company use. On a computer, the button at the top left collapses it to icons.'],
+            [5, 'Create new', 'The plus sign starts a job, invoice, order or time sheet from any page.'],
             [6, 'Your account', 'Your name at the foot of the menu, or More on a phone. Set the appearance (light, dark or system) and your display currency, or sign out. Reports and saved records keep their own currency.'],
             [7, 'My work', 'Approvals, late invoices, unanswered questions and open safety or quality actions in one list. Every approval is recorded under your name.'],
             [8, 'Job profitability', 'See each job’s revised contract, actual cost, forecast final cost, margin, billing position and cash gap in one read-only cockpit.'],
