@@ -161,7 +161,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
     {/* Sidebar mobile */}
     {mobileOpen&&<MobileWorkspaceMenu groups={[
       {group:'More of your workspace',items:phone.more.map(a=>({id:a.id,label:a.label,icon:a.icon,href:a.href,description:a.tabs.length>1?a.tabs.slice(0,3).map(t=>t.label).join(', '):a.about}))},
-      {group:'Settings and help',items:menu.foot.map(a=>({id:a.id,label:a.label,icon:a.icon,href:a.href,description:a.tabs.length>1?a.tabs.map(t=>t.label).join(', '):undefined}))},
+      {group:'Settings and help',items:menu.foot.map(a=>({id:a.id,label:a.label,icon:a.icon,href:a.href,description:a.tabs.length>1?a.tabs.map(t=>t.label).join(', '):a.about}))},
     ].filter(g=>g.items.length)} company={meta?.org?.name||''} org={orgSlug} name={meta?.user?.name||userName} onClose={closeMobile} onSignOut={signOut}/>}
     <div className={`transition-[padding] duration-150 ${collapsed?'lg:pl-[68px]':'lg:pl-[248px]'}`}>
       <header className="workspace-header app-canvas sticky top-0 z-20 flex h-14 items-center gap-1 px-4 sm:gap-2 sm:px-6 lg:h-16 lg:px-8">
@@ -178,7 +178,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
           </div>}
         </div>
         {creatable.length>0&&<div className="relative" ref={quickRef}>
-          <button aria-haspopup="menu" aria-expanded={quickOpen} data-testid="topbar-new" className="btn-primary ml-1 h-10 min-w-10 rounded-lg px-3 text-sm sm:px-4" onClick={()=>{setQuickOpen(v=>!v);setNotifOpen(false);setUserOpen(false);}}><Lucide.Plus size={18}/><span className="sr-only sm:not-sr-only">New</span></button>
+          <button type="button" aria-label="Create new" title="Create new" aria-haspopup="menu" aria-expanded={quickOpen} data-testid="topbar-new" className="btn-ghost btn-icon" onClick={()=>{setQuickOpen(v=>!v);setNotifOpen(false);setUserOpen(false);}}><Icon name="Plus" size={21}/></button>
           {quickOpen&&<div data-testid="topbar-quick-panel" className="panel absolute right-0 top-full z-30 mt-2 w-60 p-2">
             {creatable.map(r=><Link key={r.id} href={`/${orgSlug}/m/${r.id}?new=1`} onClick={()=>setQuickOpen(false)} className="flex min-h-10 items-center gap-2.5 rounded-md px-2 text-[13px] font-medium text-ink-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-ink-800"><Icon name={r.icon} size={16}/>{r.singular}</Link>)}
           </div>}

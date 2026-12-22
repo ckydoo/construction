@@ -19,7 +19,7 @@ const REPORTS = [
     {title:'Quotes & what we won',desc:'Every quote with cost, markup and whether you won it',resource:'estimates',icon:'Calculator'},
     {title:'Contracts & extras',desc:'Signed contracts and approved variations',resource:'changeOrders',icon:'FileSignature'},
   ]},
-  { group:'Money', items:[
+  { group:'Finances', items:[
     {title:'Who owes you money',desc:'Client invoices, due dates, what is paid and what is late',resource:'arInvoices',icon:'Receipt'},
     {title:'Who you owe',desc:'Issued supplier bill balances; drafts and orders are not amounts owed',resource:'apBills',icon:'FileInput'},
     {title:'Certificates & retention',desc:'Work certified, retention held, advances and net due',resource:'paymentApps',icon:'Landmark'},

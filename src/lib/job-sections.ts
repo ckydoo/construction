@@ -5,7 +5,7 @@ export const JOB_SECTIONS=[
   {id:'work',label:'Work & budget',resources:['tasks','budgets','changeOrders']},
   {id:'documents',label:'Documents',resources:['documents']},
   {id:'approvals',label:'Approvals & inspections',resources:['permits','inspections','punchLists','rfis','submittals']},
-  {id:'money',label:'Money',resources:['arInvoices','paymentApps','apBills','expenses','purchaseOrders','contracts']},
+  {id:'money',label:'Finances',resources:['arInvoices','paymentApps','apBills','expenses','purchaseOrders','contracts']},
   {id:'site',label:'Work reports',resources:['dailyLogs','meetings','incidents','toolboxTalks']},
   {id:'team',label:'People & equipment',resources:['timesheets','crews','equipment']},
   {id:'record',label:'Job details',resources:[]},

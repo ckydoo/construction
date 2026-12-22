@@ -32,7 +32,7 @@ export const MENU_AREAS: AreaDef[] = [
     tab('Staff', 'employees'), tab('Time sheets', 'timesheets'), tab('Teams & crews', 'departments', 'crews'),
     tab('Leave', 'leaveRequests'), tab('Wages', 'payRuns'), tab('Certificates & training', 'certifications', 'training'),
   ] },
-  { id: 'money', label: 'Money', icon: 'Wallet', about: 'What clients owe you and what you owe', tabs: [
+  { id: 'money', label: 'Finances', icon: 'Wallet', about: 'What clients owe you and what you owe', tabs: [
     tab('Client invoices', 'arInvoices'), tab('Supplier bills', 'apBills'), tab('Payments', 'payments'),
     tab('Job costs', 'profitability', 'budgets'), tab('Expenses', 'expenses'), tab('Client wallets', 'wallets'),
     tab('Payment certificates', 'paymentApps'), tab('Leases & hire', 'rentalContracts'), tab('Accounts', 'accounts', 'journals'),
@@ -42,7 +42,8 @@ export const MENU_AREAS: AreaDef[] = [
 /** Kept apart, at the foot of the menu. */
 export const FOOT_AREAS: AreaDef[] = [
   { id: 'assistant', label: 'Myla Assistant', icon: 'Sparkles', tabs: [tab('Myla Assistant', 'ai-assistant')] },
-  { id: 'settings', label: 'Settings', icon: 'Settings', tabs: [tab('Company', 'settings'), tab('Users', 'users'), tab('Billing', 'billing')] },
+  { id: 'users', label: 'Users & roles', icon: 'UserCog', about: 'Your team, invitations and access', tabs: [tab('Users & roles', 'users')] },
+  { id: 'settings', label: 'Settings', icon: 'Settings', tabs: [tab('Company', 'settings'), tab('Billing', 'billing')] },
   { id: 'help', label: 'Help', icon: 'HelpCircle', tabs: [tab('Help', 'support')] },
 ];
 
