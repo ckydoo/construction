@@ -457,6 +457,15 @@ export async function updateInvoice(id: string, patch: Partial<BillingInvoice>):
   return data as BillingInvoice;
 }
 
+/** Update an invoice only if nobody has changed it since it was read, so two
+ * presses at the same moment cannot both open a payment page. */
+export async function claimInvoice(invoice: BillingInvoice, patch: Partial<BillingInvoice>): Promise<BillingInvoice | null> {
+  const { data, error } = await supabaseAdmin().from('billing_invoices').update(patch as any)
+    .eq('id', invoice.id).eq('status', invoice.status).eq('updated_at', String((invoice as any).updated_at)).select('*').maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as BillingInvoice | null;
+}
+
 export async function recordWebhookEvent(provider: BillingProvider, eventId: string, eventType: string, payload: any): Promise<boolean> {
   // Claim, not just insert: an event whose processing did not finish (e.g. a
   // pending verification) must be retryable with the identical payload.

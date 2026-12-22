@@ -317,10 +317,12 @@ export async function syncDodoSubscription(subscriptionId: string, options: { ex
     const first = await observe(attempt, s, plan, now);
     if (first.result === 'unbound') return 'synced';
     if (first.result === 'duplicate_mandate') {
-      await alertOperator('A workspace has two Dodo subscriptions; cancel and refund one', { organizationId: attempt.organization_id, subscriptionId });
+      // Stop the extra one from renewing. Anything already charged is refunded by hand.
+      const stopped = s.cancel_at_next_billing_date === true || await client.setCancelAtPeriodEnd(subscriptionId, true).then(() => true, () => false);
+      await alertOperator(`A workspace has two Dodo subscriptions; ${stopped ? 'the second will not renew' : 'cancel the second'}, and refund it if it was charged`, { organizationId: attempt.organization_id, subscriptionId });
       await recordBillingEvent(attempt.organization_id, 'double_billing_alert', subscriptionId, 'A second card subscription was started for this workspace.');
       await notifyBilling(attempt.organization_id, 'You have two card subscriptions',
-        'A second card subscription was started for this workspace. Contact support so it can be cancelled and any extra charge refunded.', 'ALERT', '/billing');
+        'A second card subscription was started for this workspace. Contact support so any extra charge can be refunded.', 'ALERT', '/billing');
       return 'synced';
     }
     await announce(attempt.organization_id, attempt, first, s);
