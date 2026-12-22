@@ -24,7 +24,7 @@ export default function MobileWorkspaceMenu({groups,org,name,company,onClose,onS
   document.addEventListener('keydown',key);return()=>{clearTimeout(focusTimer);document.body.style.overflow=overflow;document.removeEventListener('keydown',key);previous?.focus();};
  },[onClose]);
  return <Overlay kind="mobile-nav" className="mobile-workspace z-50 lg:hidden">
-  <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="mobile-menu-title" className="flex h-[100dvh] flex-col bg-slate-50 outline-none dark:bg-ink-950">
+  <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="mobile-menu-title" className="flex h-[100dvh] flex-col app-canvas outline-none">
    <header className="flex shrink-0 items-start justify-between px-[18px] pb-3 pt-6">
     <div><h2 id="mobile-menu-title" className="text-2xl font-semibold tracking-tight">More</h2>{company&&<p className="mt-0.5 text-sm muted">{company}</p>}</div>
     <button aria-label="Close menu" className="btn-ghost btn-icon" onClick={onClose}><Icon name="X" size={22}/></button>

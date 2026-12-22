@@ -23,15 +23,6 @@ function ToastHost({items,remove}:{items:Toast[];remove:(id:number)=>void}) {
     </div>;})}
   </div>;
 }
-export function useTheme(){
-  const [dark,setDark]=useState(false);
-  useEffect(()=>{ const saved=localStorage.getItem('buildops-theme'); const d=saved? saved==='dark' : window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-    setDark(!!d); document.documentElement.classList.toggle('dark',!!d); },[]);
-  const toggle=useCallback(()=>setDark(d=>{ const n=!d; localStorage.setItem('buildops-theme',n?'dark':'light'); document.documentElement.classList.toggle('dark',n); return n; }),[]);
-  return {dark,toggle};
-}
-export const useThemeSafe = () => ({ dark:false, toggle:()=>{} });
-
 export default function Providers({children}:{children:React.ReactNode}){
   const [qc] = useState(QueryClientSingleton);
   const [toasts,setToasts]=useState<Toast[]>([]);
