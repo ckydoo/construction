@@ -8,7 +8,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {apiGet,orgApi} from '@/lib/client';
 import {date,money} from '@/lib/format';
 import {statusLabel} from '@/lib/labels';
-import type {MylaIntent} from '@/lib/ask-myla';
+import type {MylaIntent,MylaRecord} from '@/lib/ask-myla';
 import {RESOURCES,type Field} from '@/lib/resources';
 import {visibleFields} from '@/lib/module-visibility';
 import RecordForm,{initialValues} from './RecordForm';
@@ -20,7 +20,7 @@ type Candidate={id:string;title:string;number:string;status:string};
 type Draft={values:Record<string,unknown>;questions:string[];candidates:Candidate[];complete:boolean;targetQuery?:string};
 type Change={label:string;before:unknown;after:unknown};
 type Proposal={id:string;changes:Change[]};
-type Step='reading'|'choose'|'details'|'review'|'unsure'|'done';
+type Step='reading'|'choose'|'details'|'review'|'unsure'|'done'|'cancelled';
 const NO_DRAFT:Draft={values:{},questions:[],candidates:[],complete:true};
 const BTN='h-[46px] !rounded-lg px-4 !text-[15px] font-semibold';
 const PAD='px-3.5 sm:px-5';
@@ -40,7 +40,7 @@ function display(v:unknown,f:Field|undefined,currency:string):string{
   return typeof v==='object'?JSON.stringify(v):String(v);
 }
 
-export default function MylaActions({org,intent,onBusyChange,onClose}:{org:string;intent:MylaIntent;onBusyChange:(v:boolean)=>void;onClose:()=>void}){
+export default function MylaActions({org,intent,turnId,recent}:{org:string;intent:MylaIntent;turnId?:string;recent?:MylaRecord[]}){
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});const qc=useQueryClient();
   const {operation,resource}=intent,def=RESOURCES.find(d=>d.id===resource)!,one=def.singular.toLowerCase();
   const [step,setStep]=useState<Step>('reading'),[busy,setBusy]=useState(false),[problem,setProblem]=useState<Problem|null>(null);
@@ -52,10 +52,10 @@ export default function MylaActions({org,intent,onBusyChange,onClose}:{org:strin
   useEffect(()=>{if(step!=='reading'&&!form)heading.current?.focus();},[step,form]);
 
   const work=useCallback(async(run:()=>Promise<void>)=>{
-    if(lock.current)return;lock.current=true;setBusy(true);onBusyChange(true);setProblem(null);
+    if(lock.current)return;lock.current=true;setBusy(true);setProblem(null);
     try{await run();}catch(e){setProblem(problemFrom(e,'The request timed out. No records were changed.'));}
-    finally{lock.current=false;setBusy(false);onBusyChange(false);}
-  },[onBusyChange]);
+    finally{lock.current=false;setBusy(false);}
+  },[]);
 
   /** Asks the server for the exact before and after. Missing details open the form. */
   async function prepare(values:Record<string,unknown>,target:any,asked:Record<string,unknown>){
@@ -64,7 +64,7 @@ export default function MylaActions({org,intent,onBusyChange,onClose}:{org:strin
     const sent=operation==='update'?Object.fromEntries(Object.entries(values).filter(([k,v])=>Object.hasOwn(asked,k)||JSON.stringify(v??'')!==JSON.stringify(baseline[k]??''))):values;
     setPrefill(values);setErrors(undefined);
     try{
-      const {proposal:next}=await askServer(orgApi(org,'ai/actions'),{operation,resource,targetId:target?.id,expectedUpdatedAt:target?.updatedAt,values:sent},75000);
+      const {proposal:next}=await askServer(orgApi(org,'ai/actions'),{operation,resource,targetId:target?.id,expectedUpdatedAt:target?.updatedAt,values:sent,turnId},75000);
       setProposal(next);setForm(false);setNote('');setStep('review');
     }catch(e){
       const fields=(e as {errors?:Record<string,string>}).errors;
@@ -91,6 +91,8 @@ export default function MylaActions({org,intent,onBusyChange,onClose}:{org:strin
         return prepare({...initialValues({...def,fields:fields()},undefined,undefined,config.tax),...found.values},null,found.values);
       }
       if(found.complete&&found.candidates.length===1)return pick(found.candidates[0].id,found);
+      // "Change its phone number" names nobody: offer what this chat last showed.
+      if(!found.candidates.length&&!found.targetQuery&&recent?.length)setDraft({...found,candidates:recent.map(r=>({id:r.id,title:r.title,number:r.detail,status:''})),complete:false});
       setStep('choose');
     });
   // The request is read once; later steps start from a button.
@@ -100,7 +102,7 @@ export default function MylaActions({org,intent,onBusyChange,onClose}:{org:strin
   async function cancel(){
     // An unapproved proposal also expires by itself, so a failure here is harmless.
     if(proposal&&step==='review')void askServer(orgApi(org,`ai/actions/${proposal.id}`),{cancel:true},15000).catch(()=>{});
-    onClose();
+    setProblem(null);setForm(false);setStep('cancelled');
   }
   function edit(){
     if(proposal)void askServer(orgApi(org,`ai/actions/${proposal.id}`),{cancel:true},15000).catch(()=>{});
@@ -129,7 +131,7 @@ export default function MylaActions({org,intent,onBusyChange,onClose}:{org:strin
   const close=<Button className={BTN} disabled={busy} onClick={cancel}>Cancel</Button>;
 
   let body:React.ReactNode=null;
-  if(step==='reading')body=problem?null:<Card className={`${PAD} py-5`}><div role="status"><h2 className="flex items-center gap-2.5 text-lg font-semibold text-ink-900 dark:text-white"><Icon name="Loader2" size={18} className="animate-spin text-brand-600"/>Preparing your change…</h2><p className="mt-1.5 text-[15px]">You will review it before anything is saved.</p></div></Card>;
+  if(step==='reading')body=problem?null:<Card className={`${PAD} py-5`}><div role="status"><h2 className="flex items-center gap-2.5 text-[15px] font-medium text-ink-900 dark:text-white"><Icon name="Loader2" size={18} className="animate-spin text-brand-600"/>Preparing your change…</h2><p className="mt-1.5 text-[15px]">You will review it before anything is saved.</p></div></Card>;
   else if(step==='choose')body=<Card className={`${PAD} space-y-3 py-5`}>
     {h2(draft.candidates.length?`Select the correct ${one}`:draft.targetQuery?`No ${one} matches “${draft.targetQuery}”`:`Select the ${one} to ${operation==='delete'?'delete':'update'}`)}
     <p className="text-[15px]">{draft.candidates.length?`More than one record may match. You will review the ${operation==='delete'?'deletion':'change'} before it is applied.`:`Search by name or reference number.`}</p>
@@ -151,11 +153,13 @@ export default function MylaActions({org,intent,onBusyChange,onClose}:{org:strin
       <Button className={`${BTN} flex-1 sm:flex-none`} disabled={busy} onClick={cancel}>Cancel</Button>
       <span className="w-full text-sm muted sm:w-auto">No changes are made until you approve.</span></div>
   </section></Card>;
-  else if(step==='unsure')body=<Card className={`${PAD} space-y-2 py-5`}><div role="alert" className="space-y-2">{h2('Outcome not confirmed')}<p className="text-[15px]">{note}</p></div><div className="flex flex-wrap gap-2.5 pt-2"><Button variant="primary" className={BTN} loading={busy} onClick={check}>Check status</Button>{row&&<Link href={link(row.id)} className={`btn-outline ${BTN}`}>Open {one}</Link>}<Button className={BTN} disabled={busy} onClick={onClose}>Close</Button></div></Card>;
-  else if(step==='done')body=<Card className={`${PAD} space-y-2 py-5`}><div role="status" className="space-y-1.5">{h2(operation==='create'?`${def.singular} added`:operation==='delete'?`${name} deleted`:single?`${name}’s ${single} updated`:`${name} updated`)}{single&&<p className="break-words text-[15px]">New value: {display(changes[0].after,byLabel(changes[0].label),currency)}</p>}</div><div className="flex flex-wrap gap-2.5 pt-2">{saved&&<Link href={link(saved)} className={`btn-outline ${BTN}`}>Open {one}</Link>}<Button className={BTN} onClick={onClose}>Ask another question</Button></div></Card>;
+  else if(step==='unsure')body=<Card className={`${PAD} space-y-2 py-5`}><div role="alert" className="space-y-2">{h2('Outcome not confirmed')}<p className="text-[15px]">{note}</p></div><div className="flex flex-wrap gap-2.5 pt-2"><Button variant="primary" className={BTN} loading={busy} onClick={check}>Check status</Button>{row&&<Link href={link(row.id)} className={`btn-outline ${BTN}`}>Open {one}</Link>}</div></Card>;
+  else if(step==='done')body=<Card className={`${PAD} space-y-2 py-5`}><div role="status" className="space-y-1.5">{h2(operation==='create'?`${def.singular} added`:operation==='delete'?`${name} deleted`:single?`${name}’s ${single} updated`:`${name} updated`)}{single&&<p className="break-words text-[15px]">New value: {display(changes[0].after,byLabel(changes[0].label),currency)}</p>}</div>{saved&&<div className="pt-2"><Link href={link(saved)} className={`btn-outline ${BTN}`}>Open {one}</Link></div>}</Card>;
+
+  else if(step==='cancelled')body=<p role="status" className="text-[15px] muted">Change cancelled. No records were changed.</p>;
 
   return <div className="space-y-4">
-    {problem&&<MylaProblem problem={problem}>{step==='reading'&&<>{problem.code!=='MYLA_LIMIT'&&<Button className={BTN} onClick={()=>setStep(operation==='create'?'details':'choose')}>Enter manually</Button>}<Button className={BTN} onClick={onClose}>Close</Button></>}</MylaProblem>}
+    {problem&&<MylaProblem problem={problem}>{step==='reading'&&<>{problem.code!=='MYLA_LIMIT'&&<Button className={BTN} onClick={()=>setStep(operation==='create'?'details':'choose')}>Enter manually</Button>}{close}</>}</MylaProblem>}
     {body}
     {config&&<RecordForm def={{...def,fields:fields()}} open={form} org={org} initial={row} prefill={prefill} refs={{}} submitting={busy} serverErrors={errors} reviewOnly onSubmit={v=>void work(()=>prepare(v,row,draft.values))} onClose={()=>{if(!busy)setForm(false);}}/>}
   </div>;

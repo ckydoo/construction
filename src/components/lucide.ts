@@ -13,7 +13,7 @@ export {
   HelpCircle, Home, Inbox, Info, KeyRound, Landmark, Layers, Link2, ListChecks, ListFilter,
   ListTodo, Loader2, Lock, Minimize2, History, GitBranch, Paperclip, Image, FileImage, FilePlus2, LogOut, Mail, Maximize2, Menu, MessageCircleQuestion, MessageSquare,
   MessagesSquare, Monitor, Moon, MoreHorizontal, MoreVertical, Network, NotebookPen, Package, PanelLeft,
-  PackageCheck, Palmtree, Pencil, PieChart, Plug, Plus, Receipt, RefreshCw, Rocket, RotateCw, RotateCcw,
+  PackageCheck, Palmtree, Pencil, SquarePen, PieChart, Plug, Plus, Receipt, RefreshCw, Rocket, RotateCw, RotateCcw,
   UserCog,
   Route, Save, Search, Send, Settings, Shield, ShieldCheck, ShoppingCart, SlidersHorizontal,
   Sparkles, Stamp, Star, Store, Sun, Table2, Target, Trash2, TrendingUp, TriangleAlert, Truck,

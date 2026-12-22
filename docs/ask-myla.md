@@ -1,5 +1,12 @@
 # Ask Myla — read-only record finder
 
+> Chats, December 2026. The Ask tab is now a conversation with saved history.
+> - **Storage:** `myla_chats` and `myla_chat_turns` (migration `20261226000000_myla_chats.sql`). Row rules let only the author read, rename or delete a chat; there is no owner or administrator view. A turn keeps the question, the heading, the search that ran and record ids, never record contents. Reopening a chat reads the records again under current permissions. Deleting a chat is permanent.
+> - **Without the migration** the page still answers questions and says that history is unavailable.
+> - **Follow-ups:** up to three earlier questions of the same chat, with the search each led to, are sent to the AI function as `history`. No record is sent. An `ai-quotation` version without `history` support ignores it and reads each question alone.
+> - **Progress:** with `Accept: application/x-ndjson` the ask route streams each step as it starts, then the answer. Steps are never invented by the page. Stopping a question saves nothing.
+> - **Changes:** a turn links to its proposal, and a reopened chat shows the outcome recorded there. It cannot be approved from history.
+
 > Screen change, December 2026: suggested questions run at once, because they never use the AI service. Answers show a plain heading, the linked client, job or supplier, the stored amount (only when its currency is recorded) and what was checked. Tabs stay open in the background, so the discard warning is gone. A quotation draft is reviewed in the quotation editor, without a separate tick box.
 
 Myla Assistant keeps the existing /[org]/ai-assistant route and adds Ask Myla as the first/default tab. Other drafting tabs remain permission-filtered. Read-capable users can use Ask without record-create permission; read-only billing can use it while account access is allowed. Fully blocked billing, disabled resources, unknown roles and temporary-password accounts are rejected server-side.

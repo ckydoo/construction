@@ -1,10 +1,12 @@
 'use client';
-import {useRef,useState} from 'react';
+import {useCallback,useRef,useState} from 'react';
+import {useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {apiGet,orgApi} from '@/lib/client';
 import {AI_MODES,visibleAIModes,type AIMode,type WritingMode,type WritingDraft} from '@/lib/ai-assistant';
 import {canCapability,canWrite} from '@/lib/catalog';
-import {Button,Card} from './ui';
+import {Button,Card,Drawer,Icon} from './ui';
+import MylaChatHistory from './MylaChatHistory';
 import QuotationAssistant from './QuotationAssistant';
 import AIPlanTasks from './AIPlanTasks';
 import AIHelp from './AIHelp';
@@ -16,6 +18,10 @@ const TAB_LABELS:Record<string,string>={...Object.fromEntries(Object.entries(AI_
 export default function AIAssistant({org}:{org:string}){
   const {data:meta,error}=useQuery<any>({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
   const [selected,setSelected]=useState<AssistantTab|null>(null),[opened,setOpened]=useState<AssistantTab[]>([]);
+  const chatId=useSearchParams().get('chat'),[history,setHistory]=useState(false),[fresh,setFresh]=useState(0);
+  // Each chat has its own address, so Back, refresh and bookmarks work.
+  const address=useCallback((id:string|null,replace=false)=>{const url=`${window.location.pathname}${id?`?chat=${encodeURIComponent(id)}`:''}`;window.history[replace?'replaceState':'pushState'](null,'',url);},[]);
+  const saved=useCallback((id:string)=>address(id,true),[address]);
   if(error)return <p role="alert">Workspace permissions could not load. Refresh and try again.</p>;
   if(!meta)return <p className="muted">Loading workspace…</p>;
   if(!aiSubscriptionAllowed(meta.billing?.status))return null;
@@ -27,13 +33,24 @@ export default function AIAssistant({org}:{org:string}){
   // A tab stays in place once opened, so switching never discards work.
   const kept=modes.filter(m=>m===mode||opened.includes(m));
   const canChangeClients=writable&&readable.includes('clients')&&canWrite(meta.role,'clients')&&canCapability(meta.role,'records.update');
-  return <div className="mx-auto max-w-[1128px]" data-testid="assistant-page">
-    <h1 className="page-title">Myla Assistant</h1>
-    <p className="mt-1 text-[15px] muted">{modes.includes('quotation')?'Find records, request changes and draft quotations':'Find records and request changes'}</p>
-    {modes.length>1&&<div className="area-tabs mt-3 flex gap-x-6 overflow-x-auto" role="group" aria-label="Assistant tools">{modes.map(m=><button key={m} type="button" aria-pressed={mode===m} onClick={()=>{setOpened([...new Set([...opened,mode,m])]);setSelected(m);}} className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 text-sm ${mode===m?'border-brand-500 font-semibold text-ink-900 dark:text-white':'border-transparent font-medium muted hover:text-ink-900 dark:hover:text-white'}`}>{TAB_LABELS[m]}</button>)}</div>}
-    <div className="mt-5">{kept.map(m=><div key={m} hidden={m!==mode}>
-      {m==='ask'?<AskMyla org={org} resources={readable} canChangeClients={canChangeClients}/>:m==='quotation'?<QuotationAssistant org={org}/>:<WritingAssistant org={org} mode={m}/>}
-    </div>)}</div>
+  const show=(m:AssistantTab)=>{setOpened([...new Set([...opened,mode,m])]);setSelected(m);setHistory(false);};
+  const openChat=(id:string|null)=>{show('ask');if(id!==chatId)address(id);else if(!id)setFresh(n=>n+1);window.scrollTo({top:0});};
+  const chats=<MylaChatHistory org={org} current={mode==='ask'?chatId:null} onOpen={openChat} onNew={()=>openChat(null)} tools={modes.filter(m=>m!=='ask').map(m=>({label:TAB_LABELS[m],open:()=>show(m)}))} onDeleted={id=>{if(id===chatId)address(null,true);}}/>;
+  const chatting=mode==='ask';
+  return <div className={chatting?'flex gap-8':'mx-auto max-w-[1128px]'} data-testid="assistant-page">
+    {chatting&&<aside className="sticky top-[84px] hidden h-[calc(100dvh-100px)] w-[248px] shrink-0 lg:block">{chats}</aside>}
+    <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-1">
+        {chatting&&<button type="button" aria-label="Chat history" onClick={()=>setHistory(true)} className="btn-ghost btn-icon -ml-2 lg:hidden"><Icon name="History" size={20}/></button>}
+        {!chatting&&readable.length>0&&<button type="button" aria-label="Back to chat" title="Back to chat" onClick={()=>show('ask')} className="btn-ghost btn-icon -ml-2"><Icon name="ArrowLeft" size={20}/></button>}
+        <h1 className="page-title min-w-0 flex-1 truncate">{chatting?'Myla Assistant':TAB_LABELS[mode]}</h1>
+        {chatting&&<button type="button" aria-label="New chat" onClick={()=>openChat(null)} className="btn-ghost btn-icon -mr-2 lg:hidden"><Icon name="SquarePen" size={20}/></button>}
+      </div>
+      <div className="mt-4">{kept.map(m=><div key={m} hidden={m!==mode}>
+        {m==='ask'?<AskMyla key={fresh} org={org} chatId={chatId} onSaved={saved} resources={readable} canChangeClients={canChangeClients}/>:m==='quotation'?<QuotationAssistant org={org}/>:<WritingAssistant org={org} mode={m}/>}
+      </div>)}</div>
+    </div>
+    <Drawer open={history} onClose={()=>setHistory(false)} title="Chats" width="max-w-sm"><div className="h-full px-2 pt-3">{chats}</div></Drawer>
   </div>;
 }
 function WritingAssistant({org,mode}:{org:string;mode:WritingMode}){

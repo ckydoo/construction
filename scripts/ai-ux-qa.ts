@@ -6,7 +6,7 @@ for(const name of ['AIAssistant','QuotationAssistant','AIPlanTasks','AIHelp','Qu
   assert.doesNotMatch(read(name),/\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/,`${name}: no blocking browser dialogs`);
 }
 const assistant=read('AIAssistant'),quotation=read('QuotationAssistant'),help=read('AIHelp'),tasks=read('AIPlanTasks');
-// Opened tabs stay mounted, so switching tabs never discards work and needs no warning.
+// Opened tools stay mounted, so moving between them never discards work and needs no warning.
 assert.match(assistant,/hidden=\{m!==mode\}/);assert.match(assistant,/opened\.includes\(m\)/);
 for(const source of [assistant,quotation]){
  assert.doesNotMatch(source,/checked=\{consent\}|!consent|setConsent/);assert.match(source,/consent:true/);
@@ -25,7 +25,11 @@ assert.match(help,/<details/);assert.match(help,/About AI and privacy/);
 assert.match(help,/By using Myla, you agree/);assert.match(help,/external AI service/);
 for(const name of ['AskMyla','MylaActions','AIAssistant','QuotationAssistant','AIHelp'])assert.doesNotMatch(read(name),/OpenRouter|model provider|checked=\{consent\}/);
 assert.match(read('AskMyla'),/consent:true/);
-assert.match(assistant,/min-h-11/);
+const chats=read('MylaChatHistory'),chat=read('AskMyla');
+assert.match(chats,/min-h-11/);assert.match(chats,/ConfirmDialog/);assert.match(chats,/Only you can see them/);
+assert.match(help,/Your chats are saved/);
+// Progress shows the server's own steps; a reopened change reports its outcome and cannot be approved.
+assert.match(chat,/steps\.map/);assert.match(chat,/t\.live\?<MylaActions/);assert.doesNotMatch(chat,/approve:true/);
 assert.match(tasks,/approved:true/);assert.match(tasks,/!approved/);
 assert.match(tasks,/Do not regenerate the plan to retry/);
 console.log('AI UX source regression checks passed: no browser dialogs, tabs that keep work, draft-first quotation review, concise help and use-based notice and retained draft approval gates. Interactive browser acceptance still required.');
@@ -35,7 +39,7 @@ assert.equal(availableAIModes('OWNER',full).length,4); // Implementation/permiss
 assert.deepEqual(RELEASED_AI_DRAFT_MODES,['quotation']);
 assert.deepEqual(visibleAIModes('OWNER',full),['quotation']);
 assert.deepEqual(visibleAIModes('OWNER',{...full,resources:['projects','dailyLogs','clients']}),[]); // Release never bypasses permissions.
-assert.match(assistant,/modes.length>1/);
+assert.match(assistant,/tools=\{modes\.filter/);
 for(const path of ['src/components/AIAssistant.tsx','src/components/AppShell.tsx','src/app/[org]/ai-assistant/page.tsx']){
  const content=readFileSync(path,'utf8');assert.match(content,/visibleAIModes/);assert.doesNotMatch(content,/availableAIModes/);assert.match(content,/mylaResources/);
 }
