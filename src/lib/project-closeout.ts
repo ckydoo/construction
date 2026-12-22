@@ -71,13 +71,13 @@ export async function projectCloseout(orgId: string, id: string, a: AuthCtx, sco
   const walletRemaining = walletFunded ? num(project.remainingToFund) : 0;
 
   const issues: CloseoutIssue[] = [];
-  if (incompleteTasks > 0) issues.push({ key: 'tasks', label: 'Unfinished tasks', detail: `${incompleteTasks} task${incompleteTasks === 1 ? '' : 's'} not marked COMPLETE or CANCELLED.` });
-  if (progress < 100) issues.push({ key: 'progress', label: 'Programme below 100%', detail: `Physical progress is recorded at ${progress}%.` });
-  if (pendingChangeOrders > 0) issues.push({ key: 'variations', label: 'Variations awaiting decision', detail: `${pendingChangeOrders} change order${pendingChangeOrders === 1 ? ' is' : 's are'} submitted or under review.` });
+  if (incompleteTasks > 0) issues.push({ key: 'tasks', label: 'Unfinished tasks', detail: `${incompleteTasks} task${incompleteTasks === 1 ? '' : 's'} not complete or cancelled.` });
+  if (progress < 100) issues.push({ key: 'progress', label: 'Work below 100%', detail: `Physical progress is recorded at ${progress}%.` });
+  if (pendingChangeOrders > 0) issues.push({ key: 'variations', label: 'Variations awaiting decision', detail: `${pendingChangeOrders} variation${pendingChangeOrders === 1 ? ' is' : 's are'} submitted or under review.` });
   if (draftInvoices > 0) issues.push({ key: 'drafts', label: 'Unissued invoices', detail: `${draftInvoices} draft invoice${draftInvoices === 1 ? '' : 's'} has never been issued.` });
-  if (outstanding.length > 0) issues.push({ key: 'receivables', label: 'Outstanding receivables', detail: `${outstanding.length} issued invoice${outstanding.length === 1 ? '' : 's'} still owed (${outstandingInvoiceTotal.toLocaleString('en-GB', { maximumFractionDigits: 2 })}${outstandingInvoiceCurrency ? ` ${outstandingInvoiceCurrency}` : ` ${base} (mixed currencies)`} across them).` });
-  if (openPunchItems > 0) issues.push({ key: 'punch', label: 'Open punch items', detail: `${openPunchItems} punch-list item${openPunchItems === 1 ? '' : 's'} not closed out.` });
-  if (openRfis > 0) issues.push({ key: 'rfis', label: 'Open RFIs', detail: `${openRfis} request${openRfis === 1 ? '' : 's'} for information not closed.` });
+  if (outstanding.length > 0) issues.push({ key: 'receivables', label: 'Invoices not fully paid', detail: `${outstanding.length} issued invoice${outstanding.length === 1 ? '' : 's'} still owed (${outstandingInvoiceTotal.toLocaleString('en-GB', { maximumFractionDigits: 2 })}${outstandingInvoiceCurrency ? ` ${outstandingInvoiceCurrency}` : ` ${base} (mixed currencies)`} across them).` });
+  if (openPunchItems > 0) issues.push({ key: 'punch', label: 'Open snags', detail: `${openPunchItems} snag${openPunchItems === 1 ? '' : 's'} not closed out.` });
+  if (openRfis > 0) issues.push({ key: 'rfis', label: 'Open site queries', detail: `${openRfis} site quer${openRfis === 1 ? 'y' : 'ies'} not closed.` });
   if (walletRemaining > 0.004) issues.push({ key: 'funding', label: 'Wallet funding outstanding', detail: `${walletRemaining.toLocaleString('en-GB', { maximumFractionDigits: 2 })} of client wallet funding has not been allocated.` });
 
   return {

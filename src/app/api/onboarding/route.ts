@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { resolveWorkspace, COMPANY_TYPES, COMPANY_SIZES, isWorkspaceSetup } from '@/lib/catalog';
+import { resolveWorkspace, isOfferedModule, COMPANY_TYPES, COMPANY_SIZES, isWorkspaceSetup } from '@/lib/catalog';
 import { isPlanId, PLAN_MAP } from '@/lib/billing-plans';
 import { capabilityGuard } from '@/lib/guard';
 import { seedDemo } from '@/lib/seed-service';
@@ -50,10 +50,12 @@ export async function POST(req: Request) {
     if (error) return NextResponse.json({ error: error.message }, { status: 403 });
 
     if (b.loadDemo && (await getPlatformPublic()).demo) {
-      await seedDemo(a.orgId, a.userId, a.name);
+      // Setup is already saved, so a sample-data problem must not block the owner.
+      try { await seedDemo(a.orgId, a.userId, a.name); }
+      catch (e) { console.error('Sample data could not be loaded', e); }
     } else {
       await notify(a.orgId, 'Workspace ready',
-        `${config.modules.length} modules enabled for your ${size.toLowerCase()} ${type.replace(/_/g, ' ').toLowerCase()} workspace.`,
+        `${config.modules.filter(isOfferedModule).length} sections are switched on. You can change them in Settings.`,
         'SUCCESS', '/dashboard');
     }
     // A new workspace starts its no-card trial and lands on the dashboard. The

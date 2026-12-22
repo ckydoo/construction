@@ -47,7 +47,7 @@ export default function UnsubscribePage() {
           <Link href="/login" className="block py-2 text-center text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Back to MYLA</Link>
         </div>
       </Card>
-      <p className="text-center text-[11px] muted">MYLA · {BRAND.motto}</p>
+      <p className="text-center text-xs muted">MYLA · {BRAND.motto}</p>
     </div>
   </div>;
 }

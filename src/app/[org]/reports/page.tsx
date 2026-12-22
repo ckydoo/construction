@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { statusLabel } from '@/lib/labels';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -62,14 +63,14 @@ export default function ReportsPage(){
   const statuses=(defs.find((d:any)=>d.id===builderResource)?.statusOptions)||[];
   useEffect(()=>{ if(meta&&!on(builderResource)&&defs[0]) setBuilderResource(defs[0].id); },[meta]); // eslint-disable-line
   return <div className="space-y-4">
-    <div><h1 className="heading">Reports</h1><p className="mt-1 caption">Ready-made lists from your own records. Download any view as a CSV for Excel or your bookkeeper.</p>{display.preference&&display.currency!==base&&<p className="mt-2 text-[11px] font-medium text-brand-700 dark:text-brand-300">Reports stay in the workspace base currency, {base}. Your personal {display.currency} view applies to lists, dashboards and record details.</p>}</div>
+    <div><h1 className="heading">Reports</h1><p className="mt-1 caption">Ready-made lists from your own records. Download any view as a CSV for Excel or your bookkeeper.</p>{display.preference&&display.currency!==base&&<p className="mt-2 text-xs font-medium text-brand-700 dark:text-brand-300">Reports stay in the workspace base currency, {base}. Your personal {display.currency} view applies to lists, dashboards and record details.</p>}</div>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {isLoading?Array.from({length:4}).map((_,i)=><Skeleton key={i} className="h-24"/>):[
         ['Records kept',num(Object.entries(ov?.counts||{}).filter(([k])=>on(k)).reduce((a:number,[,b]:any)=>a+Number(b),0)),true],
         ['Value of jobs',money(ov?.kpis?.contractValue,base,true),on('projects')||on('estimates')],
         ['Safety score',pct(ov?.kpis?.safetyScore),on('incidents')||on('inspections')],
         ['Open site queries',num(ov?.kpis?.openRfis),on('rfis')],
-      ].filter((x:any)=>x[2]).map(([l,v]:any)=><Card key={String(l)} className="p-3.5"><p className="text-[11px] font-semibold uppercase tracking-wide muted">{l}</p><p className="mt-1.5 text-[20px] font-semibold tabular-nums">{v}</p></Card>)}
+      ].filter((x:any)=>x[2]).map(([l,v]:any)=><Card key={String(l)} className="p-3.5"><p className="text-xs font-semibold uppercase tracking-wide muted">{l}</p><p className="mt-1.5 text-[20px] font-semibold tabular-nums">{v}</p></Card>)}
     </div>
     {fx?.money && <Card><CardHead title="Invoices and balances by currency" subtitle="Issued client invoices and outstanding balances only. Excludes drafts, voids, project values, budgets and orders. Manual exchange rates from Settings."/>
       <div className="grid gap-4 p-4 sm:grid-cols-3">{[['billed','Client invoices issued'],['receivables','Clients owe you'],['payables','You owe suppliers']].map(([key,label])=><div key={key}><h3 className="text-sm font-semibold">{label}</h3>{fx.enabled.map((c:string)=>{const row=(fx.money[key]||[]).find((r:any)=>r.currency===c);return <p key={c} className="mt-2 text-xs">{money(row?.amount||0,c,true)}{c!==base&&<span className="muted"> · {money(row?.baseAmount||0,base,true)} in {base}</span>}</p>})}</div>)}</div>
@@ -81,7 +82,7 @@ export default function ReportsPage(){
     <Card><CardHead title="Make your own list" subtitle="Choose a list, filter it, then download"/>
       <div className="grid gap-4 p-4 sm:grid-cols-3">
         <Field label="List"><select className="select" value={builderResource} onChange={e=>{setBuilderResource(e.target.value);setBuilderStatus('ALL');}}>{defs.map((d:any)=><option key={d.id} value={d.id}>{d.label}</option>)}</select></Field>
-        <Field label="Status filter"><select className="select" value={builderStatus} onChange={e=>setBuilderStatus(e.target.value)}><option value="ALL">All statuses</option>{statuses.map((s:string)=><option key={s} value={s}>{s.replace(/_/g,' ')}</option>)}</select></Field>
+        <Field label="Status filter"><select className="select" value={builderStatus} onChange={e=>setBuilderStatus(e.target.value)}><option value="ALL">All statuses</option>{statuses.map((s:string)=><option key={s} value={s}>{statusLabel(s)}</option>)}</select></Field>
         <div className="flex items-end gap-2"><a className="flex-1" href={orgApi(org,`records/${builderResource}?mode=csv&status=${builderStatus}`)} download><Button variant="primary" className="w-full" icon="Download">Export CSV</Button></a><Link href={`/${org}/m/${builderResource}?status=${builderStatus}`}><Button icon="Table2">Open</Button></Link></div>
       </div>
     </Card>
@@ -90,7 +91,7 @@ export default function ReportsPage(){
       const enabled=on(r.resource);
       return <Card key={r.title} className="card-hover flex flex-col p-3.5"><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-800 dark:text-slate-300"><Icon name={r.icon} size={17}/></span>
         <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-ink-900 dark:text-white">{r.title}</p><p className="mt-1 text-xs leading-relaxed muted">{r.desc}</p></div></div>
-        <div className="mt-3.5 flex items-center justify-between border-t divider pt-2.5"><div className="flex items-center gap-2"><Badge tone="slate">{r.group}</Badge><span className="text-[11px] muted">{num(ov?.counts?.[r.resource])} rows</span></div>
+        <div className="mt-3.5 flex items-center justify-between border-t divider pt-2.5"><div className="flex items-center gap-2"><Badge tone="slate">{r.group}</Badge><span className="text-xs muted">{num(ov?.counts?.[r.resource])} rows</span></div>
           <div className="flex gap-1.5">{enabled?<a href={orgApi(org,`records/${r.resource}?mode=csv`)} download><Button size="sm" icon="Download">CSV</Button></a>:<Badge tone="amber">Module off</Badge>}{enabled&&<Link href={`/${org}/m/${r.resource}`}><Button size="sm" variant="ghost" icon="ArrowUpRight">Open</Button></Link>}</div></div></Card>;})}</div>
   </div>;
 }

@@ -2,7 +2,7 @@
  * Uses the service-role client because it must create auth users, bypass RLS
  * while bulk-loading, and upload sample PDFs into the private Storage bucket. */
 import { supabaseAdmin } from './supabase';
-import { seedBusinessData, clearBusinessData, DEFAULT_BUCKET } from './seed-data';
+import { seedBusinessData, clearBusinessData, OwnRecordsError, DEFAULT_BUCKET } from './seed-data';
 import { storageBucket } from './files';
 import { BRAND } from './brand';
 
@@ -15,4 +15,4 @@ export async function clearDemo(orgId: string) {
   return clearBusinessData(supabaseAdmin(), orgId, storageBucket() || DEFAULT_BUCKET);
 }
 
-export { seedBusinessData, clearBusinessData };
+export { seedBusinessData, clearBusinessData, OwnRecordsError };

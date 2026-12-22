@@ -35,6 +35,11 @@ export const QUALIFIERS = [
   { id: 'eSignature', label: 'Approvals by email / e-signature', flags: ['esignature'] },
 ] as const;
 
+/** Answers that switch on something a company can use today. The others stay
+ *  above so saved answers still load, but MYLA does not ask about them. */
+const WORKING_QUALIFIERS = ['ownedPlant', 'materialsWarehouse', 'regulatedHse', 'clientPortal'];
+export const OFFERED_QUALIFIERS = QUALIFIERS.filter(q => WORKING_QUALIFIERS.includes(q.id));
+
 export type ModuleId = string;
 export type ModuleTier = 'CORE' | 'STANDARD' | 'ADVANCED' | 'ENTERPRISE';
 
@@ -80,6 +85,12 @@ export const MODULES: ModuleDef[] = [
   { id:'commissioning', label:'Handover packs', group:'Specialist modules', icon:'Gauge', tier:'ADVANCED', description:'Systems, test packs and handover manuals', resources:['commissioning'], defaultTypes:['INDUSTRIAL_EPC'] },
   { id:'integrations', label:'Connections & add-ons', group:'Specialist modules', icon:'Plug', tier:'ENTERPRISE', description:'Connections and add-ons for other tools', resources:[], defaultTypes:'*', minSize:4 },
 ];
+
+/** Sections with nothing behind them yet. Saved settings may still name them,
+ *  so they stay in MODULES, but no screen offers or counts them. */
+const EMPTY_MODULE_IDS = ['scheduling', 'integrations'];
+export const isOfferedModule = (id: string) => !EMPTY_MODULE_IDS.includes(id);
+export const OFFERED_MODULES = MODULES.filter(m => isOfferedModule(m.id));
 
 export const CORE_MODULE_IDS = MODULES.filter(m => m.tier === 'CORE').map(m => m.id);
 

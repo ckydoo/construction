@@ -115,17 +115,17 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     <div className="overflow-hidden rounded-lg border divider bg-slate-100 dark:bg-ink-950/40">
       <iframe src={previewHref} title={`${def.singular} preview for ${row?.number||row?.id||'record'}`} className="h-[600px] w-full border-0 bg-white"/>
     </div>
-    <p className="mt-2 text-[11px] muted">This preview uses the same document data as the PDF download. Scroll inside it to review the full document before downloading.</p>
+    <p className="mt-2 text-xs muted">This preview uses the same document data as the PDF download. Scroll inside it to review the full document before downloading.</p>
   </section>;
   const body = <>
     {detailError&&<div role="alert" className="border-b border-red-300 p-4 text-sm">The latest record details could not be loaded. Displayed values may be out of date. <button className="underline" onClick={()=>reloadDetail()}>Retry record details</button></div>}
     <div className="border-b divider px-4 py-3"><div className="flex flex-wrap items-center gap-2"><StatusPill status={displayRow?.status}/><Badge tone="slate">{displayRow?.number}</Badge>{row?.projectId&&<span className="text-xs muted">Linked to a project</span>}
-      {row?.sourceResource&&row?.sourceId&&relatedGroups.some((g:any)=>g.resource===row.sourceResource&&g.items.some((it:any)=>it.id===row.sourceId))&&<Link href={row.sourceResource==='projects'?`/${org}/projects/${encodeURIComponent(row.sourceId)}`:`/${org}/m/${row.sourceResource}?open=${encodeURIComponent(row.sourceId)}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">Created from {row.sourceLabel||row.sourceNumber||row.sourceResource} →</Link>}
+      {row?.sourceResource&&row?.sourceId&&relatedGroups.some((g:any)=>g.resource===row.sourceResource&&g.items.some((it:any)=>it.id===row.sourceId))&&<Link href={row.sourceResource==='projects'?`/${org}/projects/${encodeURIComponent(row.sourceId)}`:`/${org}/m/${row.sourceResource}?open=${encodeURIComponent(row.sourceId)}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">Created from {row.sourceLabel||row.sourceNumber||row.sourceResource} →</Link>}
     </div></div>
     {canPreview&&canEdit&&<SentHistory org={org} resource={def.id} id={row.id}/>}
     <div id="record-fields" className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
       {fields.filter(f=>f.key!=='status').map(f=><div key={f.key} className={f.wide||f.type==='textarea'||f.type==='items'?'sm:col-span-2':''}>
-        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide muted">{f.label}</p><div className="text-sm text-ink-800 dark:text-slate-200">{display(f,displayRow?.[f.key])}</div>
+        <p className="mb-1 text-xs font-semibold uppercase tracking-wide muted">{f.label}</p><div className="text-sm text-ink-800 dark:text-slate-200">{display(f,displayRow?.[f.key])}</div>
       </div>)}
     </div>
     {def.id==='payments' && String((data?.row||row)?.direction||'').toUpperCase()==='RECEIPT' && <ReceiptAllocations org={org} row={data?.row||row} canEdit={canEdit}/>}
@@ -136,18 +136,18 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
         <Badge tone="slate">{relatedError||metaError?'Unavailable':!related||!meta?'Loading…':`${relatedGroups.reduce((n:number,g:any)=>n+g.items.length,0)} shown across modules`}</Badge></div>
       {showWallet&&<div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/50">
         <span className="flex h-8 w-8 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-900"><Icon name="CreditCard" size={16}/></span>
-        <div className="min-w-0 flex-1"><p className="text-[11px] font-semibold uppercase tracking-wider muted">Client wallet</p><p className="text-sm font-semibold tabular-nums">{related.wallet.balance!==null?formatMoney(related.wallet.balance,related.wallet.currency):`${formatMoney(related.wallet.fundedToProjects,related.wallet.currency)} funded to this project`}</p></div>
+        <div className="min-w-0 flex-1"><p className="text-xs font-semibold uppercase tracking-wider muted">Client wallet</p><p className="text-sm font-semibold tabular-nums">{related.wallet.balance!==null?formatMoney(related.wallet.balance,related.wallet.currency):`${formatMoney(related.wallet.fundedToProjects,related.wallet.currency)} funded to this project`}</p></div>
         <Link href={`/${org}${related.wallet.href}`} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Open wallet →</Link></div>}
       {relatedError||metaError?<p role="alert" className="text-sm">Linked records could not be loaded. <button className="underline" onClick={()=>{reloadRelated();qc.invalidateQueries({queryKey:['meta',org]});}}>Retry linked records</button></p>:!related||!meta?<Skeleton className="h-14"/>:!relatedGroups.length?<p className="rounded-md border divider bg-slate-50 p-4 text-center text-xs muted dark:bg-ink-950/50">No accessible linked records found.</p>:
         <div className="space-y-2.5">{relatedGroups.map((g:any)=><div key={g.resource} className="rounded-lg border divider p-3">
           <div className="mb-2 flex items-center gap-2"><Icon name={g.icon||'FileText'} size={14} className="muted"/><p className="text-xs font-semibold">{g.label}</p><Badge tone="slate">{g.items.length}</Badge></div>
-          <div className="flex flex-wrap gap-1.5">{g.items.map((it:any)=><Link key={it.id} href={`/${org}${it.href}`} className="max-w-[220px] truncate rounded border divider px-2 py-1 text-[11px] text-ink-700 hover:bg-brand-50 hover:text-brand-700 dark:bg-ink-800 dark:text-slate-300">{it.title||it.number}</Link>)}</div></div>)}</div>}
+          <div className="flex flex-wrap gap-1.5">{g.items.map((it:any)=><Link key={it.id} href={`/${org}${it.href}`} className="max-w-[220px] truncate rounded border divider px-2 py-1 text-xs text-ink-700 hover:bg-brand-50 hover:text-brand-700 dark:bg-ink-800 dark:text-slate-300">{it.title||it.number}</Link>)}</div></div>)}</div>}
     </div>
     <div className="border-t divider px-4 py-4">
       <div className="mb-3 flex items-center gap-2"><Icon name="MessageSquare" size={16} className="text-slate-400"/><h3 className="text-sm font-semibold">Comments & activity</h3></div>
       {isLoading?<div className="space-y-2"><Skeleton className="h-12"/><Skeleton className="h-12"/></div>:
         (data?.comments||[]).length===0?<p className="rounded-md border divider bg-slate-50 p-4 text-center text-xs muted dark:bg-ink-950/50">No comments yet. Start the conversation.</p>:
-        <div className="space-y-3">{(data?.comments||[]).map((c:any)=><div key={c.id} className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-200 text-[10px] font-semibold text-ink-700 dark:bg-ink-700 dark:text-slate-200">{c.authorName.split(' ').map((w:string)=>w[0]).slice(0,2).join('')}</span><div className="min-w-0 flex-1 rounded-md border divider bg-slate-50 p-2.5 dark:bg-ink-950/50"><p className="text-xs font-semibold">{c.authorName}<span className="ml-2 font-normal muted">{date(c.createdAt)}</span></p><p className="mt-1 text-xs text-ink-700 dark:text-slate-300">{c.body}</p></div></div>)}</div>}
+        <div className="space-y-3">{(data?.comments||[]).map((c:any)=><div key={c.id} className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-200 text-xs font-semibold text-ink-700 dark:bg-ink-700 dark:text-slate-200">{c.authorName.split(' ').map((w:string)=>w[0]).slice(0,2).join('')}</span><div className="min-w-0 flex-1 rounded-md border divider bg-slate-50 p-2.5 dark:bg-ink-950/50"><p className="text-xs font-semibold">{c.authorName}<span className="ml-2 font-normal muted">{date(c.createdAt)}</span></p><p className="mt-1 text-xs text-ink-700 dark:text-slate-300">{c.body}</p></div></div>)}</div>}
       <div className="mt-4 flex gap-2"><input className="input" value={comment} onChange={e=>setComment(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addComment();}} placeholder="Write a comment…"/><Button variant="primary" size="sm" loading={sending} onClick={addComment} icon="Send">Post</Button></div>
     </div>
     <div className="border-t divider px-4 py-4">
@@ -167,7 +167,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
           >
             <div className="flex items-center gap-3 p-2.5">
               {cur.mime?.startsWith('image/')?<img src={orgApi(org,`files/${cur.id}`)} alt={cur.fileName} className="h-9 w-9 shrink-0 rounded object-cover"/>:<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-ink-500 dark:bg-ink-800"><Icon name={cur.mime?.includes('pdf')?'FileText':'FileImage'} size={16}/></span>}
-              <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-xs font-medium">{cur.fileName}</p><Badge tone="green">{cur.revisionLabel||'Rev A'}</Badge></div><p className="truncate text-[11px] muted">{Math.max(1,Math.round(cur.size/1024))} KB · {cur.uploadedByName} · {date(cur.createdAt)}{cur.note?` · ${cur.note}`:''}</p></div>
+              <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-xs font-medium">{cur.fileName}</p><Badge tone="green">{cur.revisionLabel||'Rev A'}</Badge></div><p className="truncate text-xs muted">{Math.max(1,Math.round(cur.size/1024))} KB · {cur.uploadedByName} · {date(cur.createdAt)}{cur.note?` · ${cur.note}`:''}</p></div>
               <a href={orgApi(org,`files/${cur.id}`)} target="_blank" rel="noreferrer"><Button size="sm" variant="ghost" icon="Download">Open</Button></a>
               {older.length>0&&<button onClick={()=>setExpanded(v=>({...v,[g.key]:!v[g.key]}))} className="btn-outline btn-sm"><Icon name="History" size={13}/>{g.items.length} rev<Icon name={expanded[g.key]?'ChevronUp':'ChevronDown'} size={12}/></button>}
               {canRemove&&<button onClick={()=>removeFile(cur.id,cur.fileName)} className="rounded-md p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Remove"><Lucide.Trash2 size={14}/></button>}
@@ -177,8 +177,8 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
               <label className="btn-outline btn-sm cursor-pointer whitespace-nowrap"><Icon name="GitBranch" size={13}/>New revision<input type="file" className="hidden" disabled={uploading} onChange={e=>handleRevisionUpload(e,cur,g.key)}/></label>
             </div>}
             {expanded[g.key]&&older.length>0&&<div className="space-y-1.5 border-t divider bg-slate-50 px-3 py-2 dark:bg-ink-950/50">
-              <p className="text-[10px] font-semibold uppercase tracking-wide muted">Revision history · superseded</p>
-              {older.map((o:any)=><div key={o.id} className="flex items-center gap-2 text-[11px]"><Badge tone="slate">{o.revisionLabel}</Badge><span className="min-w-0 flex-1 truncate">{o.note||o.fileName}</span><span className="hidden muted sm:inline">{o.uploadedByName} · {date(o.createdAt)}</span><a href={orgApi(org,`files/${o.id}`)} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">Open</a>{canRemove&&<button onClick={()=>removeFile(o.id,o.fileName)} className="text-red-500" title="Remove"><Lucide.Trash2 size={12}/></button>}</div>)}
+              <p className="text-xs font-semibold uppercase tracking-wide muted">Revision history · superseded</p>
+              {older.map((o:any)=><div key={o.id} className="flex items-center gap-2 text-xs"><Badge tone="slate">{o.revisionLabel}</Badge><span className="min-w-0 flex-1 truncate">{o.note||o.fileName}</span><span className="hidden muted sm:inline">{o.uploadedByName} · {date(o.createdAt)}</span><a href={orgApi(org,`files/${o.id}`)} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">Open</a>{canRemove&&<button onClick={()=>removeFile(o.id,o.fileName)} className="text-red-500" title="Remove"><Lucide.Trash2 size={12}/></button>}</div>)}
             </div>}
           </div>;
         })}</div>}
@@ -192,7 +192,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const sendButton = canSend&&<Button size="sm" variant="primary" icon="Send" onClick={()=>setSendOpen(true)}>Email to client</Button>;
   const sendFlow = canSend&&<SendDocument org={org} resource={def.id as 'estimates'|'arInvoices'} row={displayRow} open={sendOpen} onClose={()=>setSendOpen(false)} onEdit={onEdit}/>;
   const downloadLink = <a href={pdfHref} download><Button size="sm" icon="FileDown">Download PDF</Button></a>;
-  const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-[11px] muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
+  const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-xs muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
   const inlineActions = <div className="flex flex-wrap gap-2">
     {convertButton}
     {previewButton}

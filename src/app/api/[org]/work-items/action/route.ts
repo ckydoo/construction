@@ -1,5 +1,6 @@
 /* Execute one explicit My-work action. The action id — not an arbitrary status
  * from the client — decides the next state, so the UI cannot skip approvals. */
+import { statusLabel } from '@/lib/labels';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
@@ -59,7 +60,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ org: st
   const fingerprint = createHash('sha256').update(`${src.status}|${action.to}|${resource}|${id}|${note}`).digest('hex').slice(0, 20);
   await notifyUsersByCategory(a.orgId, recipients, category,
     `${action.label}: ${src.number || resource}`,
-    `${label} moved to ${action.to}${note ? ` — ${note}` : ''}`,
+    `${label} moved to ${statusLabel(action.to).toLowerCase()}${note ? ` — ${note}` : ''}`,
     'SUCCESS', `/m/${resource}?open=${encodeURIComponent(id)}`, `workflow-action:${fingerprint}`);
 
   return NextResponse.json({ ok: true, row: result.row, action: { id: action.id, label: action.label, to: action.to } });

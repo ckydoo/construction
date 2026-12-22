@@ -71,8 +71,8 @@ export default function PlatformAdmin({ actorEmail, actorName }: { actorEmail: s
             <Logo variant="lockup" light className="h-6 w-auto" title={BRAND.name} />
             <span className="hidden h-5 w-px bg-white/15 sm:block" />
             <div className="hidden sm:block">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-300">Platform owner</p>
-              <p className="text-[11px] text-slate-400">Signed in as {actorName || actorEmail}</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-300">Platform owner</p>
+              <p className="text-xs text-slate-400">Signed in as {actorName || actorEmail}</p>
             </div>
           </div>
           <Link href="/" className="rounded-md border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/5">Back to myla.co.zw</Link>
@@ -137,7 +137,7 @@ export default function PlatformAdmin({ actorEmail, actorName }: { actorEmail: s
                   ['Gateway', settings?.active_gateway],
                   ['Pricing model', settings?.pricing_model],
                 ].map(([label, value]) => (
-                  <div key={String(label)}><p className="text-[10px] font-semibold uppercase tracking-wide muted">{label}</p><p className="mt-1 font-mono text-[12px] text-ink-900 dark:text-slate-100">{value === undefined || value === null || value === '' ? '—' : String(value)}</p></div>
+                  <div key={String(label)}><p className="text-xs font-semibold uppercase tracking-wide muted">{label}</p><p className="mt-1 font-mono text-[12px] text-ink-900 dark:text-slate-100">{value === undefined || value === null || value === '' ? '—' : String(value)}</p></div>
                 ))}
               </div>
             </Card>
@@ -149,8 +149,8 @@ export default function PlatformAdmin({ actorEmail, actorName }: { actorEmail: s
                 {admins.map((adm) => (
                   <div key={adm.user_id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-600 text-[11px] font-semibold text-white">{String(adm.email || '?').slice(0, 2).toUpperCase()}</div>
-                      <div><p className="text-xs font-medium text-ink-900 dark:text-slate-100">{adm.email}</p><p className="text-[10px] muted">Added {adm.created_at ? dateShort(adm.created_at) : '—'}{adm.revoked_at ? ` · revoked ${dateShort(adm.revoked_at)}` : ''}</p></div>
+                      <div className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-600 text-xs font-semibold text-white">{String(adm.email || '?').slice(0, 2).toUpperCase()}</div>
+                      <div><p className="text-xs font-medium text-ink-900 dark:text-slate-100">{adm.email}</p><p className="text-xs muted">Added {adm.created_at ? dateShort(adm.created_at) : '—'}{adm.revoked_at ? ` · revoked ${dateShort(adm.revoked_at)}` : ''}</p></div>
                     </div>
                     <Badge tone={adm.revoked_at ? 'slate' : 'green'}>{adm.revoked_at ? 'Revoked' : 'Active'}</Badge>
                   </div>
@@ -169,22 +169,22 @@ export default function PlatformAdmin({ actorEmail, actorName }: { actorEmail: s
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge tone={row.action === 'DELETE' ? 'red' : row.action === 'INSERT' ? 'green' : 'blue'}>{row.action}</Badge>
-                          <code className="font-mono text-[11px] text-ink-700 dark:text-slate-300">{row.table_name}</code>
-                          {row.note && <span className="text-[10px] muted">“{row.note}”</span>}
+                          <code className="font-mono text-xs text-ink-700 dark:text-slate-300">{row.table_name}</code>
+                          {row.note && <span className="text-xs muted">“{row.note}”</span>}
                         </div>
                         {diffs.length > 0 && (
-                          <p className="mt-1.5 text-[11px] muted">
+                          <p className="mt-1.5 text-xs muted">
                             {diffs.map((d) => <span key={d.key} className="mr-3"><code className="font-mono">{d.key}</code>: {d.from} → {d.to}</span>)}
                           </p>
                         )}
                       </div>
-                      <p className="shrink-0 text-[10px] muted">{row.changed_at ? date(row.changed_at) : ''}</p>
+                      <p className="shrink-0 text-xs muted">{row.changed_at ? date(row.changed_at) : ''}</p>
                     </div>
                   );
                 })}
               </div>
             </Card>
-            <p className="pb-6 text-center text-[11px] muted">Every change on this page is written to the immutable platform audit trail. Credentials never belong in this page or its API.</p>
+            <p className="pb-6 text-center text-xs muted">Every change on this page is written to the immutable platform audit trail. Credentials never belong in this page or its API.</p>
           </>
         )}
       </main>

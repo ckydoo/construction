@@ -188,16 +188,41 @@ async function uploadSamplePdfs(
   return rows.length;
 }
 
+export class OwnRecordsError extends Error {
+  constructor() { super('This company already has its own records, so the sample records were not loaded.'); }
+}
+
 export async function seedBusinessData(
   client: SupabaseClient,
   orgId: string,
   userId: string,
   actorName: string,
   bucket = DEFAULT_BUCKET,
+  /** Only for the command-line reset of the demo company. */
+  replaceOwnRecords = false,
+) {
+  // Loading starts by clearing the company, so stop first if anything in it
+  // was added by a person. Sample records are the ones named <company>_<key>.
+  if (!replaceOwnRecords) {
+    const { count, error } = await client.from('records').select('id', { count: 'exact', head: true })
+      .eq('organization_id', orgId).not('id', 'like', `${orgId}\\_%`);
+    if (error) throw new Error(`check records: ${error.message}`);
+    if (count) throw new OwnRecordsError();
+  }
+  await clearBusinessData(client, orgId, bucket);
+  try {
+    return await insertSampleData(client, orgId, userId, actorName, bucket);
+  } catch (e) {
+    // Never leave half a sample company behind.
+    await clearBusinessData(client, orgId, bucket);
+    throw e;
+  }
+}
+
+async function insertSampleData(
+  client: SupabaseClient, orgId: string, userId: string, actorName: string, bucket: string,
 ) {
   const demo = buildDemo(orgId);
-  await clearBusinessData(client, orgId, bucket);
-
   const records = demo.records.map((r) => toDb({
     ...r, organizationId: orgId, createdById: userId, deletedAt: null,
   }));

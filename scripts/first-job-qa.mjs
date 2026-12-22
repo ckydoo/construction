@@ -133,7 +133,7 @@ if (goodTaskId) {
 
 // ── 8. R6-03: no silent CLOSED; reviewed close-out enforced ──
 const rawClose = await app(`/api/${slug}/records/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify({ status: 'CLOSED' }) });
-check('raw PATCH to CLOSED rejected with 409 + close-out guidance', rawClose.res.status === 409 && String(rawClose.body.error || '').includes('Close project'), `status ${rawClose.res.status} ${rawClose.body.error || ''}`);
+check('raw PATCH to CLOSED rejected with 409 + close-out guidance', rawClose.res.status === 409 && String(rawClose.body.error || '').includes('Close job'), `status ${rawClose.res.status} ${rawClose.body.error || ''}`);
 const noAck = await app(`/api/${slug}/projects/${projectId}/close`, { method: 'POST', body: JSON.stringify({ closureType: 'COMPLETION', note: 'QA close-out test' }) });
 check('close without acknowledgement refused (422)', noAck.res.status === 422 && noAck.body.requiresAcknowledgement === true, `status ${noAck.res.status} ${noAck.body.error || ''}`);
 const ack = await app(`/api/${slug}/projects/${projectId}/close`, { method: 'POST', body: JSON.stringify({ closureType: 'COMPLETION', note: 'QA close-out test — job complete', acknowledged: true }) });

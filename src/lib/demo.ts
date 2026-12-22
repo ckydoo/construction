@@ -186,7 +186,7 @@ export function buildDemo(orgId:string) {
     add('estimates',`est-${i+1}`,{ name:`Estimate – ${leadNames[i]}`, clientId:`${orgId}_cli-${i+1}`, leadId:`${orgId}_lead-${i+1}`,
       workType:pick(['Commercial building','Industrial plant','Civil / roads']), labourCost:labour, materialCost:material, plantCost:plant, subcontractCost:sub,
       overheads:oh, markup, total:Math.round((labour+material+plant+sub+oh)*(1+markup/100)), revision:ri(0,3),
-      submittedDate:off(-ri(10,150)), currency:'USD', scope:'Full build-up including preliminaries, contingencies and VAT excl.',
+      submittedDate:off(-ri(10,150)), validUntil:off(30), submissionReviewed:true, currency:'USD', scope:'Full build-up including preliminaries, contingencies and VAT excl.',
       status:pick(['DRAFT','INTERNAL_REVIEW','SUBMITTED','AWARDED']),
     });
     add('bids',`bid-${i+1}`,{ name:`Tender – ${leadNames[i]}`, clientId:`${orgId}_cli-${i+1}`, tenderNo:`T/${2026}/${ri(100,999)}`,
@@ -207,9 +207,10 @@ export function buildDemo(orgId:string) {
   for(let i=0;i<12;i++) add('changeOrders',`co-${i+1}`,{
     name:`${pick(['Additional reinforced concrete to Level 3','Revised electrical containment route','Extended piling depth','Additional fire sprinkler zone','Rock excavation in cut area','Revised stormwater outfall','Additional cable trench length','Client-requested finish upgrade'])}`,
     projectId:`${orgId}_prj-${(i%3)+1}`, reference:`VO-${String(i+1).padStart(3,'0')}`, reason:pick(coReasons),
-    amount:money(8000,480000), timeExtension:pick([0,0,7,14,21]), submittedDate:off(-ri(5,120)), decisionDate:i%3===0?off(-ri(1,30)):null,
-    requestedBy:`${orgId}_con-${ri(1,10)}`, approvedBy:`${orgId}_emp-2`, justification:'Instruction issued by the Engineer; supported by measured quantities.',
-    status:pick(['DRAFT','SUBMITTED','UNDER_REVIEW','APPROVED','REJECTED','INCLUDED_IN_CERT']),
+    amount:money(8000,480000), timeExtension:pick([0,0,7,14,21]), submittedDate:off(-ri(5,120)), 
+    requestedBy:`${orgId}_con-${ri(1,10)}`, justification:'Instruction issued by the Engineer; supported by measured quantities.',
+    // Only a signed-in person can approve, so sample variations stop before approval.
+    status:pick(['DRAFT','SUBMITTED','UNDER_REVIEW','SUBMITTED','REJECTED','UNDER_REVIEW']),
   });
   const rfiSubjects=['Clarification of foundation reinforcement','Confirm floor finish specification','Structural opening size at Grid C/4','Cable routing conflict with ductwork','Waterproofing membrane detail','Confirm transformer location','Fire rating of partition Type P2','Revised door schedule','Concrete cover to retaining wall','Alignment of stormwater line','Clarify weld procedure spec','Access chamber cover class'];
   for(let i=0;i<18;i++) add('rfis',`rfi-${i+1}`,{
@@ -303,8 +304,10 @@ export function buildDemo(orgId:string) {
     const reg=ri(38,48), ot=ri(0,12);
     add('timesheets',`ts-${i+1}`,{ name:`Week ${Math.floor(i/4)+1} – ${names[i%names.length].split(' ')[0]}`, employeeId:`${orgId}_emp-${(i%42)+1}`,
       projectId:`${orgId}_prj-${(i%3)+1}`, weekStart:off(-7*Math.floor(i/4)-7), weekEnd:off(-7*Math.floor(i/4)-1),
-      regularHours:reg, overtimeHours:ot, totalHours:reg+ot, labourCost:(reg+ot)*ri(4,11), approvedBy:`${orgId}_emp-2`,
-      notes:'Site hours verified by foreman.', status:pick(['APPROVED','APPROVED','SUBMITTED','POSTED']),
+      regularHours:reg, overtimeHours:ot, totalHours:reg+ot, labourCost:(reg+ot)*ri(4,11),
+      notes:'Site hours checked by foreman.',
+      // Only a signed-in person can approve, so these wait for the owner to try it.
+      status:pick(['SUBMITTED','SUBMITTED','SUBMITTED','DRAFT']),
     });
   }
   for(let i=0;i<8;i++) add('leaveRequests',`lv-${i+1}`,{
@@ -426,11 +429,12 @@ export function buildDemo(orgId:string) {
   }
   for(let i=0;i<16;i++){
     const net=money(2500,320000), vat=Math.round(net*0.15);
+    const billStatus=pick(['DRAFT','ISSUED','ISSUED','PARTIALLY_PAID','PAID','OVERDUE']);
     add('apBills',`bill-${i+1}`,{ name:`${pick(['Cement supply','Steel delivery','Plant hire','Electrical materials','Diesel','Subcontract certificate','Transport'])} – ${vendorNames[i%12].slice(0,20)}`,
       projectId:`${orgId}_prj-${(i%3)+1}`, vendorId:`${orgId}_ven-${(i%12)+1}`, purchaseOrderId:`${orgId}_po-${(i%16)+1}`,
       vendorInvoiceNo:`VI-${ri(10000,99999)}`, billDate:off(-ri(3,180)), dueDate:off(ri(-40,50)),
-      amount:net, vatAmount:vat, total:net+vat, amountPaid:i%3===0?net+vat:0, currency:'USD',
-      status:pick(['DRAFT','ISSUED','ISSUED','PARTIALLY_PAID','PAID','OVERDUE']),
+      amount:net, vatAmount:vat, total:net+vat, amountPaid:billStatus==='PAID'?net+vat:billStatus==='PARTIALLY_PAID'?Math.round((net+vat)/2):0, currency:'USD',
+      status:billStatus,
     });
   }
   for(let i=0;i<14;i++) add('payments',`pym-${i+1}`,{

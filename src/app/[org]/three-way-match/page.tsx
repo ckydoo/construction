@@ -78,8 +78,8 @@ export default function ThreeWayMatchPage() {
   const orphanRow = (doc: OrphanDoc) => <div key={doc.id} className="flex flex-wrap items-start gap-3 border-b divider px-3.5 py-2.5 last:border-b-0">
     <Badge tone={doc.tone}>{doc.type === 'BILL' ? 'Bill' : 'Delivery'}</Badge>
     <div className="min-w-0 flex-1"><Link href={doc.href} className="text-xs font-semibold hover:text-brand-700 hover:underline dark:hover:text-brand-300">{[doc.number, doc.title].filter(Boolean).join(' · ')}</Link>
-      <p className="mt-0.5 text-[10px] muted">{doc.reason} · {doc.vendorName || 'No supplier'}{doc.projectName ? ` · ${doc.projectName}` : ''}{doc.amount !== null ? ` · ${fmt(doc.amount, true)}` : ''}</p></div>
-    <Link href={doc.href} className="text-[11px] font-medium text-brand-600 hover:underline dark:text-brand-300">Open →</Link>
+      <p className="mt-0.5 text-xs muted">{doc.reason} · {doc.vendorName || 'No supplier'}{doc.projectName ? ` · ${doc.projectName}` : ''}{doc.amount !== null ? ` · ${fmt(doc.amount, true)}` : ''}</p></div>
+    <Link href={doc.href} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Open →</Link>
   </div>;
 
   if ((error as any)?.status === 403) return <Card><EmptyState icon="Lock" title="This page isn’t available" description="Your access does not include this page. Choose another section from the menu."/></Card>;
@@ -88,7 +88,7 @@ export default function ThreeWayMatchPage() {
       <div>
         <h1 className="heading">Three-way match</h1>
         <p className="caption mt-1">Order ↔ delivery ↔ supplier bill: what can be paid, what must be held, and which documents are not linked — in {base}, your workspace base currency.</p>
-        <p className="mt-1 text-[11px] muted">Read-only. Manual rates from Settings → Currencies. Reports, PDFs, CSV exports and saved records keep their original currency; your personal display currency does not change this cockpit.</p>
+        <p className="mt-1 text-xs muted">Read-only. Manual rates from Settings → Currencies. Reports, PDFs, CSV exports and saved records keep their original currency; your personal display currency does not change this cockpit.</p>
       </div>
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon" onClick={() => refetch()} title="Refresh"><Icon name="RefreshCw" size={16} className={isFetching ? 'animate-spin' : ''}/></Button>
@@ -105,7 +105,7 @@ export default function ThreeWayMatchPage() {
     <div data-testid="three-way-summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {isLoading ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-24"/>) : cards.map(c => <Card key={c.label} className="flex items-start gap-3 p-3.5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:bg-ink-800 dark:text-slate-300"><Icon name={c.icon} size={17}/></span>
-        <div className="min-w-0 flex-1"><p className="text-[11px] font-semibold uppercase tracking-wide muted">{c.label}</p><p className="mt-1 truncate text-[20px] font-semibold tabular-nums">{c.value}</p><p className="mt-0.5 truncate text-[11px] muted">{c.sub}</p></div>
+        <div className="min-w-0 flex-1"><p className="text-xs font-semibold uppercase tracking-wide muted">{c.label}</p><p className="mt-1 truncate text-[20px] font-semibold tabular-nums">{c.value}</p><p className="mt-0.5 truncate text-xs muted">{c.sub}</p></div>
         <Badge tone={c.tone}>{c.tone === 'red' ? 'Hold' : c.tone === 'amber' ? 'Check' : c.tone === 'green' ? 'Clear' : 'Base'}</Badge>
       </Card>)}
     </div>
@@ -116,10 +116,10 @@ export default function ThreeWayMatchPage() {
           : exceptions.length ? <div className="divide-y divider">{exceptions.map(g => <div key={g.id} className="flex flex-wrap items-start gap-3 p-3.5">
             <Badge tone={g.tone}>{g.statusLabel}</Badge>
             <div className="min-w-0 flex-1"><Link href={g.href} className="text-sm font-semibold hover:text-brand-700 hover:underline dark:hover:text-brand-300">{g.poNumber} · {g.poTitle}</Link>
-              <p className="mt-0.5 text-[11px] muted">{g.vendorName || 'No supplier'}{g.projectName ? ` · ${g.projectName}` : ''} · order {fmt(g.orderValue, true)} · billed {fmt(g.billedAmount, true)} · variance {fmtSigned(g.priceVariance, true)}</p>
+              <p className="mt-0.5 text-xs muted">{g.vendorName || 'No supplier'}{g.projectName ? ` · ${g.projectName}` : ''} · order {fmt(g.orderValue, true)} · billed {fmt(g.billedAmount, true)} · variance {fmtSigned(g.priceVariance, true)}</p>
               <p className="mt-1 text-xs font-medium text-ink-700 dark:text-slate-200">{g.recommendation}</p>
               <div className="mt-2 flex flex-wrap gap-1">{g.flags.map(flag => <Badge key={flag} tone={flagTone(flag)}>{flag}</Badge>)}</div></div>
-            <Link href={g.href} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">Open order →</Link>
+            <Link href={g.href} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Open order →</Link>
           </div>)}</div>
             : <div className="p-4"><EmptyState compact icon="CheckCircle2" title="No payment holds" description="Every order in view is matched or still awaiting documents."/></div>}</div>
     </Card>
@@ -128,8 +128,8 @@ export default function ThreeWayMatchPage() {
       <div data-testid="three-way-orphans"><CardHead title="Documents without a purchase order" subtitle="Bills and delivery notes that cannot be three-way matched until they are linked" action={<Badge tone={orphanBills.length + orphanReceipts.length ? 'red' : 'green'}>{orphanBills.length + orphanReceipts.length} unlinked</Badge>}/>
         {isLoading ? <div className="space-y-2 p-4">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10"/>)}</div>
           : orphanBills.length + orphanReceipts.length ? <div className="grid gap-px divider bg-slate-200 sm:grid-cols-2 dark:bg-ink-800">
-            <div className="bg-white dark:bg-ink-900"><p className="border-b divider px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide muted">Supplier bills</p>{orphanBills.length ? orphanBills.map(orphanRow) : <p className="px-3.5 py-3 text-xs muted">None.</p>}</div>
-            <div className="bg-white dark:bg-ink-900"><p className="border-b divider px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide muted">Delivery notes</p>{orphanReceipts.length ? orphanReceipts.map(orphanRow) : <p className="px-3.5 py-3 text-xs muted">None.</p>}</div>
+            <div className="bg-white dark:bg-ink-900"><p className="border-b divider px-3.5 py-2 text-xs font-semibold uppercase tracking-wide muted">Supplier bills</p>{orphanBills.length ? orphanBills.map(orphanRow) : <p className="px-3.5 py-3 text-xs muted">None.</p>}</div>
+            <div className="bg-white dark:bg-ink-900"><p className="border-b divider px-3.5 py-2 text-xs font-semibold uppercase tracking-wide muted">Delivery notes</p>{orphanReceipts.length ? orphanReceipts.map(orphanRow) : <p className="px-3.5 py-3 text-xs muted">None.</p>}</div>
           </div> : <div className="p-4"><EmptyState compact icon="Link2" title="All documents are linked" description="Every bill and delivery note points to a purchase order in this workspace."/></div>}</div>
     </Card>
 
@@ -150,16 +150,16 @@ export default function ThreeWayMatchPage() {
       {isLoading ? <div className="space-y-2 p-4">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10"/>)}</div>
         : filtered.length === 0 ? <div className="p-4"><EmptyState icon="ClipboardCheck" title="No orders match this view" description="Try another filter, or open the purchase order register." action={<Link href={`/${org}/m/purchaseOrders`}><Button icon="ClipboardList">Open orders</Button></Link>}/></div>
           : <div className="overflow-x-auto"><table className="w-full min-w-[1180px] text-xs">
-            <thead className="border-b divider bg-slate-50 text-[10px] font-semibold uppercase tracking-wide muted dark:bg-ink-900/60"><tr>
+            <thead className="border-b divider bg-slate-50 text-xs font-semibold uppercase tracking-wide muted dark:bg-ink-900/60"><tr>
               <th className="px-3 py-2.5 text-left">Order</th><th className="px-3 py-2.5 text-left">Supplier / job</th><th className="px-3 py-2.5 text-left">Stage</th>
               <th className="px-3 py-2.5 text-left">Status</th><th className="px-3 py-2.5 text-right">Order value</th><th className="px-3 py-2.5 text-right">Delivered</th>
               <th className="px-3 py-2.5 text-right">Billed</th><th className="px-3 py-2.5 text-right">Paid</th><th className="px-3 py-2.5 text-right">Variance</th>
               <th className="px-3 py-2.5 text-right">Variance %</th><th className="px-3 py-2.5 text-left">Exceptions</th><th className="px-3 py-2.5 text-left">Next step</th>
             </tr></thead>
             <tbody className="divide-y divider">{filtered.map(g => <tr key={g.id} data-testid="three-way-row" className="hover:bg-slate-50 dark:hover:bg-ink-800/40">
-              <td className="px-3 py-2.5"><Link href={g.href} className="font-semibold text-ink-900 hover:text-brand-700 hover:underline dark:text-white dark:hover:text-brand-300">{g.poNumber || g.poTitle}</Link><p className="mt-0.5 max-w-[220px] truncate text-[10px] muted">{g.poTitle}</p><p className="mt-0.5 text-[10px] muted">{g.documents.filter(d => d.type !== 'ORDER').map(d => d.number || d.type).join(' · ') || 'No linked documents'}</p></td>
-              <td className="px-3 py-2.5"><p className="font-medium">{g.vendorName || 'No supplier'}</p><p className="mt-0.5 text-[10px] muted">{g.projectName || 'No job'}</p></td>
-              <td className="px-3 py-2.5"><Badge tone={g.stage === 3 ? 'green' : g.stage === 2 ? 'amber' : 'slate'}>{g.stage === 3 ? '3-way' : g.stage === 2 ? '2-way' : '1-way'}</Badge><p className="mt-1 text-[10px] muted">{g.receiptCount} delivery · {g.billCount} bill</p></td>
+              <td className="px-3 py-2.5"><Link href={g.href} className="font-semibold text-ink-900 hover:text-brand-700 hover:underline dark:text-white dark:hover:text-brand-300">{g.poNumber || g.poTitle}</Link><p className="mt-0.5 max-w-[220px] truncate text-xs muted">{g.poTitle}</p><p className="mt-0.5 text-xs muted">{g.documents.filter(d => d.type !== 'ORDER').map(d => d.number || d.type).join(' · ') || 'No linked documents'}</p></td>
+              <td className="px-3 py-2.5"><p className="font-medium">{g.vendorName || 'No supplier'}</p><p className="mt-0.5 text-xs muted">{g.projectName || 'No job'}</p></td>
+              <td className="px-3 py-2.5"><Badge tone={g.stage === 3 ? 'green' : g.stage === 2 ? 'amber' : 'slate'}>{g.stage === 3 ? '3-way' : g.stage === 2 ? '2-way' : '1-way'}</Badge><p className="mt-1 text-xs muted">{g.receiptCount} delivery · {g.billCount} bill</p></td>
               <td className="px-3 py-2.5"><StatusPill status={g.poStatus}/><div className="mt-1"><Badge tone={g.tone}>{g.statusLabel}</Badge></div></td>
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(g.orderValue, true)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{g.receivedQty !== null ? `${num(g.receivedQty)} / ${num(g.orderedQty)} qty` : `${g.receiptCount} note${g.receiptCount === 1 ? '' : 's'}`}</td>
@@ -168,7 +168,7 @@ export default function ThreeWayMatchPage() {
               <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${g.priceVariance > 0 ? 'text-red-600 dark:text-red-300' : g.priceVariance < 0 ? 'text-amber-600 dark:text-amber-300' : ''}`}>{fmtSigned(g.priceVariance, true)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{num(g.variancePct, 1)}%</td>
               <td className="px-3 py-2.5"><div className="flex max-w-[260px] flex-wrap gap-1">{g.flags.length ? g.flags.slice(0, 3).map(flag => <Badge key={flag} tone={flagTone(flag)}>{flag}</Badge>) : <Badge tone="green">Within tolerance</Badge>}{g.flags.length > 3 && <Badge tone="slate">+{g.flags.length - 3}</Badge>}</div></td>
-              <td className="px-3 py-2.5"><p className="max-w-[260px] text-[11px] leading-relaxed">{g.recommendation}</p>{g.missingRates.length > 0 && <p className="mt-1 text-[10px] muted">Missing rate: {g.missingRates.join(', ')}</p>}</td>
+              <td className="px-3 py-2.5"><p className="max-w-[260px] text-xs leading-relaxed">{g.recommendation}</p>{g.missingRates.length > 0 && <p className="mt-1 text-xs muted">Missing rate: {g.missingRates.join(', ')}</p>}</td>
             </tr>)}</tbody>
           </table></div>}
     </Card>
@@ -187,7 +187,7 @@ export default function ThreeWayMatchPage() {
           ['Quantity check', 'Line quantities are parsed from the order and delivery item summaries when present. Missing quantities are flagged as data-quality gaps, not silently accepted.'],
           ['Currency conversion', 'Order and bill amounts are converted to the workspace base currency with manual Settings rates. Missing rates are surfaced instead of guessed.'],
           ['Module access', 'The cockpit includes only registers you can read. Both Ordering & deliveries and Money & accounts must be enabled for the three-way match to open.'],
-        ].map(([title, body]) => <div key={title} className="bg-white p-3.5 dark:bg-ink-900"><p className="text-xs font-semibold">{title}</p><p className="mt-1 text-[11px] leading-relaxed muted">{body}</p></div>)}
+        ].map(([title, body]) => <div key={title} className="bg-white p-3.5 dark:bg-ink-900"><p className="text-xs font-semibold">{title}</p><p className="mt-1 text-xs leading-relaxed muted">{body}</p></div>)}
       </div>}
     </Card>
   </div>;

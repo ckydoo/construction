@@ -305,7 +305,7 @@ export function validateWorkflowTransition(resource: string, from: string, to: s
   if (resource === 'projects' && target === 'CLOSED' && String(from || '').toUpperCase() !== 'CLOSED') {
     return {
       ok: false as const, guarded: true as const, status: 409 as const,
-      error: 'Closing a project requires the close-out review. Open the project and choose “Close project” to review unfinished work and record the reason.',
+      error: 'Closing a job needs a short review. Open the job and choose “Close job” to review unfinished work and record the reason.',
     };
   }
   if (!to || target === String(from || '').toUpperCase()) return { ok: true as const, guarded: false as const };

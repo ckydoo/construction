@@ -67,7 +67,7 @@ export const PLANS: readonly PlanDef[] = [
   {
     id: 'PRO', name: 'Pro', priceUsd: 14,
     maxUsers: 25, maxProjects: 35, modules: '*',
-    features: ['All 34 sections and 49 resources', 'Up to 25 users', 'Up to 35 active projects',
+    features: ['All 32 sections and 49 lists', 'Up to 25 users', 'Up to 35 active projects',
       'Tenant-branded financial PDFs', 'Advanced roles and reporting', 'Document library', 'Standard support'],
     support: 'Standard support',
   },

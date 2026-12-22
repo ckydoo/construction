@@ -57,15 +57,15 @@ export default function FileDropZone({
   >
     <div className="flex flex-wrap items-center gap-3">
       <span className={`flex shrink-0 items-center justify-center rounded-lg border ${active
-        ? 'border-brand-300 bg-white text-brand-600 dark:bg-ink-900 dark:text-brand-300'
-        : 'divider bg-white text-brand-600 dark:bg-ink-900 dark:text-brand-300'} ${compact ? 'h-9 w-9' : 'h-12 w-12'}`}>
+        ? 'border-brand-300 bg-white text-brand-700 dark:bg-ink-900 dark:text-brand-300'
+        : 'divider bg-white text-brand-700 dark:bg-ink-900 dark:text-brand-300'} ${compact ? 'h-9 w-9' : 'h-12 w-12'}`}>
         {uploading ? <Icon name="Loader2" size={compact ? 17 : 21} className="animate-spin"/> : <Icon name="CloudUpload" size={compact ? 17 : 21}/>}
       </span>
       <div className="min-w-[180px] flex-1">
         <p className={`${compact ? 'text-[12px]' : 'text-sm'} font-semibold text-ink-900 dark:text-white`}>
           {uploading ? 'Uploading files…' : active ? 'Release to add these files' : title}
         </p>
-        <p className="mt-0.5 text-[11px] muted">{disabled ? 'Open a job folder first, or drop files directly onto a folder below.' : description}</p>
+        <p className="mt-0.5 text-xs muted">{disabled ? 'Open a job folder first, or drop files directly onto a folder below.' : description}</p>
       </div>
       <Button type="button" size="sm" variant="outline" icon="Upload" disabled={disabled || uploading}
         onClick={() => inputRef.current?.click()}>Choose files</Button>
@@ -77,6 +77,6 @@ export default function FileDropZone({
           e.target.value = '';
         }}/>
     </div>
-    {active && <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-brand-500/5 text-[11px] font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-300">Drop to upload</div>}
+    {active && <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-brand-500/5 text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-300">Drop to upload</div>}
   </div>;
 }

@@ -2,6 +2,7 @@
 import * as Lucide from '@/components/lucide';
 import React, { useEffect, useId, useRef } from 'react';
 import { toneFor } from '@/lib/resources';
+import { statusLabel } from '@/lib/labels';
 import Overlay from './Overlay';
 
 export function Icon({name,size=18,className='',strokeWidth=1.8}:{name:string;size?:number;className?:string;strokeWidth?:number}){
@@ -33,7 +34,7 @@ export function Badge({children,tone='slate',className=''}:{children:React.React
 }
 export function StatusPill({status}:{status?:string}){
   if(!status) return <span className="muted">—</span>;
-  return <Badge tone={toneFor(status)}>{String(status).replace(/_/g,' ')}</Badge>;
+  return <Badge tone={toneFor(status)}>{statusLabel(status)}</Badge>;
 }
 export function Card({children,className=''}:{children:React.ReactNode;className?:string}){ return <div className={`card ${className}`}>{children}</div>; }
 export function CardHead({title,subtitle,action}:{title:React.ReactNode;subtitle?:string;action?:React.ReactNode}){
@@ -84,7 +85,7 @@ export function Toggle({checked,onChange,label}:{checked:boolean;onChange:(v:boo
 export function Tabs({tabs,active,onChange,className=''}:{tabs:{id:string;label:string;count?:number}[];active:string;onChange:(id:string)=>void;className?:string}){
   return <div aria-label="Page sections" className={`mobile-section-tabs flex gap-1 overflow-x-auto border-b divider ${className}`}>
     {tabs.map(t=><button key={t.id} aria-pressed={active===t.id} onClick={()=>onChange(t.id)} className={`relative whitespace-nowrap px-3.5 py-2.5 text-[13px] font-medium transition ${active===t.id?'text-brand-700 dark:text-brand-300':'muted hover:text-ink-800 dark:hover:text-white'}`}>
-      {t.label}{t.count!==undefined&&<span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-ink-800">{t.count}</span>}
+      {t.label}{t.count!==undefined&&<span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-xs dark:bg-ink-800">{t.count}</span>}
       {active===t.id&&<span className="absolute inset-x-2 -bottom-px h-0.5 rounded-t bg-brand-500"/>}
     </button>)}
   </div>;

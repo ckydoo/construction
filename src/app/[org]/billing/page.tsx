@@ -267,7 +267,7 @@ export default function BillingPage() {
             <div className="flex items-center justify-between"><h2 className="text-base font-semibold">{p.name}</h2>{current && <Badge tone="blue">Current</Badge>}{pendingChange?.toPlan === p.id && !current && <Badge tone="violet">Scheduled</Badge>}</div>
             <p className="mt-2 text-3xl font-bold">USD {money(amount)}<span className="text-xs font-normal muted"> /org/{term.per}</span></p>
             {term.months > 1 && <p className="mt-1 text-xs muted">USD {(amount / term.months).toFixed(2)} a month. Saves USD {money(p.priceUsd * term.months - amount)}.</p>}
-            {equivalent && <p className="mt-1 text-[11px] muted">{equivalent}</p>}
+            {equivalent && <p className="mt-1 text-xs muted">{equivalent}</p>}
             <p className="mt-2 text-xs muted">{p.maxUsers ? `Up to ${p.maxUsers} users` : 'Unlimited users'} · {p.maxProjects ? `Up to ${p.maxProjects} active projects` : 'Unlimited active projects'}</p>
             <ul className="mt-4 space-y-2 text-xs">
               {p.features.map((f: string) => <li key={f} className="flex gap-2"><Icon name="Check" size={14} className="text-emerald-500"/><span>{f}</span></li>)}
@@ -303,9 +303,9 @@ export default function BillingPage() {
         <div className="p-4">
           {invoices.length === 0 ? <EmptyState icon="Receipt" title="No invoices yet" description="Invoices appear here when your subscription starts or renews."/> :
             <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b divider muted"><th className="py-2">Invoice</th><th className="py-2">Period</th><th className="py-2">Amount</th><th className="py-2">Status</th><th className="py-2"></th></tr></thead><tbody>
-              {invoices.map((i: any) => <tr key={i.id} className="border-b divider/60"><td className="py-2 font-mono text-[10px]">{i.invoice_number}{i.metadata?.invoiceKind === 'plan_adjustment' && <span className="mt-0.5 block font-sans text-[10px] muted">Plan adjustment</span>}</td><td className="py-2">{new Date(i.period_start).toLocaleDateString('en-GB')}</td><td className="py-2">USD {Number(i.amount_usd).toFixed(2)}</td><td className="py-2"><Badge tone={i.status === 'paid' ? 'green' : i.status === 'failed' ? 'red' : 'amber'}>{i.status}</Badge></td><td className="py-2 text-right">{status !== 'comped' && !card?.mandate && (usePaynow || i.metadata?.invoiceKind === 'plan_adjustment') && invoiceIsPayable(i, invoices) && <Button size="sm" variant="primary" loading={busy === `pay-${i.id}`} onClick={() => pay({ invoiceId: i.id }, `pay-${i.id}`)}>{dpoInvoice(i) ? 'Pay with DPO Pay' : 'Pay with Paynow'}</Button>}</td></tr>)}
+              {invoices.map((i: any) => <tr key={i.id} className="border-b divider/60"><td className="py-2 font-mono text-xs">{i.invoice_number}{i.metadata?.invoiceKind === 'plan_adjustment' && <span className="mt-0.5 block font-sans text-xs muted">Plan adjustment</span>}</td><td className="py-2">{new Date(i.period_start).toLocaleDateString('en-GB')}</td><td className="py-2">USD {Number(i.amount_usd).toFixed(2)}</td><td className="py-2"><Badge tone={i.status === 'paid' ? 'green' : i.status === 'failed' ? 'red' : 'amber'}>{i.status}</Badge></td><td className="py-2 text-right">{status !== 'comped' && !card?.mandate && (usePaynow || i.metadata?.invoiceKind === 'plan_adjustment') && invoiceIsPayable(i, invoices) && <Button size="sm" variant="primary" loading={busy === `pay-${i.id}`} onClick={() => pay({ invoiceId: i.id }, `pay-${i.id}`)}>{dpoInvoice(i) ? 'Pay with DPO Pay' : 'Pay with Paynow'}</Button>}</td></tr>)}
             </tbody></table></div>}
-          <p className="mt-3 text-[11px] muted">Final charges are shown at checkout. Your data stays safe if a payment is missed.</p>
+          <p className="mt-3 text-xs muted">Final charges are shown at checkout. Your data stays safe if a payment is missed.</p>
         </div></Card></div>
     </div>
   </div>;

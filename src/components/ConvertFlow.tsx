@@ -88,7 +88,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
   const def = RESOURCE_MAP[resource];
 
   const footer = <div className="flex flex-wrap items-center justify-between gap-2">
-    <p className="text-[11px] muted max-w-lg">This creates a new draft using the details you already entered. The record you are viewing is not deleted or replaced. Each step can only be done once.</p>
+    <p className="text-xs muted max-w-lg">This creates a new draft using the details you already entered. The record you are viewing is not deleted or replaced. Each step can only be done once.</p>
     <Button onClick={onClose}>Close</Button>
   </div>;
 
@@ -98,7 +98,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
     <div className="space-y-5 px-4 py-4">
 
       {data?.convertedFrom && <div className="flex flex-wrap items-center gap-2 rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/40">
-        <Icon name="CornerDownRight" size={15} className="text-brand-600 dark:text-brand-300" />
+        <Icon name="CornerDownRight" size={15} className="text-brand-700 dark:text-brand-300" />
         <p className="text-xs">Created from <strong>{data.convertedFrom.label || data.convertedFrom.number || data.convertedFrom.resource}</strong></p>
         {data.convertedFrom.href && <Link href={data.convertedFrom.href} className="ml-auto text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Open original →</Link>}
       </div>}
@@ -115,17 +115,17 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
           <div className="flex gap-1.5 overflow-x-auto pb-2">
             {data.chain.map((s, i) => <div key={s.id} className={`min-w-[112px] shrink-0 rounded-md border p-2.5 ${STATE_STYLE[s.state]}`}>
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-semibold tracking-wide opacity-70">{String(i + 1).padStart(2, '0')}</span>
-                {s.state === 'done' ? <Lucide.Check size={13} /> : s.state === 'current' ? <Lucide.CircleDot size={13} /> : s.optional ? <span className="text-[9px]">optional</span> : null}
+                <span className="text-xs font-semibold tracking-wide opacity-70">{String(i + 1).padStart(2, '0')}</span>
+                {s.state === 'done' ? <Lucide.Check size={13} /> : s.state === 'current' ? <Lucide.CircleDot size={13} /> : s.optional ? <span className="text-xs">optional</span> : null}
               </div>
-              <p className="mt-1 text-[11px] font-semibold leading-tight">{s.short}</p>
-              <p className="mt-0.5 truncate text-[10px] opacity-75">{s.record?.number || (s.state === 'done' ? 'Created' : 'No linked record')}</p>
+              <p className="mt-1 text-xs font-semibold leading-tight">{s.short}</p>
+              <p className="mt-0.5 truncate text-xs opacity-75">{s.record?.number || (s.state === 'done' ? 'Created' : 'No linked record')}</p>
             </div>)}
           </div>
           <div className="mt-1 flex flex-wrap gap-1.5">
             {data.chain.filter(s => s.state === 'done' && s.record).map(s => {
               const href = s.id === 'projects' ? `/${org}/projects/${encodeURIComponent(s.record!.id)}` : `/${org}/m/${s.id}?open=${encodeURIComponent(s.record!.id)}`;
-              return <Link key={s.id} href={href} className="rounded-md border divider px-2 py-1 text-[10px] text-ink-600 hover:border-brand-400 hover:text-brand-700 dark:text-slate-300">
+              return <Link key={s.id} href={href} className="rounded-md border divider px-2 py-1 text-xs text-ink-600 hover:border-brand-400 hover:text-brand-700 dark:text-slate-300">
                 {s.short}: {s.record?.number || 'open'} →</Link>;
             })}
           </div>
@@ -172,7 +172,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
               </div>
               {!o.existing&&!o.blockedReason&&!!o.awardIssues?.length&&<div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"><p className="font-semibold">Finish these on the quotation first</p><ul className="mt-1 list-disc pl-4">{o.awardIssues.map(x=><li key={x}>{x}</li>)}</ul></div>}
               <div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
-                {o.preview.map((p, i) => <div key={`${p.label}-${i}`} className="flex min-w-0 items-baseline gap-1.5 text-[11px]">
+                {o.preview.map((p, i) => <div key={`${p.label}-${i}`} className="flex min-w-0 items-baseline gap-1.5 text-xs">
                   <span className="shrink-0 muted">{p.label}</span>
                   <span className="min-w-0 truncate font-medium text-ink-800 dark:text-slate-200">{p.value}</span>
                 </div>)}

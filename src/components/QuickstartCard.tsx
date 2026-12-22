@@ -55,11 +55,11 @@ export default function QuickstartCard({ org, counts, config, role }: { org: str
     <ol className="divide-y divider">{steps.map((s, i) => {
       const isDone = Number(counts?.[s.resource] || 0) > 0;
       return <li key={s.resource} className={`flex items-center gap-3 px-3.5 py-2.5 ${s.resource===nextResource?'bg-brand-50/60 dark:bg-brand-500/10':''}`}>
-        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${isDone ? 'border-emerald-500 bg-emerald-500 text-white' : 'divider border text-slate-400 dark:text-slate-500'}`}>{isDone ? <Icon name="Check" size={13}/> : i + 1}</span>
-        <div className="min-w-0 flex-1"><p className={`text-[13px] font-medium ${isDone ? 'muted line-through decoration-slate-300' : 'text-ink-800 dark:text-slate-100'}`}>{s.resource===nextResource&&<span className="mr-2 text-xs font-bold text-brand-700 dark:text-brand-300">Start here</span>}{s.label}</p>{!isDone && <p className="mt-0.5 text-[11px] leading-snug muted">{s.hint}</p>}</div>
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${isDone ? 'border-emerald-500 bg-emerald-500 text-white' : 'divider border text-slate-400 dark:text-slate-500'}`}>{isDone ? <Icon name="Check" size={13}/> : i + 1}</span>
+        <div className="min-w-0 flex-1"><p className={`text-[13px] font-medium ${isDone ? 'muted line-through decoration-slate-300' : 'text-ink-800 dark:text-slate-100'}`}>{s.resource===nextResource&&<span className="mr-2 text-xs font-bold text-brand-700 dark:text-brand-300">Start here</span>}{s.label}</p>{!isDone && <p className="mt-0.5 text-xs leading-snug muted">{s.hint}</p>}</div>
         {!isDone && <Link href={`/${org}/${s.href}`} className="btn-outline btn-sm inline-flex shrink-0 items-center gap-1">{s.cta}<Icon name="ArrowRight" size={13}/></Link>}
       </li>;
     })}</ol>
-    <div className="border-t divider px-3.5 py-2"><p className="text-[11px] muted">Need more — purchase orders, time sheets, staff or stock? Switch them on any time in <Link href={`/${org}/settings`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">Settings → Sections</Link>. Your records are kept either way.</p></div>
+    <div className="border-t divider px-3.5 py-2"><p className="text-xs muted">Need more — purchase orders, time sheets, staff or stock? Switch them on any time in <Link href={`/${org}/settings`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">Settings → Sections</Link>. Your records are kept either way.</p></div>
   </Card>;
 }

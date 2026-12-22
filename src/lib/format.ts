@@ -1,10 +1,11 @@
 export function money(v: unknown, currency = 'USD', compact = false): string {
   const n = Number(v || 0);
   if (!isFinite(n)) return '—';
-  if (compact && Math.abs(n) >= 1_000_000) return `${currency === 'USD' ? '$' : currency + ' '}${(n/1_000_000).toFixed(1)}M`;
-  if (compact && Math.abs(n) >= 1_000) return `${currency === 'USD' ? '$' : currency + ' '}${(n/1_000).toFixed(1)}k`;
-  try { return new Intl.NumberFormat('en-ZW', { style:'currency', currency, maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n); }
-  catch { return `${currency} ${n.toLocaleString()}`; }
+  // Short and full amounts share one currency sign and put the minus in front.
+  try {
+    if (compact && Math.abs(n) >= 1_000) return new Intl.NumberFormat('en-ZW', { style:'currency', currency, notation:'compact', maximumFractionDigits:1 }).format(n);
+    return new Intl.NumberFormat('en-ZW', { style:'currency', currency, maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n);
+  } catch { return `${currency} ${n.toLocaleString()}`; }
 }
 export function num(v: unknown, digits = 0): string {
   const n = Number(v || 0); return isFinite(n) ? n.toLocaleString('en-ZW',{maximumFractionDigits:digits}) : '—';

@@ -6,7 +6,7 @@
 .dark { color-scheme: dark; }
 html, body { height: 100%; }
 body {
-  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-inter), Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
@@ -47,11 +47,11 @@ body {
   .select { @apply input appearance-none pr-8; }
   .label { @apply mb-1.5 block text-xs font-medium text-ink-600 dark:text-slate-400; }
 
-  .badge { @apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium leading-tight; }
+  .badge { @apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium leading-tight; }
   .chip { @apply inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-ink-600 dark:border-ink-700 dark:bg-ink-900 dark:text-slate-300; }
 
-  .table-th { @apply whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400; }
-  .table-td { @apply whitespace-nowrap px-3 py-2.5 text-[13px] text-ink-700 dark:text-slate-200; }
+  .table-th { @apply whitespace-nowrap px-2.5 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400; }
+  .table-td { @apply whitespace-nowrap px-2.5 py-2.5 text-[13px] text-ink-700 dark:text-slate-200; }
   .divider { @apply border-slate-200 dark:border-ink-800; }
   .muted { @apply text-ink-500 dark:text-slate-400; }
 
@@ -103,14 +103,14 @@ body {
   border-radius: var(--mobile-control-radius);
 }
 .dashboard-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.dashboard-brand-label { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--mobile-accent-text); }
+.dashboard-brand-label { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--mobile-accent-text); }
 .mobile-brand-panel {
   position: relative; overflow: hidden; border-radius: var(--mobile-radius); padding: 24px;
   background: linear-gradient(125deg, #03203F, #1A3048); color: #fff;
   border: 1px solid #2C445C;
 }
 .mobile-brand-rule { width: 32px; height: 3px; margin: 24px 0 16px; background: #F58712; border-radius: 2px; }
-.mobile-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #FDBA74; }
+.mobile-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #FDBA74; }
 .mobile-action-tile {
   display: flex; align-items: center; gap: 16px; width: 100%; padding: 18px;
   min-height: 88px; text-align: left; font-size: 15px;
@@ -140,7 +140,7 @@ body {
   .mobile-form-surface [aria-label="Close drawer"] { min-width: 44px; }
   .mobile-form-surface .drawer-footer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .mobile-record-card { border-radius: var(--mobile-radius); box-shadow: var(--mobile-elevation); }
-  .mobile-record-reference { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--mobile-accent-text); }
+  .mobile-record-reference { display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--mobile-accent-text); }
   .mobile-record-facts { background: var(--mobile-canvas); padding: 14px; border-radius: var(--mobile-control-radius); }
   .mobile-record-facts dd { overflow-wrap: anywhere; }
 }

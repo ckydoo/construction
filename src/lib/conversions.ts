@@ -1,4 +1,5 @@
 import { taxVisibleFields } from './tax-settings';
+import { statusLabel } from './labels';
 /* Server-side rules for "Convert to…".
  *
  * A conversion is deliberately non-destructive: it creates one or more NEW
@@ -332,7 +333,7 @@ export function buildPreview(resourceId: string, payload: Record<string, any>, t
     } else if (f.type === 'currency') {
       value = Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     } else if (f.type === 'select') {
-      value = String(v).replace(/_/g, ' ');
+      value = statusLabel(v);
     } else {
       value = String(v).slice(0, 140);
     }
@@ -346,6 +347,6 @@ export function describePatch(fromResource: string, patch: Record<string, any>):
   const def = RESOURCE_MAP[fromResource];
   return Object.entries(patch).map(([k, v]) => {
     const label = def?.fields.find(f => f.key === k)?.label || k;
-    return `${label} → ${String(v).replace(/_/g, ' ')}`;
+    return `${label} → ${statusLabel(v)}`;
   }).join(', ');
 }

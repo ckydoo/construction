@@ -121,7 +121,7 @@ try {
     path: `/${ORG}/m/${id}`,
     title: meta.resources.find(r => r.id === id)?.label || id,
   }));
-  if (projectId) resourceRoutes.push({ path: `/${ORG}/projects/${projectId}`, title: 'Project detail' });
+  if (projectId) resourceRoutes.push({ path: `/${ORG}/projects/${projectId}`, title: 'Job details' });
   const routes = [...special, ...resourceRoutes];
   const titleByPath = new Map(routes.map(r => [r.path, r.title]));
 
