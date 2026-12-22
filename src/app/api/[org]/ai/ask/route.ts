@@ -4,8 +4,8 @@ import {countMylaRecords} from '@/lib/myla-count';
 import {NextResponse} from 'next/server';
 import {apiAuth} from '@/lib/auth';
 import {billingGuard} from '@/lib/guard';
-import {supabase,supabaseEnv} from '@/lib/supabase';
-import {buildScope,rowAllowed} from '@/lib/access';
+import {recordsClient,supabaseEnv} from '@/lib/supabase';
+import {buildScope,rowAllowed,scopePortal} from '@/lib/access';
 import {mylaFinancialSummaryUnavailable,mylaCatalogue,mylaResources,builtInMylaPlan,mylaServiceFailure,parseMylaPlan,matchesMylaPlan,mylaRecordLink,MYLA_LABELS} from '@/lib/ask-myla';
 export const runtime='nodejs';
 export const maxDuration=90;
@@ -45,7 +45,7 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
       await actionGuard(a,plan.resource,operation);
       return reply({answer:`Let's prepare a ${operation} in ${MYLA_LABELS[plan.resource]}. Use “Draft from my request” below to extract explicit values and find matching records, then review and approve. Nothing has been changed.`,checkedAt,records:[],actionIntent:{resource:plan.resource,operation,request:question},note:'No business records were changed. Your approval is required after reviewing the proposal.'});
     }
-    const scope=await buildScope(a);const sb=await supabase();
+    const scope=await buildScope(a);const sb=await recordsClient(a.orgId,scopePortal(scope));
     if(plan.filter==='count'){
       const result=await countMylaRecords(sb,a.orgId,plan.resource,scope);
       const label=MYLA_LABELS[plan.resource].toLowerCase();

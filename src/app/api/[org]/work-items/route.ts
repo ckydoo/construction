@@ -4,10 +4,11 @@
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { fetchAll } from '@/lib/fetch';
+import { recordsClient } from '@/lib/supabase';
 import { toRow } from '@/lib/records';
 import { canRead } from '@/lib/catalog';
 import { billingGuard } from '@/lib/guard';
-import { buildScope, rowAllowed } from '@/lib/access';
+import { buildScope, rowAllowed, scopePortal } from '@/lib/access';
 import { resourceFullyEnabled, hrefVisible } from '@/lib/module-visibility';
 import {
   WORKFLOW_RESOURCE_IDS, WORKFLOW_RULES, allowedWorkflowActions,
@@ -46,16 +47,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
 
   const resources = enabled.map(r => r.resource);
   const pending = Array.from(new Set(enabled.flatMap(r => r.pending)));
+  const reader = await recordsClient(a.orgId, scopePortal(scope));
   const [recs, projectRecs] = await Promise.all([
     fetchAll('records', q => q
       .eq('organization_id', a.orgId)
       .in('resource', resources)
       .in('status', pending)
-      .is('deleted_at', null)),
+      .is('deleted_at', null), '*', reader),
     fetchAll('records', q => q
       .eq('organization_id', a.orgId)
       .eq('resource', 'projects')
-      .is('deleted_at', null)),
+      .is('deleted_at', null), '*', reader),
   ]);
 
   const projectNames = new Map<string, string>();

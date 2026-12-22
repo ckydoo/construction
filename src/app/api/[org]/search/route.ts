@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { RESOURCE_MAP } from '@/lib/resources';
-import { buildScope, visibleResources, rowAllowed } from '@/lib/access';
-import { supabase } from '@/lib/supabase';
+import { buildScope, visibleResources, rowAllowed, scopePortal } from '@/lib/access';
+import { recordsClient } from '@/lib/supabase';
 import { hrefVisible } from '@/lib/module-visibility';
 
 /* The command palette searches on the database, not in Node memory: only the
@@ -23,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
   const scope = await buildScope(a);
   const or = searchOr(q);
   if (!or) return NextResponse.json({ results: [] });
-  const sb = await supabase();
+  const sb = await recordsClient(a.orgId, scopePortal(scope));
   // Scoped users may need a larger candidate window before row-level filtering.
   const { data:recs, error } = await sb.from('records')
     .select('id,resource,number,title,status,data,project_id')

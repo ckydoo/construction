@@ -4,7 +4,7 @@ import {billOutstanding} from './payables';
  * enforces org membership, enabled module, role, capability and portal scope.
  * Guard helpers in guard.ts are only a friendly pre-flight check. */
 import { randomUUID } from 'node:crypto';
-import { supabase, unwrap, dbError } from './supabase';
+import { recordsClient, supabase, unwrap, dbError } from './supabase';
 import { fetchAll } from './fetch';
 import { type ResourceDef } from './resources';
 import { validateFields } from './field-validation';
@@ -150,7 +150,7 @@ export async function listRecords(orgId:string, def:ResourceDef, p:ListParams, s
     if (p.status && p.status !== 'ALL') y = y.eq('status', p.status);
     if (p.projectId && p.projectId !== 'ALL') y = y.eq('project_id', p.projectId);
     return y;
-  });
+  }, '*', await recordsClient(orgId, portal));
   let rows = recs.map(toRow);
   if (scope?.kind) rows = rows.filter(r => rowAllowed(scope, def.id, r)).map(r => portalRow(portal, def.id, r));
   const needle = q.toLowerCase();
@@ -174,7 +174,7 @@ export async function listRecords(orgId:string, def:ResourceDef, p:ListParams, s
 }
 
 export async function getRecord(orgId:string, resourceId:string, id:string, scope?:Scope) {
-  const sb = await supabase();
+  const sb = await recordsClient(orgId, scopePortal(scope));
   const { data: rec, error } = await sb.from('records').select('*')
     .eq('organization_id', orgId).eq('resource', resourceId).eq('id', id)
     .is('deleted_at', null).maybeSingle();
@@ -186,7 +186,7 @@ export async function getRecord(orgId:string, resourceId:string, id:string, scop
 }
 
 export async function refOptions(orgId:string, def:ResourceDef, limit=300, scope?:Scope, q?:string, ids?:string[], filters?:{ clientId?:string; currency?:string; issued?:boolean }) {
-  const sb = await supabase();
+  const sb = await recordsClient(orgId, scopePortal(scope));
   const cap = Math.min(Math.max(Number(limit)||300, 1), 500);
   let query = sb.from('records').select('id,title,number,data,project_id')
     .eq('organization_id', orgId).eq('resource', def.id).is('deleted_at', null);

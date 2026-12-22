@@ -1,13 +1,13 @@
 import { fetchAll } from './fetch';
-import { supabase, dbError } from './supabase';
+import { recordsClient, supabase, dbError } from './supabase';
 import { withOrderValue } from './financial';
 
-export async function rowsFor(orgId: string, resource: string, projectId?: string): Promise<Record<string, any>[]> {
+export async function rowsFor(orgId: string, resource: string, projectId?: string, portal?: unknown): Promise<Record<string, any>[]> {
   const recs = await fetchAll('records', q => {
     let x = q.eq('organization_id', orgId).eq('resource', resource).is('deleted_at', null);
     if (projectId) x = x.eq('project_id', projectId);
     return x;
-  });
+  }, '*', await recordsClient(orgId, portal));
   return recs.map(r => ({
     ...withOrderValue(resource, r.data || {}),
     id: r.id, number: r.number, title: r.title, status: r.status,

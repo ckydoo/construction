@@ -17,11 +17,11 @@ async function main(){
  const mocks:any={
   'next/server':{NextResponse:{json:(data:any,opts:any)=>({data,status:opts?.status||200})}},
   '@/lib/auth':{apiAuth:async()=>({orgId:'org-a',role:'OWNER',config:{},org:{baseCurrency:'USD'}})},
-  '@/lib/supabase':{supabase:async()=>({from:(table:string)=>{assert.equal(table,'records');const q:any={select:()=>q,eq:(k:string,v:any)=>{filters.push([k,v]);return q;},is:()=>q,or:(v:string)=>{assert.ok(v.includes('sourceResource'));return q;},order:()=>q,limit:async()=>({data:[],count:0,error:null})};return q;}})},
+  '@/lib/supabase':{recordsClient:async(org:string)=>(assert.equal(org,'org-a'),{from:(table:string)=>{assert.equal(table,'records');const q:any={select:()=>q,eq:(k:string,v:any)=>{filters.push([k,v]);return q;},is:()=>q,or:(v:string)=>{assert.ok(v.includes('sourceResource'));return q;},order:()=>q,limit:async()=>({data:[],count:0,error:null})};return q;}})},
   '@/lib/guard':{readGuard:(_c:any,_r:any,resource:string)=>hidden&&resource==='payments'?{status:403}:null},
   '@/lib/catalog':{canRead:(_role:any,resource:string)=>!(hidden&&resource==='payments')},
   '@/lib/resources':{RESOURCE_MAP:resources,RESOURCES:Object.values(resources)},
-  '@/lib/access':{buildScope:async()=>({kind:'scoped'}),rowAllowed:()=>true},
+  '@/lib/access':{buildScope:async()=>({kind:'scoped'}),scopePortal:()=>null,rowAllowed:()=>true},
   '@/lib/records':{getRecord:async(org:string,resource:string,id:string,scope:any)=>{assert.equal(org,'org-a');assert.equal(scope.kind,'scoped');reads.push(`${resource}:${id}`);if(id==='invoice')return missingSource?null:row;if(id==='job')return {id,number:'PRJ-0001',title:'Job'};if(id==='receipt')return {id,number:'PYM-0001',title:'Receipt'};return null;}},
   '@/lib/fetch':{fetchAll:async()=>[]},
   '@/lib/module-visibility':{resourceFullyEnabled:(_c:any,r:string)=>!(hidden&&r==='payments'),moduleEnabled:()=>false,hrefVisible:()=>true},

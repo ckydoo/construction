@@ -13,7 +13,7 @@ import { canRead, isExternal, isFullAccess, staffDepartments, STAFF_SHARED_RESOU
 import { resourceFullyEnabled } from './module-visibility';
 import { rowsFor } from './queries';
 import { fetchAll } from './fetch';
-import { supabase } from './supabase';
+import { recordsClient, supabase } from './supabase';
 import { portalRow, portalRowVisible, type PortalKind } from './portal';
 
 export type Scope = {
@@ -94,7 +94,7 @@ export async function buildScope(a: AuthCtx): Promise<Scope> {
     if (kind === 'client') {
       const projects = await fetchAll('records', q => q
         .eq('organization_id', a.orgId).eq('resource', 'projects').is('deleted_at', null)
-        .or(`data->>clientId.eq."${own}"`), 'id,data');
+        .or(`data->>clientId.eq."${own}"`), 'id,data', await recordsClient(a.orgId, true));
       const projectIds = projects.filter(p => dataOf(p.data).clientId === a.entityId).map(p => p.id);
       return { kind, entityId: a.entityId, projectIds, clientIds: [String(a.entityId)], departments: [] };
     }
@@ -166,7 +166,7 @@ export function rowAllowed(scope: Scope, resource: string, row: any): boolean {
 export async function allowedRecordIds(scope: Scope, orgId: string, resources: string[]): Promise<Set<string>> {
   if (!resources.length) return new Set<string>();
   const recs = await fetchAll('records', q => q
-    .eq('organization_id', orgId).is('deleted_at', null).in('resource', resources), 'id,resource,data,project_id');
+    .eq('organization_id', orgId).is('deleted_at', null).in('resource', resources), 'id,resource,data,project_id', await recordsClient(orgId, scopePortal(scope)));
   const out = new Set<string>();
   for (const r of recs) {
     const row = { id: r.id, ...dataOf(r.data), projectId: r.project_id };
@@ -176,7 +176,7 @@ export async function allowedRecordIds(scope: Scope, orgId: string, resources: s
 }
 
 export async function rowsForScoped(a: AuthCtx, scope: Scope, resource: string, projectId?: string) {
-  const rows = await rowsFor(a.orgId, resource, projectId);
+  const rows = await rowsFor(a.orgId, resource, projectId, scopePortal(scope));
   return scope.kind ? rows.filter(r => rowAllowed(scope, resource, r)).map(r => portalRow(scopePortal(scope), resource, r)) : rows;
 }
 

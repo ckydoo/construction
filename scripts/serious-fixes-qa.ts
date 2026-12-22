@@ -35,6 +35,14 @@ assert.equal(rowAllowed(staff, 'arInvoices', onJob({ status: 'DRAFT' })), true, 
 const sql = readFileSync('supabase/migrations/20261223000000_portal_private_rows.sql', 'utf8');
 for (const s of ["p_resource = 'budgets'", "= 'DRAFT'", "'SUPPLY AGREEMENT'"]) assert.ok(sql.includes(s), s);
 
+// The database removes the same figures the app does, for the same logins
+const costSql = readFileSync('supabase/migrations/20261224000000_portal_job_costs.sql', 'utf8');
+for (const role of ['CLIENT_EXTERNAL', 'SUBCONTRACTOR_EXTERNAL']) {
+  const inDb = costSql.match(new RegExp(`when '${role}' then array\\[([^\\]]+)\\]`))![1].replace(/'/g, '').split(',').sort();
+  const shown = portalDef(RESOURCE_MAP.projects, role).fields.map(f => f.key);
+  assert.deepEqual(RESOURCE_MAP.projects.fields.map(f => f.key).filter(k => !shown.includes(k)).sort(), inDb, role);
+}
+
 // Order value
 const items = [{ description: 'Cement', qty: 10, unitPrice: 12.5 }];
 assert.equal(financialTotalsPatch('purchaseOrders', { vatPct: 0 }, normaliseLines(items)).amount, 125);
