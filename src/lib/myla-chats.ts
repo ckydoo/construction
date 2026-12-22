@@ -1,14 +1,19 @@
 /* Saved Myla chats. Everything goes through the signed-in person's own client,
- * so Postgres returns their chats only. Records are never stored in a chat. */
+ * so Postgres returns their chats only. A suggested search keeps record ids. A
+ * written answer keeps its text, and is shown again only while the person still
+ * has every access it relied on. */
 import type {AuthCtx} from './auth';
 import {buildScope,scopePortal} from './access';
 import {recordsClient,supabase,supabaseAdmin} from './supabase';
 import {describeRows,mayShow,MYLA_ROW} from './myla-lookup';
-import {MYLA_LABELS,mylaResources,parseMylaPlan,type MylaAnswer,type MylaChatSummary,type MylaOutcome,type MylaRecord,type MylaResource,type MylaTurn} from './ask-myla';
+import {MYLA_LABELS,mylaResources,type MylaAnswer,type MylaChatSummary,type MylaOutcome,type MylaRecord,type MylaResource,type MylaTurn} from './ask-myla';
+
+import {basisStands,type Past} from './myla-agent';
+import {jobCostsAllowed} from './myla-tools';
 
 export const CHAT_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LISTED=100,TURNS=100;
-export type Earlier={request:string;resource:string;filter:string;query:string};
+const REMEMBERED=6;
 type Saved=Omit<MylaAnswer,'records'>&{recordIds:string[]};
 
 export const chatTitle=(text:string)=>{const t=text.replace(/\s+/g,' ').trim();return t.length>70?`${t.slice(0,69).trimEnd()}…`:t;};
@@ -24,14 +29,20 @@ async function ownChat(a:AuthCtx,id:string){
   if(error)throw new Error('Chats unavailable');
   return data?{sb,chat:data as {id:string;title:string}}:null;
 }
-/** The last few requests of a chat, so "and the unpaid ones?" can be understood.
- * Only the person's own words and the search they led to, never a record. */
-export async function earlierRequests(a:AuthCtx,id:string,allowed:MylaResource[]):Promise<Earlier[]>{
+/** The last few turns of a chat, so "and the unpaid ones?" can be understood. An
+ * earlier answer is left out once the person has lost access it relied on. */
+export async function earlierTurns(a:AuthCtx,id:string,allowed:MylaResource[]):Promise<Past[]>{
   const own=await ownChat(a,id);if(!own)return [];
-  const {data}=await own.sb.from('myla_chat_turns').select('question,reply').eq('chat_id',id).order('created_at',{ascending:false}).limit(3);
-  return (data||[]).reverse().flatMap(t=>{
-    try{const plan=parseMylaPlan({resource:t.reply?.resource??null,filter:t.reply?.filter,query:t.reply?.query||''});return plan.resource&&allowed.includes(plan.resource)?[{request:String(t.question).slice(0,300),resource:plan.resource,filter:plan.filter,query:plan.query}]:[];}catch{return [];}
-  });
+  const {data}=await own.sb.from('myla_chat_turns').select('question,reply').eq('chat_id',id).order('created_at',{ascending:false}).limit(REMEMBERED);
+  const turns=(data||[]).reverse() as {question:string;reply:Saved}[];if(!turns.length)return [];
+  const scope=turns.some(t=>t.reply?.chat)?await buildScope(a):null;
+  return turns.map(({question,reply})=>({question:String(question).slice(0,2000),answer:remembered(reply,!!scope&&basisStands(reply?.basis,a,scope,allowed,jobCostsAllowed(a,allowed)))}));
+}
+function remembered(reply:Saved,stands:boolean):string{
+  if(reply?.actionIntent)return `(Opened a review to ${reply.actionIntent.operation} a record in ${MYLA_LABELS[reply.actionIntent.resource]||'a register'}. Whether it was approved is not known here.)`;
+  if(reply?.chat)return stands?String(reply.answer).slice(0,3000):'(This earlier answer is no longer available to the person.)';
+  // A suggested search: say what ran, so the same records can be looked up again.
+  return `${String(reply?.answer||'')} (Myla ran a built-in search: register ${reply?.resource||'none'}, ${reply?.filter||'none'}. The records were listed on screen.)`;
 }
 export async function saveTurn(a:AuthCtx,chatId:string|null,question:string,answer:MylaAnswer):Promise<{chatId:string;turnId:string;title:string}|null>{
   const {records,...rest}=answer,reply:Saved={...rest,recordIds:records.map(r=>r.id)};
@@ -84,7 +95,10 @@ export async function openChat(a:AuthCtx,org:string,id:string):Promise<{id:strin
   }));
   const outcomes=await proposalOutcomes(a,org,turns.map(t=>t.proposal_id).filter(Boolean),allowed);
   return {...own.chat,turns:turns.map(({id:turnId,question,reply,proposal_id})=>{
-    const {recordIds=[],...rest}=reply;
+    const {recordIds=[],basis,...rest}=reply;
+    if(reply.chat&&!reply.actionIntent){
+      return {id:turnId,question,reply:basisStands(basis,a,scope,allowed,jobCostsAllowed(a,allowed))?{...rest,records:[]}:{chat:true as const,answer:'This answer is no longer available, because your access has changed.',checkedAt:reply.checkedAt,records:[]}};
+    }
     if(reply.resource&&!allowed.includes(reply.resource as MylaResource))return {id:turnId,question,reply:{answer:'You no longer have access to these records',note:'Contact your administrator to request access.',checkedAt:reply.checkedAt,records:[]}};
     const records=recordIds.flatMap(x=>shown.get(`${reply.resource}:${x}`)||[]);
     return {id:turnId,question,reply:{...rest,records,missing:recordIds.length-records.length},outcome:reply.actionIntent?outcomes.get(proposal_id)||{state:'none' as const,title:'',href:''}:undefined};

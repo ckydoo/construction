@@ -1,4 +1,15 @@
-# Ask Myla — read-only record finder
+# Ask Myla
+
+> Conversation over the company's records, December 2026. This replaces the single-lookup design described further down, which now applies only to the suggested searches.
+> - **How it works:** `src/lib/myla-agent.ts` holds the loop. The AI model asks for lookups, `src/lib/myla-tools.ts` runs them, and the results go back until the model answers (7 steps and 100 seconds at most). The `ai-quotation` function only forwards each step (`task: "chat"`).
+> - **What leaves Myla:** the question, up to six earlier turns of the same chat, and the records each lookup returned. National ID numbers, emergency contacts and bank account numbers are never read by a tool. Requests go only to endpoints with `data_collection: deny` and `zdr: true` (no training, no retention).
+> - **Access:** every lookup uses `rowsForScoped`, the visible fields of the person's role, and the module settings. Job costs follow the Job costs page, and a figure that needs a register the person cannot open is left out, not shown as zero.
+> - **Figures:** counts and totals are calculated in code and kept apart by currency. A figure of 100 or more in an answer that no lookup returned is sent back once, then marked for the reader to verify. Smaller figures are not checked.
+> - **Changes:** `request_change` only opens the existing review. Typed values must appear in the person's own words. Dates, yes/no and listed options may be interpreted, and the person sees them before approving.
+> - **Saved answers:** a chat now keeps the text of a written answer and what it relied on. It is hidden when the person has lost any of that access.
+> - **Models:** `anthropic/claude-haiku-5.5`, with `openai/gpt-6-luna` as backup, for every AI task. `openai/gpt-4.1-mini` is shut down on 14 January 2027.
+> - **Allowance:** one question counts once. `20261227000000_ai_daily_limit.sql` raises the limit from 20 to 200 a day for each company.
+> - **Rollout order:** the migration, then the `ai-quotation` function, then the web app. The new function still serves the old web app.
 
 > Chats, December 2026. The Ask tab is now a conversation with saved history.
 > - **Storage:** `myla_chats` and `myla_chat_turns` (migration `20261226000000_myla_chats.sql`). Row rules let only the author read, rename or delete a chat; there is no owner or administrator view. A turn keeps the question, the heading, the search that ran and record ids, never record contents. Reopening a chat reads the records again under current permissions. Deleting a chat is permanent.

@@ -50,7 +50,7 @@ async function main(){
  assert.equal((await edge(env,'Bearer server-test',limited,body)).status,429);assert.equal(calls,1);
  const successful=(async(url:any,init:any)=>{
    if(String(url).includes('/rpc/'))return Response.json(true);
-   const sent=JSON.parse(init.body);assert.equal(sent.model,'openai/gpt-4.1-mini');assert.deepEqual(sent.provider.max_price,{prompt:0.4,completion:1.6});assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.max_tokens,2500);assert.equal(sent.tools,undefined);
+   const sent=JSON.parse(init.body);assert.equal(sent.model,'anthropic/claude-haiku-5.5');assert.deepEqual(sent.provider.max_price,{prompt:0.12,completion:0.6});assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.provider.zdr,true);assert.equal(sent.temperature,undefined);assert.equal(sent.max_tokens,6000);assert.equal(sent.tools,undefined);
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});
  }) as typeof fetch;
  const explicit={...env,SUPABASE_SERVICE_ROLE_KEY:'different-runtime-key',MYLA_BACKEND_KEY:'configured-project-key'};
@@ -96,15 +96,15 @@ async function main(){
   const fetcher=(async(url:any,init:any)=>{
    if(String(url).includes('/rpc/')){reservations++;return Response.json(true);}
    const sent=JSON.parse(init.body);models.push(sent.model);
-   assert.deepEqual(sent.provider.max_price,models.length===1?{prompt:0.4,completion:1.6}:{prompt:0.15,completion:0.6});
-   assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);
-   assert.equal(sent.max_tokens,2500);assert.ok(init.signal);
+   assert.deepEqual(sent.provider.max_price,{prompt:0.12,completion:0.6});
+   assert.equal(sent.provider.data_collection,'deny');assert.equal(sent.provider.zdr,true);assert.equal(sent.temperature,undefined);assert.equal(sent.provider.require_parameters,true);assert.equal(sent.provider.allow_fallbacks,false);
+   assert.equal(sent.max_tokens,6000);assert.ok(init.signal);
    if(models.length===1&&firstStatus!==200)return Response.json({error:'private provider detail'},{status:firstStatus});
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});
   }) as typeof fetch;
   const result=await edge(env,'Bearer server-test',fetcher,body);
   const fallback=[404,408,429,500,502,503,504].includes(firstStatus);
-  assert.deepEqual(models,fallback?['openai/gpt-4.1-mini','mistralai/mistral-small-2603']:['openai/gpt-4.1-mini']);
+  assert.deepEqual(models,fallback?['anthropic/claude-haiku-5.5','openai/gpt-6-luna']:['anthropic/claude-haiku-5.5']);
   assert.equal(result.status,firstStatus===200||fallback?200:502);assert.equal(reservations,1);
  }
  let attempts=0;
@@ -112,13 +112,13 @@ async function main(){
  assert.equal((await edge(env,'Bearer server-test',failedFallback,body)).status,502);assert.equal(attempts,2);
  let defaultModel='';
  const defaultFetch=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);defaultModel=JSON.parse(init.body).model;return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(suggestion)}}]});}) as typeof fetch;
- assert.equal((await edge({...env,OPENROUTER_MODEL:''},'Bearer server-test',defaultFetch,body)).status,200);assert.equal(defaultModel,'openai/gpt-4.1-mini');
+ assert.equal((await edge({...env,OPENROUTER_MODEL:''},'Bearer server-test',defaultFetch,body)).status,200);assert.equal(defaultModel,'anthropic/claude-haiku-5.5');
  assert.equal((await edge(env,'Bearer server-test',denyFetch,{...body,task:'send-email'})).status,400);
  for(const task of ['project-plan','site-report','customer-message']){
   let reservations=0;
   const writer=(async(url:any,init:any)=>{
    if(String(url).includes('/rpc/')){assert.match(String(url),/reserve_ai_quotation$/);reservations++;return Response.json(true);}
-   const sent=JSON.parse(init.body);assert.deepEqual(JSON.parse(sent.messages[1].content),{request:body.prompt});assert.match(sent.messages[0].content,/No database access or tools/);assert.equal(sent.provider.max_price.prompt,0.4);assert.equal(sent.provider.allow_fallbacks,false);
+   const sent=JSON.parse(init.body);assert.deepEqual(JSON.parse(sent.messages[1].content),{request:body.prompt});assert.match(sent.messages[0].content,/No database access or tools/);assert.equal(sent.provider.max_price.prompt,0.12);assert.equal(sent.provider.allow_fallbacks,false);
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(writing)}}]});
   }) as typeof fetch;
   const res=await edge(env,'Bearer server-test',writer,{...body,task});assert.equal(res.status,200);assert.deepEqual(parseWritingDraft((await res.json()).suggestion),writing);assert.equal(reservations,1);
@@ -133,6 +133,27 @@ async function main(){
  assert.equal((await edge(env,'Bearer server-test',catalogueFetch,{...body,task:'ask',catalogue})).status,200);
  const actionFetch=(async(url:any,init:any)=>{if(String(url).includes('/rpc/'))return Response.json(true);const sent=JSON.parse(init.body);assert.match(sent.messages[0].content,/explicitly supplied scalar/);assert.match(sent.messages[0].content,/evidence/);assert.match(sent.messages[0].content,/No database records/);assert.deepEqual(JSON.parse(sent.messages[1].content),{request:'Create client Example'});return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({targetQuery:'',changes:[{field:'name',value:'Example',evidence:'Example'}],questions:[]})}}]});}) as typeof fetch;
  assert.equal((await edge(env,'Bearer server-test',actionFetch,{...body,task:'action-draft',prompt:'Create client Example',action:{operation:'create',resource:'clients',fields:[{key:'name',type:'text',label:'Company name'}]}})).status,200);
+ // Conversation: one allowance per question, tools forwarded, private reasoning never crosses models.
+ {
+  const chat={task:'chat',orgId:body.orgId,userId:body.userId,tools:[{type:'function',function:{name:'find_records'}}],messages:[{role:'system',content:'s'},{role:'user',content:'q'},{role:'assistant',content:'',tool_calls:[{id:'1'}],reasoning_details:[{type:'reasoning.encrypted'}]},{role:'tool',tool_call_id:'1',content:'{}'}]};
+  for(const [first,backup,status] of [[true,false,200],[false,false,200],[false,false,503],[false,true,200],[false,false,401]] as const){
+   let reservations=0;const seen:any[]=[];
+   const fetcher=(async(url:any,init:any)=>{
+    if(String(url).includes('/rpc/')){reservations++;return Response.json(true);}
+    seen.push(JSON.parse(init.body));if(seen.length===1&&status!==200)return Response.json({error:'private'},{status});
+    return Response.json({choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls:[{id:'2'}],reasoning_details:[{x:1}]}}]});
+   }) as typeof fetch;
+   const res=await edge(env,'Bearer server-test',fetcher,{...chat,first,backup}),out=await res.json();
+   assert.equal(reservations,first?1:0);assert.equal(res.status,status===401?502:200);
+   for(const x of seen){assert.equal(x.provider.zdr,true);assert.equal(x.provider.data_collection,'deny');assert.equal(x.tools.length,1);assert.equal(x.response_format,undefined);}
+   assert.deepEqual(seen.map(x=>x.model),backup?['openai/gpt-6-luna']:status===503?['anthropic/claude-haiku-5.5','openai/gpt-6-luna']:['anthropic/claude-haiku-5.5']);
+   if(status===503){assert.ok(seen[0].messages[2].reasoning_details);assert.equal(seen[1].messages[2].reasoning_details,undefined);}
+   if(res.status===200){assert.equal(out.backup,backup||status===503);assert.equal(out.message.content,'');assert.equal(out.message.tool_calls[0].id,'2');}else assert.doesNotMatch(JSON.stringify(out),/private/);
+  }
+  assert.equal((await edge(env,'Bearer user-test',denyFetch,chat)).status,401);
+  assert.equal((await edge(env,'Bearer server-test',denyFetch,{...chat,messages:[]})).status,400);
+  assert.equal((await edge(env,'Bearer server-test',limited,chat)).status,429);
+ }
  console.log('AI quotation and writing modes QA passed: permissions, untrusted output, price provenance, draft-only handoff, proxy authentication, configuration and quota enforcement.');
 }
 main().catch(e=>{console.error(e);process.exit(1);});

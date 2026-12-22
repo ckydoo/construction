@@ -87,10 +87,17 @@ export function mylaRecordLink(org:string,resource:MylaResource,id:string){
   return resource==='projects'?`/${encodeURIComponent(org)}/projects/${encodeURIComponent(id)}`:`/${encodeURIComponent(org)}/m/${resource}?open=${encodeURIComponent(id)}`;
 }
 export type MylaRecord={id:string;title:string;detail:string;amount:string;href:string};
-export type MylaIntent={resource:string;operation:'create'|'update'|'delete';request:string;hasDetails:boolean};
+export type MylaIntent={resource:string;operation:'create'|'update'|'delete';request:string;hasDetails:boolean;
+  /** Set when the conversation already settled the record and the stated values. */
+  values?:Record<string,unknown>;targetId?:string};
+/** What a written answer was based on, so it is only shown again to someone who
+ * may still see all of it. `projects` is null for someone who saw every job. */
+export type MylaBasis={registers:string[];role:string;entity:string|null;projects:string[]|null};
 /** `resource`, `filter` and `query` are the search that ran, so a follow-up can
  * build on it. `steps` are the checks that really happened, in order. */
-export type MylaAnswer={actionIntent?:MylaIntent;answer:string;note?:string;checkedAt:string;records:MylaRecord[];register?:{label:string;href:string};resource?:string;filter?:string;query?:string;steps?:string[];missing?:number};
+export type MylaAnswer={actionIntent?:MylaIntent;answer:string;note?:string;checkedAt:string;records:MylaRecord[];register?:{label:string;href:string};resource?:string;filter?:string;query?:string;steps?:string[];missing?:number;
+  /** A written reply: `answer` is simple Markdown and `links` are the records it names. */
+  chat?:true;links?:{text:string;href:string}[];basis?:MylaBasis};
 export type MylaChatSummary={id:string;title:string;updatedAt:string};
 export type MylaOutcome={state:'none'|'pending'|'executing'|'succeeded'|'failed'|'unknown'|'cancelled';title:string;href:string};
 export type MylaTurn={id:string;question:string;reply:MylaAnswer;outcome?:MylaOutcome};
@@ -117,12 +124,4 @@ export function mylaHeadline(plan:MylaPlan,count:number,more:boolean):string{
   if(plan.filter==='unpaid')return count?`${n} ${thing} ${is} unpaid`:`No ${many} are unpaid`;
   if(plan.filter==='awaiting')return count?`${n} ${thing} ${is} awaiting a decision`:`No ${many} are awaiting a decision`;
   return count?`Your newest ${many}`:`No ${many} yet`;
-}
-
-/** Fail explicitly before inference: this lookup tool has no reconciled multi-register totals. */
-export function mylaFinancialSummaryUnavailable(question:string):string|null{
- const q=question.toLowerCase();
- const metrics=[/\b(invoiced|billed)\b/,/\bpaid\b/,/\boutstanding\b/,/\bactual cost\b/].filter(re=>re.test(q)).length;
- if(!/\b(job|project)\b/.test(q)||metrics<2)return null;
- return 'Financial totals are not available in Myla Assistant';
 }

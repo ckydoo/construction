@@ -1,17 +1,16 @@
 import {actionGuard,MylaActionError} from '@/lib/myla-actions';
-import {isExternal} from '@/lib/catalog';
-import {moduleEnabled} from '@/lib/module-visibility';
 import {countMylaRecords} from '@/lib/myla-count';
 import {describeRows,mayShow,MYLA_ROW} from '@/lib/myla-lookup';
-import {CHAT_ID,earlierRequests,saveTurn} from '@/lib/myla-chats';
+import {CHAT_ID,earlierTurns,saveTurn} from '@/lib/myla-chats';
 import {NextResponse} from 'next/server';
 import {apiAuth,type AuthCtx} from '@/lib/auth';
 import {billingGuard} from '@/lib/guard';
-import {recordsClient,supabaseEnv} from '@/lib/supabase';
+import {recordsClient} from '@/lib/supabase';
+import {converse,MylaServiceError} from '@/lib/myla-agent';
 import {buildScope,scopePortal} from '@/lib/access';
-import {mylaFinancialSummaryUnavailable,mylaCatalogue,mylaResources,builtInMylaPlan,mylaServiceFailure,parseMylaPlan,matchesMylaPlan,mylaHeadline,MYLA_LABELS,type MylaAnswer,type MylaResource} from '@/lib/ask-myla';
+import {mylaResources,builtInMylaPlan,matchesMylaPlan,mylaHeadline,MYLA_LABELS,type MylaAnswer,type MylaResource} from '@/lib/ask-myla';
 export const runtime='nodejs';
-export const maxDuration=90;
+export const maxDuration=120;
 type Reply={body:any;status:number};
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
 export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
@@ -22,7 +21,7 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
   const raw=await req.text();if(raw.length>4000)return reply({error:'Please shorten your question.'},413);
   let b:any;try{b=JSON.parse(raw);}catch{return reply({error:'Invalid request'},400);}
   const question=typeof b?.question==='string'?b.question.trim():'';
-  if(question.length<3||question.length>2000||b?.consent!==true)return reply({error:'Enter a question and allow Myla to interpret it.'},400);
+  if(!question||question.length>2000||b?.consent!==true)return reply({error:'Enter a question to continue.'},400);
   // `chat` is an id to continue, null to start one, or absent to save nothing.
   const keep=b.chat!==undefined,chatId=typeof b.chat==='string'&&CHAT_ID.test(b.chat)?b.chat as string:null;
   if(keep&&b.chat!==null&&!chatId)return reply({error:'Invalid request'},400);
@@ -31,10 +30,10 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
     const steps:string[]=[];
     const result=await answer({a,org,question,allowed,chatId,stop:stop.signal,step:text=>{steps.push(text);onStep(text);}});
     if(result.status!==200)return result;
-    const body={...result.body,steps};
+    const {basis,...shown}=result.body as MylaAnswer,body={...shown,steps};
     // A question that was stopped leaves no trace.
     if(!keep||stop.signal.aborted)return {status:200,body};
-    const saved=await saveTurn(a,chatId,question,body).catch(()=>null);
+    const saved=await saveTurn(a,chatId,question,{...body,...(basis?{basis}:{})}).catch(()=>null);
     return {status:200,body:{...body,saved:saved||false}};
   };
   if(!req.headers.get('accept')?.includes('application/x-ndjson')){const r=await run(()=>{});return reply(r.body,r.status);}
@@ -52,31 +51,14 @@ export async function POST(req:Request,{params}:{params:Promise<{org:string}>}){
 }
 async function answer({a,org,question,allowed,chatId,stop,step}:{a:AuthCtx;org:string;question:string;allowed:MylaResource[];chatId:string|null;stop:AbortSignal;step:(text:string)=>void}):Promise<Reply>{
   const reply=(body:MylaAnswer|{error:string},status=200):Reply=>({body,status});
-  const unavailable=mylaFinancialSummaryUnavailable(question);
-  if(unavailable){
-    const jobCosts=moduleEnabled(a.config,'reports')&&allowed.includes('projects')&&!isExternal(a.role);
-    return reply({answer:unavailable,note:`${jobCosts?'Job costs shows the billed, received and actual cost of each job. ':''}No records were read for this question.`,checkedAt:new Date().toISOString(),records:[],...(jobCosts?{register:{label:'Open Job costs',href:`/${encodeURIComponent(org)}/profitability`}}:{})});
-  }
   try{
-    const builtIn=builtInMylaPlan(question);let plan=builtIn;
-    if(!plan){
-    const history=chatId?await earlierRequests(a,chatId,allowed).catch(()=>[]):[];
-    step('Interpreting your question');
-    const {url,serviceKey}=supabaseEnv();if(!url||!serviceKey)return reply(mylaServiceFailure(503),503);
-    // Provider interprets only the user's questions. It never sees database rows
-    // and never decides tenancy, roles, SQL, identifiers or destination URLs.
-    let response:Response;
-    try{response=await fetch(`${url}/functions/v1/ai-quotation`,{method:'POST',headers:{Authorization:`Bearer ${serviceKey}`,apikey:serviceKey,'Content-Type':'application/json'},body:JSON.stringify({task:'ask',prompt:question,orgId:a.orgId,userId:a.userId,rates:[],currency:'USD',catalogue:mylaCatalogue(allowed),...(history.length?{history}:{})}),signal:AbortSignal.any([stop,AbortSignal.timeout(60000)]),cache:'no-store'});}catch{return reply(mylaServiceFailure(502),502);}
-    const result=await response.json().catch(()=>null);
-    if(!response.ok){
-      // Status only: never log questions, credentials, records or provider bodies.
-      console.error('myla_interpretation_failed',{status:response.status,code:mylaServiceFailure(response.status,result).code});
-      return reply(mylaServiceFailure(response.status,result),response.status===429?429:502);
-    }
-    try{plan=parseMylaPlan(result?.suggestion);}catch{return reply(mylaServiceFailure(502),502);}
+    // The suggested searches have one exact meaning, so they skip the AI service.
+    const plan=builtInMylaPlan(question);
+    if(!plan?.resource){
+      const past=chatId?await earlierTurns(a,chatId,allowed).catch(()=>[]):[];
+      return reply(await converse({a,org,question,allowed,past,stop,step}));
     }
     const checkedAt=new Date().toISOString();
-    if(!plan.resource)return reply({answer:'Please rephrase your question',note:'Specify one record type, such as a client, a quotation number or “overdue invoices”. No records were read.',checkedAt,records:[]});
     if(!allowed.includes(plan.resource))return reply({answer:'You do not have access to these records',note:'Contact your administrator to request access. No records were read.',checkedAt,records:[]});
     const label=MYLA_LABELS[plan.resource].toLowerCase(),ran={resource:plan.resource,filter:plan.filter,query:plan.query};
     if(plan.filter.startsWith('prepare-')){
@@ -84,7 +66,7 @@ async function answer({a,org,question,allowed,chatId,stop,step}:{a:AuthCtx;org:s
       step('Checking your permissions');
       await actionGuard(a,plan.resource,operation);
       // The answer only opens a review. Nothing is written without an approval.
-      return reply({answer:'Nothing has been changed yet',checkedAt,records:[],...ran,actionIntent:{resource:plan.resource,operation,request:question,hasDetails:!builtIn}});
+      return reply({answer:'Nothing has been changed yet',checkedAt,records:[],...ran,actionIntent:{resource:plan.resource,operation,request:question,hasDetails:false}});
     }
     const scope=await buildScope(a);const sb=await recordsClient(a.orgId,scopePortal(scope));
     if(plan.filter==='count'){
@@ -107,5 +89,5 @@ async function answer({a,org,question,allowed,chatId,stop,step}:{a:AuthCtx;org:s
     const records=await describeRows({sb,orgId:a.orgId,org,scope,config:a.config,allowed},plan.resource,matches.slice(0,12),['search','recent'].includes(plan.filter),step);
     const more=(data||[]).length>200;
     return reply({answer:mylaHeadline(plan,matches.length,more),note:`Checked ${more?`your 200 newest ${plan.filter==='search'?'matching ':''}${label}`:`all the ${label} you have access to`}${matches.length>12&&plan.filter!=='recent'?'. Showing the newest 12':''}`,checkedAt,records,...ran,register:{label:`View all ${label}`,href:`/${encodeURIComponent(org)}/m/${plan.resource}`}});
-  }catch(e){if(e instanceof MylaActionError)return reply({error:e.message},e.status);return reply({error:'Myla could not load your records. Try again shortly. Nothing was changed.'},502);}
+  }catch(e){if(e instanceof MylaServiceError)return reply(e.body,e.status);if(e instanceof MylaActionError)return reply({error:e.message},e.status);return reply({error:'Myla could not load your records. Try again shortly. Nothing was changed.'},502);}
 }

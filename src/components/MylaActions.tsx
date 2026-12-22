@@ -83,11 +83,16 @@ export default function MylaActions({org,intent,turnId,recent}:{org:string;inten
     if(started.current||!config)return;started.current=true;
     void work(async()=>{
       // A bare "add a client" holds nothing to read, so it skips the AI service.
-      const found:Draft=intent.hasDetails?(await askServer(orgApi(org,'ai/actions/draft'),{question:intent.request,resource,operation,consent:true},75000)).draft:NO_DRAFT;
+      // Already settled in the conversation: go straight to the review.
+      if(intent.values){
+        const known:Draft={...NO_DRAFT,values:intent.values};setDraft(known);
+        if(intent.targetId)return pick(intent.targetId,known);
+      }
+      const found:Draft=intent.values?{...NO_DRAFT,values:intent.values}:intent.hasDetails?(await askServer(orgApi(org,'ai/actions/draft'),{question:intent.request,resource,operation,consent:true},75000)).draft:NO_DRAFT;
       setDraft(found);
       if(operation==='create'){
         setPrefill(found.values);
-        if(!intent.hasDetails||found.questions.length){setStep('details');setForm(true);return;}
+        if(!intent.hasDetails||found.questions.length&&!intent.values){setStep('details');setForm(true);return;}
         return prepare({...initialValues({...def,fields:fields()},undefined,undefined,config.tax),...found.values},null,found.values);
       }
       if(found.complete&&found.candidates.length===1)return pick(found.candidates[0].id,found);
