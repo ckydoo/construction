@@ -129,7 +129,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
   function toggleTheme(){ const n=!dark; setDark(n); localStorage.setItem('buildops-theme',n?'dark':'light'); document.documentElement.classList.toggle('dark',n); }
 
   const sidebar=<div className="flex h-full flex-col">
-    <div className="flex h-14 shrink-0 items-center gap-2 border-b divider px-3">
+    <div className="flex h-14 shrink-0 items-center gap-2 px-3">
       <Logo variant="lockup" autoDark className="h-6 w-auto max-w-[190px]" title={`${BRAND.name} · ${BRAND.motto}`}/>
       <button aria-label="Close navigation" className="min-h-11 min-w-11 rounded-md p-1 text-slate-400 lg:hidden" onClick={()=>setMobileOpen(false)}><Lucide.X size={18}/></button>
     </div>
@@ -146,7 +146,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
           </Link>;})}
       </div>)}
     </nav>
-    <div className="shrink-0 border-t divider p-2.5">
+    <div className="shrink-0 p-2.5">
       <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-xs font-semibold text-white" style={{background:meta?.user?.avatarColor||'#51697B'}}>{(meta?.user?.name||userName).split(' ').map((w:string)=>w[0]).slice(0,2).join('')}</span>
         <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-ink-800 dark:text-slate-200">{meta?.user?.name||userName}</p><p className="truncate text-[10px] muted">{ROLES.find(r=>r.id===role)?.label || role.replace(/_/g,' ')}</p></div>
@@ -156,11 +156,11 @@ export default function AppShell({children,orgSlug,userName,userEmail,role}:{chi
 
   return <div className="mobile-workspace min-h-screen bg-slate-50 dark:bg-ink-950">
     {/* Sidebar desktop */}
-    <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r divider bg-white dark:bg-ink-900 lg:block">{sidebar}</aside>
+    <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 bg-white dark:bg-ink-900 lg:block">{sidebar}</aside>
     {/* Sidebar mobile */}
     {mobileOpen&&<MobileWorkspaceMenu groups={navGroups} org={orgSlug} name={meta?.user?.name||userName} onClose={closeMobile} onSignOut={signOut}/>}
     <div className="lg:pl-60">
-      <header className="workspace-header sticky top-0 z-20 flex h-14 items-center gap-3 border-b divider bg-white px-4 dark:bg-ink-900 sm:px-6">
+      <header className="workspace-header sticky top-0 z-20 flex h-14 items-center gap-3 bg-white px-4 dark:bg-ink-900 sm:px-6">
         <button aria-label="Open navigation" className="btn-ghost btn-icon hidden sm:inline-flex lg:hidden" onClick={()=>setMobileOpen(true)}><Icon name="Menu" size={19}/></button>
         <div className="min-w-0 flex-1"><h1 className="truncate text-[13px] font-semibold text-ink-900 dark:text-white sm:text-sm">{pageTitle}</h1><p className="truncate text-[11px] muted">{meta?.org?.name} · {meta?.org?.country||'ZW'} · {meta?.org?.baseCurrency||'USD'}{display.preference&&<span className="font-medium text-brand-600 dark:text-brand-300"> · {display.currency} view</span>}</p></div>
         <button onClick={()=>setPalette(true)} className="hidden items-center gap-2 rounded-md border divider bg-white px-3 py-1.5 text-xs muted transition hover:bg-slate-50 dark:bg-ink-900 md:flex"><Lucide.Search size={14}/><span>Search anything…</span><kbd className="ml-6 rounded border divider px-1 py-0.5 font-mono text-[10px]">⌘K</kbd></button>

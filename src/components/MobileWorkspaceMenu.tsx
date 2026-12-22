@@ -32,7 +32,7 @@ export default function MobileWorkspaceMenu({groups,org,name,onClose,onSignOut}:
  },[onClose]);
  return <Overlay kind="mobile-nav" className="mobile-workspace z-50 lg:hidden">
   <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="mobile-menu-title" className="flex h-[100dvh] flex-col bg-slate-50 outline-none dark:bg-ink-950">
-   <header className="flex shrink-0 items-center justify-between border-b divider bg-white p-4 dark:bg-ink-900">
+   <header className="flex shrink-0 items-center justify-between bg-white p-4 dark:bg-ink-900">
     <div><h2 id="mobile-menu-title" className="text-xl font-semibold">Explore your workspace</h2><p className="mt-1 text-sm muted">Choose what you want to do.</p></div>
     <button aria-label="Close menu" className="btn-ghost btn-icon" onClick={onClose}><Icon name="X" size={22}/></button>
    </header>
