@@ -3,14 +3,14 @@
  * their selected plan. Every request is audited in billing_plan_changes, and
  * pending invoices are repriced or reissued without deleting billing history. */
 import {
-  billingError, findOrCreateInvoice, getInvoices, getSubscription, invoiceGateway,
+  addMonths, billingError, findOrCreateInvoice, getInvoices, getSubscription, invoiceGateway,
   iso, notifyBilling, recordBillingEvent, updateInvoice, upsertSubscription,
   type BillingInvoice, type BillingProvider, type BillingSubscription,
 } from './billing';
 import {
   PLAN_CHANGE_POLICY, PLAN_MAP, PRICE_BOOK_VERSION, isPlanId, planAmountFixed,
-  planChangeDirection, planLabel, prorationForUpgrade,
-  type PlanId,
+  TERMS, planChangeDirection, planLabel, prorationForUpgrade, termOf,
+  type BillingTerm, type PlanId,
 } from './billing-plans';
 import { supabaseAdmin } from './supabase';
 
@@ -68,18 +68,21 @@ function policyMetadata(extra: Record<string, any> = {}) {
 
 /** The customer picked this package while paying. The workspace moves to it only
  * once the invoice is paid, so leaving the payment page changes nothing. */
-export async function invoiceForChosenPlan(invoice: BillingInvoice, plan: PlanId): Promise<BillingInvoice> {
-  if (invoice.plan_id === plan) return invoice;
-  return repriceInvoice({ ...invoice, metadata: { ...(invoice.metadata || {}), planChosen: true } }, plan);
+export async function invoiceForChosenPlan(invoice: BillingInvoice, plan: PlanId, term: BillingTerm = termOf(invoice.metadata)): Promise<BillingInvoice> {
+  if (invoice.plan_id === plan && termOf(invoice.metadata) === term) return invoice;
+  const chosen = invoice.plan_id === plan ? {} : { planChosen: true };
+  return repriceInvoice({ ...invoice, metadata: { ...(invoice.metadata || {}), ...chosen } }, plan, term);
 }
 
-async function repriceInvoice(invoice: BillingInvoice, toPlan: PlanId): Promise<BillingInvoice> {
-  const amount = planAmountFixed(toPlan);
+async function repriceInvoice(invoice: BillingInvoice, toPlan: PlanId, term: BillingTerm = termOf(invoice.metadata)): Promise<BillingInvoice> {
+  const amount = planAmountFixed(toPlan, term);
   if (invoice.status !== 'pending') return invoice;
   if (invoice.plan_id === toPlan && Number(invoice.amount_usd).toFixed(2) === amount) return invoice;
   const now = new Date();
+  const periodEnd = termOf(invoice.metadata) === term ? invoice.period_end
+    : addMonths(invoice.period_start, TERMS[term].months).toISOString();
   const metadata = {
-    ...(invoice.metadata || {}),
+    ...(invoice.metadata || {}), term,
     planId: toPlan, planName: PLAN_MAP[toPlan].name,
     amountUsd: Number(amount), taxIncluded: false,
     priceBookVersion: PRICE_BOOK_VERSION,
@@ -88,7 +91,7 @@ async function repriceInvoice(invoice: BillingInvoice, toPlan: PlanId): Promise<
   };
   if (!invoice.hosted_url && !invoice.poll_url && !invoice.gateway_reference) {
     return updateInvoice(invoice.id, {
-      plan_id: toPlan, amount_usd: amount, metadata,
+      plan_id: toPlan, amount_usd: amount, period_end: periodEnd, metadata,
       raw_status: 'Repriced after plan change',
     });
   }
@@ -99,7 +102,7 @@ async function repriceInvoice(invoice: BillingInvoice, toPlan: PlanId): Promise<
   });
   const { invoice: replacement } = await findOrCreateInvoice({
     orgId: invoice.organization_id, planId: toPlan, gateway: invoice.gateway as BillingProvider,
-    periodStart: invoice.period_start, periodEnd: invoice.period_end,
+    periodStart: invoice.period_start, periodEnd,
     dueAt: invoice.due_at, amountUsd: Number(amount), metadata,
   });
   // Keep the reminder history, or the sweep would start a second grace period.
@@ -210,7 +213,7 @@ export async function requestPlanChange(
   // a trial simply reprices the prepaid first month.
   const hasPaidPeriod = Boolean(sub.current_period_start && periodEnd && periodEnd > now);
   const proration = hasPaidPeriod
-    ? prorationForUpgrade(sub.plan_id, toPlan, sub.current_period_start, sub.current_period_end, now)
+    ? prorationForUpgrade(sub.plan_id, toPlan, sub.current_period_start, sub.current_period_end, now, termOf(sub.metadata))
     : 0;
   const adjustment = Math.max(0, Number(proration.toFixed(2)));
   const gateway = invoiceGateway(sub);
@@ -231,7 +234,7 @@ export async function requestPlanChange(
       orgId: sub.organization_id, planId: toPlan, gateway,
       periodStart: now, periodEnd, dueAt: now, amountUsd: adjustment,
       metadata: {
-        invoiceKind: 'plan_adjustment', prepayAfterTrial: false,
+        invoiceKind: 'plan_adjustment', prepayAfterTrial: false, term: termOf(sub.metadata),
         planChange: {
           id: change.id, fromPlan: sub.plan_id, toPlan,
           prorationUsd: adjustment, gateway,

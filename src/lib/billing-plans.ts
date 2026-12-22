@@ -15,6 +15,25 @@ export const BILLING_CURRENCY = 'USD';
 export const PRICE_BOOK_VERSION = 'USD_6_14_26_V1';
 export const PLAN_CHANGE_POLICY = 'upgrade_immediate_prorated_downgrade_period_end';
 
+/** How much time one payment covers. */
+export type BillingTerm = 'MONTHLY' | 'QUARTERLY' | 'ANNUAL';
+export const TERMS: Record<BillingTerm, { months: number; label: string; per: string }> = {
+  MONTHLY: { months: 1, label: 'Monthly', per: 'month' },
+  QUARTERLY: { months: 3, label: 'Quarterly', per: '3 months' },
+  ANNUAL: { months: 12, label: 'Annual', per: 'year' },
+};
+export const TERM_IDS = Object.keys(TERMS) as BillingTerm[];
+export const isTerm = (v: unknown): v is BillingTerm => typeof v === 'string' && (TERM_IDS as string[]).includes(v);
+/** Term of an invoice or subscription; those from before longer terms are monthly. */
+export const termOf = (metadata: Record<string, any> | null | undefined): BillingTerm => isTerm(metadata?.term) ? metadata!.term : 'MONTHLY';
+/** Price in US cents. Quarterly is 10% off; annual costs ten months. The same
+ * table is enforced by settle_dodo_payment in the database. */
+const PRICES: Record<PlanId, Record<BillingTerm, number>> = {
+  STARTER: { MONTHLY: 600, QUARTERLY: 1620, ANNUAL: 6000 },
+  PRO: { MONTHLY: 1400, QUARTERLY: 3780, ANNUAL: 14000 },
+  ENTERPRISE: { MONTHLY: 2600, QUARTERLY: 7020, ANNUAL: 26000 },
+};
+
 export type PlanDef = {
   id: PlanId;
   name: string;
@@ -78,8 +97,9 @@ export function prorationForUpgrade(
   periodStart: string | Date | null | undefined,
   periodEnd: string | Date | null | undefined,
   now: Date | string = new Date(),
+  term: BillingTerm = 'MONTHLY',
 ): number {
-  const difference = PLAN_MAP[to].priceUsd - PLAN_MAP[from].priceUsd;
+  const difference = (planAmountMinor(to, term) - planAmountMinor(from, term)) / 100;
   if (difference <= 0 || !periodStart || !periodEnd) return 0;
   const start = new Date(periodStart).getTime();
   const end = new Date(periodEnd).getTime();
@@ -122,8 +142,10 @@ export function entitledLimits(plan: PlanId, configured: { users?: number; proje
 }
 
 /** Price in minor units and two-decimal fixed notation for DPO Pay / Paynow. */
-export function planAmountMinor(plan: PlanId): number { return Math.round(PLAN_MAP[plan].priceUsd * 100); }
-export function planAmountFixed(plan: PlanId): string { return PLAN_MAP[plan].priceUsd.toFixed(2); }
+export function planAmountMinor(plan: PlanId, term: BillingTerm = 'MONTHLY'): number { return PRICES[plan][term]; }
+export function planAmountFixed(plan: PlanId, term: BillingTerm = 'MONTHLY'): string { return (PRICES[plan][term] / 100).toFixed(2); }
+/** Longer terms are offered only when switched on; existing ones always renew. */
+export const longTermsEnabled = () => process.env.BILLING_TERMS_ENABLED === 'true';
 export function planLabel(plan: PlanId): string { return PLAN_MAP[plan].name; }
 
 /** Status -> app access. Billing itself is always available to Owner/Admin.

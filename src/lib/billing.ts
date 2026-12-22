@@ -15,7 +15,7 @@ import { adminUserIds, notifyUsersByCategory, orgSlug, queueCategoryEmails, type
 import {
   BILLING_CURRENCY, GRACE_DAYS, PLAN_CHANGE_POLICY, PLAN_MAP, PLANS,
   PRICE_BOOK_VERSION, TRIAL_DAYS,
-  billingAllowsAccess, billingAllowsWrite, isPlanId, planAmountFixed,
+  billingAllowsAccess, billingAllowsWrite, isPlanId, planAmountFixed, planAmountMinor, termOf,
   type BillingStatus, type PlanId,
 } from './billing-plans';
 
@@ -90,33 +90,34 @@ export function expectedInvoiceAmount(
 ): string {
   if (invoice.metadata?.invoiceKind === 'plan_adjustment') {
     const value = Number(invoice.metadata?.planChange?.prorationUsd ?? invoice.amount_usd);
-    return Number.isFinite(value) ? value.toFixed(2) : planAmountFixed(invoice.plan_id);
+    return Number.isFinite(value) ? value.toFixed(2) : planAmountFixed(invoice.plan_id, termOf(invoice.metadata));
   }
-  return planAmountFixed(invoice.plan_id);
+  return planAmountFixed(invoice.plan_id, termOf(invoice.metadata));
 }
 
 /** Gateway-side exact-amount validation. A prorated adjustment may be less than
- * the monthly plan price, but must be positive, self-consistent and no larger
- * than the monthly price difference. All other invoices use the price book. */
+ * the plan price, but must be positive, self-consistent and no larger than the
+ * price difference for its term. All other invoices use the price book. */
 export function validateInvoiceAmount(
   invoice: Pick<BillingInvoice, 'plan_id' | 'amount_usd' | 'metadata'>,
   requestedPlan: PlanId,
 ): string {
   const amount = Number(invoice.amount_usd).toFixed(2);
+  const term = termOf(invoice.metadata);
   if (invoice.plan_id !== requestedPlan) billingError('Invoice plan does not match the selected plan.', 409);
   if (invoice.metadata?.invoiceKind === 'plan_adjustment') {
     const change = invoice.metadata?.planChange || {};
     const fromPlan = change.fromPlan as PlanId;
     const proration = Number(change.prorationUsd);
     const maximum = isPlanId(fromPlan)
-      ? PLAN_MAP[requestedPlan].priceUsd - PLAN_MAP[fromPlan].priceUsd : 0;
+      ? (planAmountMinor(requestedPlan, term) - planAmountMinor(fromPlan, term)) / 100 : 0;
     if (!Number.isFinite(proration) || proration <= 0 || maximum <= 0
         || proration - maximum > 0.009 || amount !== proration.toFixed(2)) {
       billingError('Prorated adjustment amount is invalid.', 409);
     }
     return amount;
   }
-  if (amount !== planAmountFixed(requestedPlan)) {
+  if (amount !== planAmountFixed(requestedPlan, term)) {
     billingError('Invoice amount does not match the selected plan.', 409);
   }
   return amount;
@@ -389,7 +390,7 @@ export async function findOrCreateInvoice(input: {
   const end = new Date(input.periodEnd).toISOString();
   const due = new Date(input.dueAt || start).toISOString();
   const amount = input.amountUsd != null
-    ? Number(input.amountUsd).toFixed(2) : planAmountFixed(input.planId);
+    ? Number(input.amountUsd).toFixed(2) : planAmountFixed(input.planId, termOf(input.metadata));
   const adjustment = input.metadata?.invoiceKind === 'plan_adjustment';
   const admin = supabaseAdmin();
   const existingRows = await admin.from('billing_invoices').select('*')

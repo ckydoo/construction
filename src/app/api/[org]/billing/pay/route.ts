@@ -3,7 +3,7 @@ import { billingAdmin, billingFailure, billingMutationError } from '@/lib/billin
 import { baseUrl, getInvoices, getOrgCountryText, getSubscription } from '@/lib/billing';
 import { canChoosePlan, invoiceIsPayable, PLAN_CHOICE_CLOSED } from '@/lib/billing-checkout-safety';
 import { invoiceForChosenPlan } from '@/lib/billing-plan-change';
-import { isPlanId } from '@/lib/billing-plans';
+import { isPlanId, isTerm, longTermsEnabled, termOf } from '@/lib/billing-plans';
 import { confirmNoCardCheckout, paynowAllowed } from '@/lib/dodo-billing';
 import { reopenInvoiceForCheckout, startPaynowPeriod } from '@/lib/billing-lifecycle';
 import { startDpoCheckout } from '@/lib/dpo-billing';
@@ -21,6 +21,8 @@ export async function POST(req: Request, { params }: Ctx) {
     const b = await req.json();
     if (b.planId !== undefined && !isPlanId(b.planId))
       return NextResponse.json({ error: 'Choose Starter, Pro or Enterprise.' }, { status: 400 });
+    if (b.term !== undefined && !isTerm(b.term))
+      return NextResponse.json({ error: 'Choose monthly, quarterly or annual.' }, { status: 400 });
     // Back from Paynow: record the payment without waiting for the notification.
     if (b.check === true) {
       const { paid } = await checkOpenPaynowPages(a.orgId, baseUrl(req));
@@ -48,8 +50,11 @@ export async function POST(req: Request, { params }: Ctx) {
     // Overdue and declined invoices stay payable: paying one unlocks the workspace.
     if (isPlanId(b.planId) && b.planId !== found.plan_id && (found.metadata?.invoiceKind === 'plan_adjustment' || !canChoosePlan(sub)))
       return NextResponse.json({ error: PLAN_CHOICE_CLOSED }, { status: 409 });
+    const adjustment = found.metadata?.invoiceKind === 'plan_adjustment';
+    if (isTerm(b.term) && !adjustment && b.term !== 'MONTHLY' && b.term !== termOf(found.metadata) && !longTermsEnabled())
+      return NextResponse.json({ error: 'Only monthly payment is available right now.' }, { status: 409 });
     let invoice = await reopenInvoiceForCheckout(found, sub, invoices);
-    if (isPlanId(b.planId)) invoice = await invoiceForChosenPlan(invoice, b.planId);
+    if (!adjustment) invoice = await invoiceForChosenPlan(invoice, isPlanId(b.planId) ? b.planId : invoice.plan_id, isTerm(b.term) ? b.term : undefined);
     // Invoice metadata is authoritative: Paynow is primary, while DPO/webhook
     // fallback invoices (including the local mock) retain their own rail.
     const dpoInvoice = Boolean(invoice.metadata?.dpo)

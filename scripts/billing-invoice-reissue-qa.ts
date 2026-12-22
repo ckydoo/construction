@@ -11,7 +11,7 @@ async function main() {
     update:()=>{updates++;return q;},insert:()=>{inserts++;return q;},single:async()=>({data:row,error:null})};
   const mocks:any={'node:crypto':crypto,'./billing-checkout-safety':{hasProviderCheckout,CHECKOUT_SWITCH_BLOCKED},
     './supabase':{supabaseAdmin:()=>({from:()=>q})},'./email':{},'./notification-service':{},
-    './billing-plans':{BILLING_CURRENCY:'USD',PRICE_BOOK_VERSION:'V1',planAmountFixed:()=> '6.00'}};
+    './billing-plans':{BILLING_CURRENCY:'USD',PRICE_BOOK_VERSION:'V1',planAmountFixed:()=> '6.00',termOf:()=>'MONTHLY'}};
   // TypeScript transpilation resolves the same function executed by production,
   // while the DB is replaced by a deterministic query mock.
   const exports:any={};

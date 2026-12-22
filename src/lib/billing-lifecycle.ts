@@ -7,7 +7,7 @@ import {
   primaryGateway, recordBillingEvent, updateInvoice, upsertSubscription,
   type BillingInvoice, type BillingProvider, type BillingSubscription,
 } from './billing';
-import { PLAN_MAP, PRICE_BOOK_VERSION, TRIAL_DAYS, planLabel, type PlanId } from './billing-plans';
+import { PLAN_MAP, PRICE_BOOK_VERSION, TERMS, TRIAL_DAYS, planLabel, termOf, type PlanId } from './billing-plans';
 import { invoiceIsPayable } from './billing-checkout-safety';
 import { recordMonitorEvent } from './monitor';
 import { supabaseAdmin } from './supabase';
@@ -72,7 +72,8 @@ type InvoiceOptions = {
   dpo?: Record<string, any>;
 };
 
-/** Create the first post-trial invoice or one monthly renewal invoice. */
+/** Create the first post-trial invoice or one renewal invoice, for the term the
+ * customer last paid for. */
 export async function createSubscriptionInvoice(
   sub: BillingSubscription,
   periodStart: Date | string,
@@ -88,7 +89,9 @@ export async function createSubscriptionInvoice(
   }
   const autodebit = Boolean(dpoLike && cfg.dpoRecurringEnabled && sub.dpo_subscription_token);
   const prepayAfterTrial = Boolean(sub.status === 'trialing' && opts.metadata?.prepayAfterTrial);
+  const term = termOf(opts.metadata?.term ? opts.metadata : sub.metadata);
   const metadata: Record<string, any> = {
+    term,
     renewal: Boolean(opts.renewal),
     prepayAfterTrial,
     invoiceKind: prepayAfterTrial ? 'subscription_prepay'
@@ -115,7 +118,7 @@ export async function createSubscriptionInvoice(
     planId: sub.plan_id,
     gateway,
     periodStart,
-    periodEnd: addMonths(periodStart, 1),
+    periodEnd: addMonths(periodStart, TERMS[term].months),
     dueAt: periodStart,
     metadata,
   });
@@ -276,7 +279,7 @@ export async function activatePaidInvoice(
     grace_until: null, switch_deadline: null, cancelled_at: null,
     last_payment_at: iso(new Date()),
     metadata: {
-      ...(sub.metadata || {}),
+      ...(sub.metadata || {}), term: termOf(invoice.metadata),
       lastPaidGateway: opts.gateway, lastPaidInvoiceId: invoice.id,
       lastPaidReference: invoice.reference,
       ...(prepayAfterTrial ? { prepaidThrough: invoice.period_end, prepayPaidAt: iso(new Date()) } : {}),
@@ -298,7 +301,7 @@ export async function activatePaidInvoice(
   const next = await upsertSubscription(invoice.organization_id, patch);
   await notifyBilling(invoice.organization_id, 'Payment received',
     prepayAfterTrial
-      ? `Your full ${TRIAL_DAYS}-day trial remains active. Your paid ${PLAN_MAP[invoice.plan_id].name} month starts ${new Date(invoice.period_start).toLocaleDateString('en-GB')}. No data was changed.`
+      ? `Your full ${TRIAL_DAYS}-day trial remains active. Your paid ${PLAN_MAP[invoice.plan_id].name} period starts ${new Date(invoice.period_start).toLocaleDateString('en-GB')}. No data was changed.`
       : `Your MYLA ${PLAN_MAP[invoice.plan_id].name} subscription is active until ${new Date(invoice.period_end).toLocaleDateString('en-GB')}. No data was changed.`,
     'SUCCESS', '/billing');
   await recordBillingEvent(invoice.organization_id, 'payment_received', invoice.reference,
@@ -327,7 +330,7 @@ export async function reopenInvoiceForCheckout(
     reminder_upcoming_at: invoice.reminder_upcoming_at || at,
     reminder_due_at: invoice.reminder_due_at || at,
     reminder_grace_at: invoice.reminder_grace_at || at,
-    ...(restart ? { period_start: at, period_end: addMonths(now, 1).toISOString(), due_at: at } : {}),
+    ...(restart ? { period_start: at, period_end: addMonths(now, TERMS[termOf(invoice.metadata)].months).toISOString(), due_at: at } : {}),
     metadata: {
       ...(invoice.metadata || {}), reopenedAt: at,
       ...(restart ? { originalPeriodStart: invoice.metadata?.originalPeriodStart || invoice.period_start } : {}),

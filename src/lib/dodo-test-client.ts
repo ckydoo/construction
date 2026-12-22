@@ -45,14 +45,21 @@ export function createDodoTestClient(apiKey: string, fetcher: Fetcher = fetch) {
   };
 }
 
-/** Fail closed if the configured product does not match MYLA's monthly price. */
-export function validDodoMonthlyProduct(product: any, productId: string, amountMinor: number): boolean {
+/** Does a Dodo price or subscription repeat every `months` months? */
+export function dodoRepeatsEvery(p: any, months: number): boolean {
+  const count = p?.payment_frequency_count;
+  return p?.payment_frequency_interval === 'Month' ? count === months : p?.payment_frequency_interval === 'Year' && count * 12 === months;
+}
+/** Fail closed if the configured product does not match MYLA's price and term. */
+export function validDodoProduct(product: any, productId: string, amountMinor: number, months: number): boolean {
   const p = product?.price;
+  const lasts = Number.isInteger(p?.subscription_period_count)
+    ? p.subscription_period_count * (p.subscription_period_interval === 'Year' ? 12 : p.subscription_period_interval === 'Month' ? 1 : 0) : 0;
   return product?.product_id === productId && product?.is_recurring === true && product?.pricing_mode == null &&
-    p?.type === 'recurring_price' && p?.currency === 'USD' && p?.price === amountMinor &&
-    p?.payment_frequency_count === 1 && p?.payment_frequency_interval === 'Month' &&
-    ((p?.subscription_period_interval === 'Year' && Number.isInteger(p?.subscription_period_count) && p.subscription_period_count >= 1) ||
-     (p?.subscription_period_interval === 'Month' && Number.isInteger(p?.subscription_period_count) && p.subscription_period_count > 1)) &&
+    p?.type === 'recurring_price' && p?.currency === 'USD' && p?.price === amountMinor && dodoRepeatsEvery(p, months) &&
+    // It must renew at least once, or the subscription would simply end.
+    lasts > months &&
     (p?.discount ?? 0) === 0 && (p?.discount_bps ?? 0) === 0 && p?.purchasing_power_parity !== true && p?.pay_what_you_want !== true &&
     p?.tax_inclusive === false && (p?.trial_period_days ?? 0) === 0;
 }
+export const validDodoMonthlyProduct = (product: any, productId: string, amountMinor: number) => validDodoProduct(product, productId, amountMinor, 1);

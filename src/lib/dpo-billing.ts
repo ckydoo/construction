@@ -170,7 +170,7 @@ function buildCreateTokenXml(input: DpoTransactionInput): string {
   const service = [
     serviceType ? dpoTag('ServiceType', serviceType) : '',
     !serviceType && cfg.dpoServiceTypeName ? dpoTag('ServiceTypeName', cfg.dpoServiceTypeName) : '',
-    dpoTag('ServiceDescription', `MYLA ${PLAN_MAP[input.planId].name} monthly organisation plan`),
+    dpoTag('ServiceDescription', `MYLA ${PLAN_MAP[input.planId].name} organisation plan`),
     dpoTag('ServiceDate', serviceDate(new Date())),
     dpoTag('ServiceRef', reference),
   ].join('');

@@ -8,10 +8,10 @@ import {
   billingError, getSubscription, notifyBilling, recordBillingEvent, type BillingSubscription,
 } from './billing';
 import { canChoosePlan, PLAN_CHOICE_CLOSED } from './billing-checkout-safety';
-import { PLAN_IDS, PLAN_MAP, planAmountMinor, planChangeDirection, planLabel, type PlanId } from './billing-plans';
+import { PLAN_IDS, PLAN_MAP, TERMS, TERM_IDS, longTermsEnabled, planAmountMinor, planChangeDirection, planLabel, type BillingTerm, type PlanId } from './billing-plans';
 import { createDodoClient, dodoId, DodoRequestError, type DodoClient } from './dodo-client';
 import { dodoLiveConfig, dodoPlanForProduct, isZimbabwe } from './dodo-live-config';
-import { validDodoMonthlyProduct } from './dodo-test-client';
+import { dodoRepeatsEvery, validDodoProduct } from './dodo-test-client';
 import { recordMonitorEvent } from './monitor';
 import { supabaseAdmin } from './supabase';
 
@@ -46,6 +46,13 @@ export function hasDodoMandate(sub: Pick<BillingSubscription, 'gateway' | 'metad
   return sub?.gateway === 'dodo' && sub.metadata?.dodoMandate === 'active';
 }
 
+function termProduct(cfg: ReturnType<typeof dodoLiveConfig>, plan: PlanId, term: BillingTerm): string {
+  const id = cfg.byTerm[term][plan];
+  if (term !== 'MONTHLY' && (!longTermsEnabled() || dodoPlanForProduct(cfg.byTerm, id)?.term !== term || !dodoId(id, 'pdt')))
+    billingError(`${TERMS[term].label} card payments are not available right now.`, 409);
+  return id;
+}
+
 async function openAttempts(orgId: string, environment: string): Promise<Attempt[]> {
   const { data, error } = await attempts().select(ATTEMPT_COLUMNS)
     .eq('organization_id', orgId).eq('environment', environment).neq('state', 'closed');
@@ -77,12 +84,14 @@ export function dodoCoveredTime(sub: BillingSubscription, now = new Date()): { u
 }
 
 export async function startDodoSubscription(input: {
-  sub: BillingSubscription; email: string; name: string; billingUrl: string; planId?: PlanId;
+  sub: BillingSubscription; email: string; name: string; billingUrl: string; planId?: PlanId; term?: BillingTerm;
 }): Promise<{ url: string }> {
   const { sub } = input;
   const orgId = sub.organization_id;
   const planId = input.planId || sub.plan_id;
+  const term = input.term || 'MONTHLY';
   const { cfg, client } = connection();
+  const productId = termProduct(cfg, planId, term);
   if (!cfg.ready) billingError('Card payments are not available right now.', 503);
   if (sub.status === 'comped') billingError('This workspace is complimentary, so no payment is due.', 409);
   if (sub.status === 'trial_required') billingError('Start your free trial first. You can add a card at any time during it.', 409);
@@ -100,17 +109,16 @@ export async function startDodoSubscription(input: {
     const age = Date.now() - new Date(open.created_at).getTime();
     // Reuse a link that still works, leaving an hour to complete it. A Paynow
     // payment since then changes when the card should first be charged.
-    if (open.state === 'session_open' && open.checkout_url && open.plan_id === planId && sameTime(open.covered_until, covered.until) && age < SESSION_MS - DAY / 24)
+    if (open.state === 'session_open' && open.checkout_url && open.product_id === productId && sameTime(open.covered_until, covered.until) && age < SESSION_MS - DAY / 24)
       return { url: open.checkout_url };
     if (open.state === 'reserved' && age < 60_000) billingError('Your checkout is being prepared. Try again in a minute.', 409);
     // Expired, for another plan, or its link was never shown to anyone.
     await closeUnusedAttempt(open.id);
   }
 
-  const productId = cfg.products[planId];
   try {
-    if (!validDodoMonthlyProduct(await client.product(productId), productId, planAmountMinor(planId))) {
-      await alertOperator('Dodo product does not match the MYLA price', { plan: planId });
+    if (!validDodoProduct(await client.product(productId), productId, planAmountMinor(planId, term), TERMS[term].months)) {
+      await alertOperator('Dodo product does not match the MYLA price', { plan: planId, term });
       billingError('Card payments for this plan are not available right now.', 503);
     }
   } catch (e) { dodoFailure(e); }
@@ -146,6 +154,8 @@ async function alertOperator(message: string, detail: Record<string, unknown>): 
 export type DodoPaymentRecord = {
   plan: PlanId; kind: 'period' | 'adjustment'; start: string; end: string; total: number; tax: number; paidAt: string;
 };
+/** Calendar lengths, in days, with a day of slack. Also in settle_dodo_payment. */
+const TERM_DAYS: Record<BillingTerm, [number, number]> = { MONTHLY: [27, 32], QUARTERLY: [88, 94], ANNUAL: [364, 367] };
 /** Turn one successful Dodo payment into a billing record, or explain why not. */
 export function readDodoPayment(payment: any, subscriptionId: string, currentPlan: PlanId, paidThrough: string | null): DodoPaymentRecord | string {
   const tax = payment?.tax ?? 0;
@@ -160,19 +170,20 @@ export function readDodoPayment(payment: any, subscriptionId: string, currentPla
   const periods = (Array.isArray(payment.service_periods) ? payment.service_periods : [])
     .filter((p: any) => p?.subscription_id == null || p.subscription_id === subscriptionId);
   const start = Date.parse(periods[0]?.starts_at), end = Date.parse(periods[0]?.ends_at);
-  const month = periods.length === 1 && end - start >= 27 * DAY && end - start <= 32 * DAY;
-  const plan = PLAN_IDS.find(p => planAmountMinor(p) === base);
+  const days = periods.length === 1 ? (end - start) / DAY : 0;
+  const term = TERM_IDS.find(t => days >= TERM_DAYS[t][0] && days <= TERM_DAYS[t][1]);
+  const plan = term && PLAN_IDS.find(p => planAmountMinor(p, term) === base);
   const planChange = payment.charge_type === 'plan_change';
   // An upgrade charge can equal a plan price by chance, but it never extends
   // the paid month. A scheduled downgrade starting does.
   const extendsPaidTime = !paidThrough || end > new Date(paidThrough).getTime() + DAY;
-  if (plan && month && (!planChange || extendsPaidTime))
+  if (plan && (!planChange || extendsPaidTime))
     return { plan, kind: 'period', start: new Date(start).toISOString(), end: new Date(end).toISOString(), total, tax, paidAt };
   if (planChange) {
     const until = paidThrough && new Date(paidThrough).getTime() > paid ? paidThrough : new Date(paid + DAY).toISOString();
     return { plan: currentPlan, kind: 'adjustment', start: paidAt, end: until, total, tax, paidAt };
   }
-  return month ? 'payment does not match a plan price' : 'payment does not cover one month';
+  return term ? 'payment does not match a plan price' : 'payment does not cover a known billing period';
 }
 
 async function settlePayments(client: DodoClient, attempt: Attempt, subscriptionId: string, plan: PlanId, now: Date): Promise<number> {
@@ -257,8 +268,8 @@ async function announce(orgId: string, attempt: Attempt, seen: Observation, s: a
   if (seen.result === 'bound') {
     await recordBillingEvent(orgId, 'dodo_subscription_started', s.subscription_id, 'Card subscription started through Dodo.');
     await notifyBilling(orgId, 'Card subscription set up', s.next_billing_date
-      ? `Your card will be charged automatically each month. The next charge is on ${shortDate(s.next_billing_date)}.`
-      : 'Your card will be charged automatically each month.', 'SUCCESS', '/billing');
+      ? `Your card will be charged automatically. The next charge is on ${shortDate(s.next_billing_date)}.`
+      : 'Your card will be charged automatically.', 'SUCCESS', '/billing');
   }
   if (seen.before === seen.after) return;
   const messages: Record<string, [string, string, string]> = {
@@ -307,11 +318,12 @@ export async function syncDodoSubscription(subscriptionId: string, options: { ex
   if (error) throw new Error('Dodo subscription lookup failed');
   if (!data || (options.expectedOrg && data.organization_id !== options.expectedOrg)) return 'ignored';
   const attempt = data as Attempt;
-  const plan = dodoPlanForProduct(cfg.products, s.product_id);
-  if (!plan || s.quantity !== 1 || s.on_demand === true || s.payment_frequency_count !== 1 || s.payment_frequency_interval !== 'Month') {
+  const product = dodoPlanForProduct(cfg.byTerm, s.product_id);
+  if (!product || s.quantity !== 1 || s.on_demand === true || !dodoRepeatsEvery(s, TERMS[product.term].months)) {
     await alertOperator('A Dodo subscription does not match a MYLA plan', { organizationId: attempt.organization_id, subscriptionId });
     throw new Error('Dodo subscription does not match a MYLA plan');
   }
+  const { plan, term } = product;
 
   if (!attempt.subscription_id) {
     const first = await observe(attempt, s, plan, now);
@@ -334,7 +346,28 @@ export async function syncDodoSubscription(subscriptionId: string, options: { ex
   try { await settlePayments(client, attempt, subscriptionId, plan, now); } catch (e) { paymentError = e; }
   if (paymentError) throw paymentError;
   await announce(attempt.organization_id, attempt, await observe(attempt, s, plan, now), s);
+  await followTerm(attempt, s, term, now);
   return 'synced';
+}
+
+/** Finish a scheduled change of billing period, and warn before a large renewal. */
+async function followTerm(attempt: Attempt, s: any, term: BillingTerm, now: Date): Promise<void> {
+  const sub = await getSubscription(attempt.organization_id);
+  if (!hasDodoMandate(sub) || sub!.metadata?.dodoAttemptId !== attempt.id) return;
+  const metadata = { ...(sub!.metadata || {}) };
+  const next = Date.parse(s.next_billing_date), before = JSON.stringify(metadata);
+  if (metadata.pendingTerm && (metadata.pendingTerm === term || Date.parse(metadata.pendingTermAt) < now.getTime() - 2 * DAY)) {
+    delete metadata.pendingTerm; delete metadata.pendingTermAt;
+  }
+  const charged: BillingTerm = metadata.pendingTerm || term;
+  const remind = charged !== 'MONTHLY' && s.status === 'active' && s.cancel_at_next_billing_date !== true
+    && next > now.getTime() && next < now.getTime() + 7 * DAY && metadata.renewalReminderFor !== s.next_billing_date;
+  if (remind) metadata.renewalReminderFor = s.next_billing_date;
+  if (JSON.stringify(metadata) === before) return;
+  const { error } = await supabaseAdmin().from('billing_subscriptions').update({ metadata }).eq('organization_id', attempt.organization_id);
+  if (error) throw new Error('The billing period could not be recorded');
+  if (remind) await notifyBilling(attempt.organization_id, 'Your subscription renews soon',
+    `Your card will be charged USD ${(planAmountMinor(sub!.pending_plan_id || sub!.plan_id, charged) / 100).toFixed(2)} plus any tax on ${shortDate(s.next_billing_date)}. You can change your plan or cancel in Billing before then.`, 'WARNING', '/billing');
 }
 
 /** Before opening Paynow, check that the customer has not just finished the
@@ -392,12 +425,20 @@ export async function dodoCardUpdateUrl(sub: BillingSubscription, billingUrl: st
   try { return { url: await client.updateCardUrl(subscriptionId, `${billingUrl}?card=return`) }; } catch (e) { return dodoFailure(e); }
 }
 
-export async function changeDodoPlan(sub: BillingSubscription, toPlan: PlanId): Promise<{ message: string }> {
+/** Upgrades start now. Downgrades and a new billing period start at the next
+ * billing date, so no paid time is lost and nothing is charged early. */
+export async function changeDodoPlan(sub: BillingSubscription, toPlan: PlanId, toTerm?: BillingTerm): Promise<{ message: string }> {
   const { cfg, client, attempt, subscriptionId } = await mandate(sub);
+  const current = dodoPlanForProduct(cfg.byTerm, attempt.product_id);
+  if (!current) billingError('Your subscription has just changed. Refresh Billing and try again.', 409);
+  const newTerm = toTerm && toTerm !== current.term ? toTerm : null;
   const direction = planChangeDirection(sub.plan_id, toPlan);
-  if (direction === 'same') billingError('That is already the current plan.', 409);
+  if (direction === 'same' && !newTerm) billingError(toTerm ? 'That is already your billing period.' : 'That is already the current plan.', 409);
+  if (direction !== 'same' && newTerm) billingError('Change your package and your billing period one at a time.', 409);
   if (sub.status !== 'active' || sub.cancelled_at) billingError('Plan changes are available while your subscription is active.', 409);
-  if (sub.pending_plan_id) billingError('Cancel the scheduled plan change first.', 409);
+  if (sub.pending_plan_id || sub.metadata?.pendingTerm) billingError('Cancel the scheduled change first.', 409);
+  const term = newTerm || current.term;
+  const productId = newTerm ? termProduct(cfg, toPlan, term) : cfg.byTerm[term][toPlan];
   // Before the first charge Dodo would bill a full month straight away.
   const { data: paid, error } = await supabaseAdmin().from('dodo_payment_claims').select('payment_id').eq('attempt_id', attempt.id).limit(1).maybeSingle();
   if (error) throw new Error('Dodo payment lookup failed');
@@ -409,17 +450,24 @@ export async function changeDodoPlan(sub: BillingSubscription, toPlan: PlanId): 
   if (lockError) throw new Error('Could not start the plan change');
   if (!lock) billingError('A plan change is already being processed. Refresh Billing in a few minutes.', 409);
   try {
-    const productId = cfg.products[toPlan];
-    if (!validDodoMonthlyProduct(await client.product(productId), productId, planAmountMinor(toPlan))) billingError('Card payments for this plan are not available right now.', 503);
+    if (!validDodoProduct(await client.product(productId), productId, planAmountMinor(toPlan, term), TERMS[term].months)) billingError('Card payments for this plan are not available right now.', 503);
     const s = await client.subscription(subscriptionId);
-    if (s?.status !== 'active' || s.product_id !== cfg.products[sub.plan_id]) billingError('Your subscription has just changed. Refresh Billing and try again.', 409);
-    await client.changePlan(subscriptionId, productId, direction);
+    if (s?.status !== 'active' || s.product_id !== attempt.product_id) billingError('Your subscription has just changed. Refresh Billing and try again.', 409);
+    await client.changePlan(subscriptionId, productId, direction === 'upgrade' ? 'upgrade' : 'downgrade');
   } catch (e) {
     // Dodo refused, or was never asked: safe to try again straight away.
     if (!(e instanceof DodoRequestError) || e.rejected) await attempts().update({ plan_change_requested_at: null }).eq('id', attempt.id);
     dodoFailure(e);
   }
-  await recordBillingEvent(sub.organization_id, 'plan_change_requested', now.toISOString(), `${planLabel(sub.plan_id)} → ${planLabel(toPlan)} requested on the card subscription.`);
+  await recordBillingEvent(sub.organization_id, 'plan_change_requested', now.toISOString(), newTerm
+    ? `${TERMS[current.term].label} → ${TERMS[newTerm].label} requested on the card subscription.` : `${planLabel(sub.plan_id)} → ${planLabel(toPlan)} requested on the card subscription.`);
+  if (newTerm) {
+    const { error: saveError } = await supabaseAdmin().from('billing_subscriptions')
+      .update({ metadata: { ...(sub.metadata || {}), pendingTerm: newTerm, pendingTermAt: attempt.next_billing_at || sub.current_period_end } }).eq('organization_id', sub.organization_id);
+    await attempts().update({ plan_change_requested_at: null }).eq('id', attempt.id);
+    if (saveError) throw new Error('The change was scheduled but could not be shown here');
+    return { message: `${TERMS[newTerm].label} billing starts at your next billing date. Nothing is charged today.` };
+  }
   if (direction === 'downgrade') {
     const { error: saveError } = await supabaseAdmin().from('billing_subscriptions')
       .update({ pending_plan_id: toPlan, pending_plan_effective_at: attempt.next_billing_at || sub.current_period_end }).eq('organization_id', sub.organization_id);
@@ -434,11 +482,12 @@ export async function changeDodoPlan(sub: BillingSubscription, toPlan: PlanId): 
 
 export async function cancelDodoPlanChange(sub: BillingSubscription): Promise<{ message: string }> {
   const { client, subscriptionId } = await mandate(sub);
-  if (!sub.pending_plan_id) billingError('No scheduled plan change to cancel.', 404);
+  if (!sub.pending_plan_id && !sub.metadata?.pendingTerm) billingError('No scheduled plan change to cancel.', 404);
+  const { pendingTerm: _term, pendingTermAt: _at, ...metadata } = sub.metadata || {};
   try { await client.cancelScheduledPlanChange(subscriptionId); }
   catch (e) { if (!(e instanceof DodoRequestError && e.status === 404)) dodoFailure(e); }
   const { error } = await supabaseAdmin().from('billing_subscriptions')
-    .update({ pending_plan_id: null, pending_plan_effective_at: null }).eq('organization_id', sub.organization_id);
+    .update({ pending_plan_id: null, pending_plan_effective_at: null, metadata }).eq('organization_id', sub.organization_id);
   if (error) throw new Error('The plan change was cancelled but could not be shown here');
   await recordBillingEvent(sub.organization_id, 'plan_change_cancelled', new Date().toISOString(), 'Scheduled card plan change was cancelled.');
   return { message: 'Plan change cancelled. Your current plan is unchanged.' };
@@ -477,6 +526,7 @@ export function paynowAllowed(country: string | null): boolean {
 export type PublicDodo = {
   available: boolean; paynow: boolean; checkoutOpen: boolean; mandate: boolean; providerStatus: string | null; nextChargeAt: string | null;
   cancelAtPeriodEnd: boolean; firstChargeAt: string | null; canChangePlan: boolean; needsCard: boolean;
+  term: BillingTerm | null; terms: BillingTerm[]; pendingTerm: BillingTerm | null; pendingTermAt: string | null;
 };
 /** What the Billing page may show. Never fails: other payment options must still load. */
 export async function publicDodo(sub: BillingSubscription | null, country: string | null): Promise<PublicDodo> {
@@ -492,6 +542,9 @@ export async function publicDodo(sub: BillingSubscription | null, country: strin
     cancelAtPeriodEnd: Boolean(attempt?.cancel_at_period_end),
     firstChargeAt: sub && !active ? dodoCoveredTime(sub).until : null,
     canChangePlan: Boolean(active && sub?.status === 'active' && sub.metadata?.lastPaidGateway === 'dodo' && !sub.cancelled_at),
+    term: attempt ? dodoPlanForProduct(cfg.byTerm, attempt.product_id)?.term || null : null,
+    terms: TERM_IDS.filter(t => t === 'MONTHLY' || (longTermsEnabled() && PLAN_IDS.every(p => dodoPlanForProduct(cfg.byTerm, cfg.byTerm[t][p])?.term === t))),
+    pendingTerm: active ? sub?.metadata?.pendingTerm || null : null, pendingTermAt: active ? sub?.metadata?.pendingTermAt || null : null,
     needsCard: Boolean(active && ['on_hold', 'past_due', 'paused'].includes(attempt?.provider_status || '')),
   };
 }

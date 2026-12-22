@@ -13,7 +13,7 @@ import {
 } from './billing';
 import { activatePaidInvoice, markInvoiceFailed, PAID_TWICE } from './billing-lifecycle';
 import { recordMonitorEvent } from './monitor';
-import { PLAN_MAP, type PlanId } from './billing-plans';
+import { PLAN_MAP, TERMS, termOf, type PlanId } from './billing-plans';
 
 type FormPair = [string, string];
 type ParsedForm = { pairs: FormPair[]; map: Record<string, string> };
@@ -69,7 +69,7 @@ export async function startPaynowCheckout(input: {
     amount,
     additionalinfo: input.invoice.metadata?.invoiceKind === 'plan_adjustment'
       ? `MYLA ${PLAN_MAP[input.planId].name} plan adjustment`
-      : `MYLA ${PLAN_MAP[input.planId].name} monthly subscription`,
+      : `MYLA ${PLAN_MAP[input.planId].name} ${TERMS[termOf(input.invoice.metadata)].label.toLowerCase()} subscription`,
     returnurl: returnUrl,
     resulturl: resultUrl,
     status: 'Message',

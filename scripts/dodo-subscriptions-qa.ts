@@ -18,11 +18,16 @@ const DAY = 86_400_000;
 const nodeRequire = createRequire(path.resolve('scripts/dodo-subscriptions-qa.ts'));
 const db = new PGlite({ extensions: { citext, pg_trgm, pgcrypto, uuid_ossp } });
 const secretBytes = Buffer.from('test-only-webhook-secret');
-const products: Record<string, number> = { pdt_starter: 600, pdt_pro: 1400, pdt_ent: 2600 };
+const products: Record<string, number> = { pdt_starter: 600, pdt_pro: 1400, pdt_ent: 2600,
+  pdt_starter_q: 1620, pdt_pro_q: 3780, pdt_ent_q: 7020, pdt_starter_y: 6000, pdt_pro_y: 14000, pdt_ent_y: 26000 };
+const monthsOf = (id: string) => id.endsWith('_q') ? 3 : id.endsWith('_y') ? 12 : 1;
+let lasts = 20;
 const env: any = {
   BILLING_ENABLED: 'true', PAYNOW_INTEGRATION_ID: '1', PAYNOW_INTEGRATION_KEY: 'key', DODO_LIVE_BILLING_ENABLED: 'true',
   DODO_LIVE_API_KEY: 'dodo_live_fake', DODO_LIVE_WEBHOOK_SECRET: `whsec_${secretBytes.toString('base64')}`,
   DODO_LIVE_PRODUCT_STARTER: 'pdt_starter', DODO_LIVE_PRODUCT_PRO: 'pdt_pro', DODO_LIVE_PRODUCT_ENTERPRISE: 'pdt_ent',
+  DODO_LIVE_PRODUCT_STARTER_QUARTERLY: 'pdt_starter_q', DODO_LIVE_PRODUCT_PRO_QUARTERLY: 'pdt_pro_q', DODO_LIVE_PRODUCT_ENTERPRISE_QUARTERLY: 'pdt_ent_q',
+  DODO_LIVE_PRODUCT_STARTER_ANNUAL: 'pdt_starter_y', DODO_LIVE_PRODUCT_PRO_ANNUAL: 'pdt_pro_y', DODO_LIVE_PRODUCT_ENTERPRISE_ANNUAL: 'pdt_ent_y',
   VERCEL: '1', VERCEL_ENV: 'production',
 };
 
@@ -95,27 +100,28 @@ function charge(s: any, type: string, amount: number, at: Date, extra: any = {})
   dodo.pays[id] = {
     payment_id: id, subscription_id: s.subscription_id, status: 'succeeded', currency: 'USD', total_amount: amount + tax, tax,
     charge_type: type, created_at: at.toISOString(), refund_status: null, is_update_payment_method: false,
-    service_periods: [{ subscription_id: s.subscription_id, starts_at: at.toISOString(), ends_at: month(at).toISOString() }], ...extra,
+    service_periods: [{ subscription_id: s.subscription_id, starts_at: at.toISOString(), ends_at: month(at, monthsOf(s.product_id)).toISOString() }], ...extra,
   };
   return id;
 }
+const frequency = (id: string) => monthsOf(id) === 12 ? { payment_frequency_count: 1, payment_frequency_interval: 'Year' } : { payment_frequency_count: monthsOf(id), payment_frequency_interval: 'Month' };
 /** The customer finishes the hosted checkout. */
 function complete(sessionId: string, at = new Date()) {
   const session = dodo.sessions[sessionId];
   const trial = session.subscription_data?.trial_period_days || 0;
   const s: any = {
     subscription_id: `sub_${++dodo.n}`, product_id: session.product_cart[0].product_id, quantity: 1, on_demand: false, status: 'active',
-    payment_frequency_count: 1, payment_frequency_interval: 'Month', cancel_at_next_billing_date: false, metadata: session.metadata,
-    created_at: at.toISOString(), next_billing_date: (trial ? new Date(at.getTime() + trial * DAY) : month(at)).toISOString(),
+    ...frequency(session.product_cart[0].product_id), cancel_at_next_billing_date: false, metadata: session.metadata,
+    created_at: at.toISOString(), next_billing_date: (trial ? new Date(at.getTime() + trial * DAY) : month(at, monthsOf(session.product_cart[0].product_id))).toISOString(),
   };
   dodo.subs[s.subscription_id] = s;
   if (!trial) charge(s, 'new', products[s.product_id], at);
   return s;
 }
 function renew(s: any) {
-  if (s.scheduled) { s.product_id = s.scheduled; delete s.scheduled; }
+  if (s.scheduled) { s.product_id = s.scheduled; Object.assign(s, frequency(s.product_id)); delete s.scheduled; }
   const at = new Date(s.next_billing_date);
-  s.next_billing_date = month(at).toISOString();
+  s.next_billing_date = month(at, monthsOf(s.product_id)).toISOString();
   s.status = 'active';
   return charge(s, 'renewal', products[s.product_id], at);
 }
@@ -140,8 +146,8 @@ async function dodoFetch(url: string, init: any) {
   }
   const answer = (() => {
     if (kind === 'products') return reply({ product_id: id, is_recurring: true, price: {
-      type: 'recurring_price', currency: 'USD', price: products[id], payment_frequency_count: 1, payment_frequency_interval: 'Month',
-      subscription_period_interval: 'Year', subscription_period_count: 10, tax_inclusive: false, trial_period_days: 0 } });
+      type: 'recurring_price', currency: 'USD', price: products[id], ...frequency(id),
+      subscription_period_interval: 'Year', subscription_period_count: lasts, tax_inclusive: false, trial_period_days: 0 } });
     if (kind === 'checkouts') {
       const sessionId = `cks_${++dodo.n}`; dodo.sessions[sessionId] = body;
       return reply({ session_id: sessionId, checkout_url: `https://checkout.dodopayments.com/session/${sessionId}` });
@@ -159,6 +165,7 @@ async function dodoFetch(url: string, init: any) {
       assert.equal(body.on_payment_failure, 'prevent_change');
       if (body.effective_at === 'next_billing_date') s.scheduled = body.product_id;
       else {
+        assert.equal(monthsOf(body.product_id), monthsOf(s.product_id), 'Dodo keeps the billing date only within one interval');
         assert.equal(body.proration_billing_mode, 'prorated_immediately_keep_cycle');
         charge(s, 'plan_change', Math.round((products[body.product_id] - products[s.product_id]) / 2), new Date());
         s.product_id = body.product_id;
@@ -250,7 +257,7 @@ async function subscribe() {
 }
 /** Open a Paynow payment for the first unpaid invoice. */
 async function paynow() { return post(payRoute, { invoiceId: (await invoices()).find(i => i.status !== 'paid')!.id }); }
-const paidByPaynow = async () => lifecycle.activatePaidInvoice((await invoices()).find(i => i.gateway === 'paynow' && i.status === 'pending'), { gateway: 'paynow' });
+const paidByPaynow = async () => lifecycle.activatePaidInvoice(JSON.parse(JSON.stringify((await invoices()).find(i => i.gateway === 'paynow' && i.status === 'pending'))), { gateway: 'paynow' });
 /** A paying customer, partway through a month Dodo has collected. */
 async function paying() {
   await onTrial();
@@ -462,6 +469,128 @@ async function doublePayments() {
   assert.equal(extra.cancel_at_next_billing_date, true); alerts.length = 0;
 }
 
+/** Quarterly and annual payment, by card and Paynow. */
+async function longerTerms() {
+  const open = async () => (await invoices()).filter(i => i.status === 'pending');
+  const payTerm = async (term: string, extra: any = {}) => post(payRoute, { invoiceId: (await invoices()).find(i => ['pending', 'failed'].includes(i.status))!.id, term, ...extra });
+  const lock = () => set("status='locked', trial_ends_at=now()-interval '10 days', current_period_end=now()+interval '20 days'");
+  const change = (body: any) => post(billingRoute, body);
+
+  // Switched off: only monthly is shown or accepted.
+  await onTrial('ZW');
+  assert.equal((await get()).billing.terms.length, 1);
+  assert.equal((await card('subscribe', { term: 'ANNUAL' })).status, 409); assert.equal((await payTerm('ANNUAL')).status, 409);
+  env.BILLING_TERMS_ENABLED = 'true';
+  assert.deepEqual([...(await get()).billing.terms.map((t: any) => t.prices.PRO)], [14, 37.8, 140]);
+  assert.equal((await card('subscribe', { term: 'WEEKLY' })).status, 400); assert.equal((await payTerm('WEEKLY')).status, 400);
+  // A product that is missing, duplicated, mispriced or that ends too soon is not sold.
+  const keep = env.DODO_LIVE_PRODUCT_PRO_ANNUAL;
+  for (const bad of ['', 'pdt_pro']) {
+    env.DODO_LIVE_PRODUCT_PRO_ANNUAL = bad; assert.equal((await card('subscribe', { term: 'ANNUAL', planId: 'PRO' })).status, 409);
+    assert.equal((await get()).card.terms.includes('ANNUAL'), false);
+  }
+  env.DODO_LIVE_PRODUCT_PRO_ANNUAL = keep;
+  products.pdt_pro_y = 1400; assert.equal((await card('subscribe', { term: 'ANNUAL', planId: 'PRO' })).status, 503); products.pdt_pro_y = 14000;
+  lasts = 1; assert.equal((await card('subscribe', { term: 'ANNUAL', planId: 'PRO' })).status, 503); lasts = 20; alerts.length = 0;
+
+  // Card: every plan and period is charged, recorded and renewed at its price.
+  for (const [planId, term, id] of [['STARTER', 'QUARTERLY', 'pdt_starter_q'], ['PRO', 'QUARTERLY', 'pdt_pro_q'], ['ENTERPRISE', 'QUARTERLY', 'pdt_ent_q'],
+    ['STARTER', 'ANNUAL', 'pdt_starter_y'], ['PRO', 'ANNUAL', 'pdt_pro_y'], ['ENTERPRISE', 'ANNUAL', 'pdt_ent_y']]) {
+    await onTrial(); await lock();
+    const s = complete(sessionOf((await card('subscribe', { planId, term })).body.url)); assert.equal(s.product_id, id); await changed(s);
+    assert.equal((await sub()).status, 'active'); assert.equal((await sub()).plan_id, planId); assert.equal((await get()).billing.term, term);
+    near((await sub()).current_period_end, month(new Date(), monthsOf(id)));
+    // Between renewals nothing is due, however many months pass.
+    await runBillingSweep(after(s, -10)); assert.equal((await sub()).status, 'active');
+    notices.length = 0; await runBillingSweep(after(s, -5)); await runBillingSweep(after(s, -4));
+    assert.equal(notices.filter(n => /renews soon/.test(n)).length, 1, 'one warning before a large charge');
+    const due = after(s, 0.2); renew(s); await runBillingSweep(due);
+    const paid = (await invoices()).filter(i => i.status === 'paid');
+    assert.deepEqual(paid.map(i => Math.round(i.amount_usd * 100)), [products[id], products[id]]); assert.ok(paid.every(i => i.metadata.term === term));
+    near((await sub()).current_period_end, s.next_billing_date);
+  }
+  // Switching the offer off leaves existing customers renewing.
+  await onTrial(); await lock();
+  let s = complete(sessionOf((await card('subscribe', { term: 'ANNUAL' })).body.url)); await changed(s);
+  env.BILLING_TERMS_ENABLED = 'false'; let due = after(s, 0.2); renew(s); await runBillingSweep(due);
+  assert.equal((await sub()).status, 'active'); near((await sub()).current_period_end, s.next_billing_date);
+  assert.deepEqual([...(await get()).billing.terms.map((t: any) => t.id)], ['MONTHLY', 'ANNUAL'], 'they still see their own period'); env.BILLING_TERMS_ENABLED = 'true';
+
+  // During the trial nothing is charged, and a new period opens a new checkout.
+  await onTrial(); const m = await card('subscribe'), y = await card('subscribe', { term: 'ANNUAL' }); assert.notEqual(m.body.url, y.body.url);
+  assert.equal(dodo.sessions[sessionOf(y.body.url)].subscription_data.trial_period_days, 7);
+  s = complete(sessionOf(y.body.url)); await changed(s); assert.equal((await sub()).status, 'trialing'); assert.equal((await get()).billing.term, 'ANNUAL');
+  renew(s); await changed(s); near((await sub()).current_period_end, s.next_billing_date); assert.equal((await invoices()).pop().amount_usd, '60.00');
+
+  // Annual upgrade: charged the difference now, same renewal date.
+  await onTrial(); await lock(); s = complete(sessionOf((await card('subscribe', { term: 'ANNUAL' })).body.url)); await changed(s);
+  const ends = s.next_billing_date;
+  assert.equal((await change({ action: 'changePlan', planId: 'ENTERPRISE' })).status, 200);
+  assert.equal((await sub()).plan_id, 'ENTERPRISE'); near((await sub()).current_period_end, ends);
+  assert.deepEqual((await invoices()).filter(i => i.metadata.invoiceKind === 'plan_adjustment').map(i => i.amount_usd), ['100.00']);
+  await db.query('update dodo_checkout_attempts set plan_change_requested_at=null where organization_id=$1', [actor.orgId]);
+
+  // Changing the billing period: no charge now, one change at a time, can be undone.
+  const pays = Object.keys(dodo.pays).length;
+  assert.equal((await change({ action: 'changeTerm', term: 'ANNUAL' })).status, 409);
+  assert.equal((await change({ action: 'changeTerm', term: 'DAILY' })).status, 400);
+  assert.equal((await change({ action: 'changeTerm', term: 'QUARTERLY' })).status, 200);
+  assert.equal(s.scheduled, 'pdt_ent_q'); assert.equal(Object.keys(dodo.pays).length, pays);
+  assert.equal((await get()).card.pendingTerm, 'QUARTERLY'); near((await get()).card.pendingTermAt, ends);
+  assert.equal((await change({ action: 'changePlan', planId: 'PRO' })).status, 409);
+  await changed(s); assert.equal((await get()).card.pendingTerm, 'QUARTERLY', 'other news keeps it scheduled');
+  assert.equal((await change({ action: 'cancelPlanChange' })).status, 200);
+  assert.equal(s.scheduled, undefined); assert.equal((await get()).card.pendingTerm, null);
+  await change({ action: 'changeTerm', term: 'MONTHLY' }); due = after(s, 0.2); renew(s); await runBillingSweep(due);
+  assert.equal((await get()).billing.term, 'MONTHLY'); assert.equal((await get()).card.pendingTerm, null);
+  assert.equal((await invoices()).pop().amount_usd, '26.00'); near((await sub()).current_period_end, s.next_billing_date);
+  await change({ action: 'changePlan', planId: 'PRO' }); assert.equal((await change({ action: 'changeTerm', term: 'ANNUAL' })).status, 409, 'a downgrade is waiting');
+
+  // Paynow: change your mind freely, one open invoice, then a year is paid.
+  await onTrial('ZW');
+  for (const [term, amount] of [['ANNUAL', '60.00'], ['MONTHLY', '6.00'], ['QUARTERLY', '16.20'], ['ANNUAL', '60.00']]) {
+    const r = await payTerm(term); assert.equal(r.status, 200, r.body.error);
+    assert.equal((await open()).length, 1); assert.equal((await open())[0].amount_usd, amount);
+    assert.equal(Number(paynowSite.pages[paynowSite.pages.length - 1].amount).toFixed(2), amount);
+  }
+  const trial = (await sub()).trial_ends_at; await paidByPaynow();
+  near((await sub()).current_period_end, month(new Date(trial), 12), 1.1);
+  await runBillingSweep(new Date(new Date(trial).getTime() + 200 * DAY)); assert.equal((await sub()).status, 'active'); assert.equal((await open()).length, 0);
+  // Upgrade partway: the difference is for the rest of the year.
+  await set("trial_ends_at=null, current_period_start=now()-interval '182 days', current_period_end=now()+interval '183 days'");
+  assert.equal((await change({ action: 'changePlan', planId: 'PRO' })).status, 200);
+  const up = (await open()).find(i => i.metadata.invoiceKind === 'plan_adjustment')!; assert.ok(Math.abs(up.amount_usd - 40) < 0.5, up.amount_usd);
+  assert.equal((await post(payRoute, { invoiceId: up.id, term: 'MONTHLY' })).status, 200); assert.equal((await invoices()).find(i => i.id === up.id).amount_usd, up.amount_usd);
+  const until = (await sub()).current_period_end;
+  paynowSite.pages[paynowSite.pages.length - 1].status = 'Paid'; await processPaynowWebhook(signed(paynowNotice(paynowSite.pages.length)));
+  assert.equal((await sub()).plan_id, 'PRO'); near((await sub()).current_period_end, until); assert.equal((await get()).billing.term, 'ANNUAL');
+  // The renewal is annual unless another period is picked when paying it.
+  await runBillingSweep(later(183.1)); assert.equal((await open())[0].amount_usd, '140.00'); assert.equal((await open())[0].plan_id, 'PRO');
+  assert.equal((await payTerm('QUARTERLY')).status, 200); assert.equal((await open())[0].amount_usd, '37.80');
+  assert.equal((await open()).length, 1); const from = (await open())[0].period_start; await paidByPaynow();
+  assert.equal((await get()).billing.term, 'QUARTERLY'); near((await sub()).current_period_end, month(new Date(from), 3), 1.1);
+
+  // Locked: a year from today. Then a card: nothing is charged until it ends.
+  await onTrial('ZW'); await lock(); await db.query("update billing_invoices set status='failed', period_start=now()-interval '10 days', period_end=now()+interval '20 days' where organization_id=$1", [actor.orgId]);
+  assert.equal((await payTerm('ANNUAL', { planId: 'PRO' })).status, 200); await paidByPaynow();
+  assert.equal((await sub()).status, 'active'); near((await sub()).current_period_end, month(new Date(), 12), 0.1);
+  s = complete(sessionOf((await card('subscribe', { term: 'ANNUAL' })).body.url)); await changed(s);
+  assert.ok(new Date(s.next_billing_date) >= month(new Date(Date.now() - DAY / 24), 12)); assert.equal((await sub()).status, 'active');
+
+  // Both periods' pages are paid: one counts, the other is flagged for refund.
+  await onTrial('ZW'); await payTerm('MONTHLY'); const older = (await open())[0], first = paynowSite.pages.length;
+  await payTerm('ANNUAL'); paynowSite.pages[first].status = 'Paid'; await processPaynowWebhook(signed(paynowNotice(first + 1)));
+  assert.equal((await get()).billing.term, 'ANNUAL'); alerts.length = 0;
+  paynowSite.pages[first - 1].status = 'Paid'; await processPaynowWebhook(signed(paynowNotice(first)));
+  assert.ok(alerts.length >= 1, 'the second payment is reported'); assert.ok(older.id);
+  assert.equal((await get()).billing.term, 'ANNUAL'); alerts.length = 0;
+
+  // The database refuses a price that belongs to another period.
+  s = await paying(); const odd = charge(s, 'renewal', 6000, new Date(s.next_billing_date));
+  assert.equal(await webhook('payment.succeeded', { payment_id: odd }), 503); delete dodo.pays[odd]; alerts.length = 0;
+  delete env.BILLING_TERMS_ENABLED;
+}
+
 async function main() {
   await db.exec(readFileSync('scripts/fixtures/supabase-stub.sql', 'utf8'));
   for (const f of readdirSync('supabase/migrations').sort())
@@ -664,6 +793,7 @@ async function main() {
   await switching();
   await choosing();
   await doublePayments();
+  await longerTerms();
   // Complimentary status survives provider news.
   await set("status='comped'"); s.status = 'on_hold'; await runBillingSweep(after(s, 9)); assert.equal((await sub()).status, 'comped');
 
