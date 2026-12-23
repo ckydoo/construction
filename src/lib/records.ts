@@ -15,6 +15,7 @@ import { normaliseLines, financialTotalsPatch, withBillTotal, withOrderValue } f
 import { projectLimitMessage } from './billing-limits';
 import { recordInvariantErrors } from './record-invariants';
 import { taxDefault } from './tax-settings';
+import { listView, rowInView, viewFilter } from './list-views';
 
 export type Row = Record<string, any> & { id:string; number?:string; title?:string; status?:string; projectId?:string; createdAt:string; updatedAt:string };
 
@@ -129,14 +130,14 @@ export async function notify(orgId: string, title: string, body: string, kind = 
   } catch { /* noop */ }
 }
 
-export type ListParams = { q?:string; status?:string; projectId?:string; page?:number; pageSize?:number; sort?:string; dir?:'asc'|'desc'; all?:boolean };
+export type ListParams = { view?:string; q?:string; status?:string; projectId?:string; page?:number; pageSize?:number; sort?:string; dir?:'asc'|'desc'; all?:boolean };
 
 /** PostgREST `or`/`ilike` syntax uses commas, parens and wildcards as control characters. */
 function safeLike(input:string){
   return input.replace(/[,()%*\\'"]/g,' ').replace(/\s+/g,' ').trim().slice(0,80);
 }
 /** One trigram-indexed column holds title, number and every data value. */
-function searchOr(needle:string){
+export function searchOr(needle:string){
   const like=safeLike(needle);
   return like ? `search_text.ilike.*${like}*` : '';
 }
@@ -156,6 +157,8 @@ export async function listRecords(orgId:string, def:ResourceDef, p:ListParams, s
   // kept as defence in depth on the returned page.
   // Outside logins skip it: the page and total must not count rows they may not see.
   const portal = scopePortal(scope);
+  const today = new Date().toISOString().slice(0, 10);
+  const view = p.view ? listView(def.id, p.view) : undefined;
   const serverPage = !p.all && !!dbSort && !portal;
   if (serverPage) {
     const sb = await supabase();
@@ -163,6 +166,7 @@ export async function listRecords(orgId:string, def:ResourceDef, p:ListParams, s
       .eq('organization_id', orgId).eq('resource', def.id).is('deleted_at', null);
     if (p.status && p.status !== 'ALL') query = query.eq('status', p.status);
     if (p.projectId && p.projectId !== 'ALL') query = query.eq('project_id', p.projectId);
+    if (view) query = query.or(viewFilter(def.id, view, today));
     const or = searchOr(q);
     if (or) query = query.or(or);
     query = query.order(dbSort, { ascending: p.dir === 'asc', nullsFirst:false })
@@ -183,6 +187,7 @@ export async function listRecords(orgId:string, def:ResourceDef, p:ListParams, s
   }, '*', await recordsClient(orgId, portal));
   let rows = recs.map(toRow);
   if (scope?.kind) rows = rows.filter(r => rowAllowed(scope, def.id, r)).map(r => portalRow(portal, def.id, r));
+  if (view) rows = rows.filter(r => rowInView(def.id, r, view, today));
   const needle = q.toLowerCase();
   if (needle) rows = rows.filter(r => `${r.title || ''} ${r.number || ''} ${JSON.stringify(r)}`.toLowerCase().includes(needle));
   if (sortKey && !DB_SORT[sortKey]) {

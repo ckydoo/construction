@@ -12,14 +12,17 @@ type Opt = { value:string; label:string };
 
 export default function SearchSelect({
   org, resource, value, onChange, placeholder='Type to search…', label,
-  disabled=false, allowClear=true, initialLabel, className='', pageSize=25, query,
+  disabled=false, allowClear=true, initialLabel, className='', pageSize=25, query, onCreate, createNoun,
 }:{
   org:string; resource:string; value?:string|null; onChange:(v:string)=>void;
   placeholder?:string; label?:string; disabled?:boolean; allowClear?:boolean;
   initialLabel?:string; className?:string; pageSize?:number;
   /** Extra query string locked to this picker, e.g. "issued=1&clientId=abc&currency=USD". */
   query?:string;
+  /** Set when the person may add a missing record by typing its name. */
+  onCreate?:(name:string)=>Promise<Opt>; createNoun?:string;
 }){
+  const [adding,setAdding]=useState(false), [addError,setAddError]=useState('');
   const [open,setOpen]=useState(false);
   const [term,setTerm]=useState('');
   const [debounced,setDebounced]=useState('');
@@ -85,10 +88,18 @@ export default function SearchSelect({
   },[open]);
 
   const choose=(o:Opt)=>{ setChosen({value:String(o.value),label:o.label}); onChange(o.value); setOpen(false); setTerm(''); setDebounced(''); inputRef.current?.blur(); };
+  const typed=term.trim();
+  const canCreate=!!onCreate&&typed.length>1&&!isFetching&&debounced===typed&&!searchError&&!options.some(o=>o.label.trim().toLowerCase()===typed.toLowerCase());
+  const count=options.length+(canCreate?1:0);
+  const create=async()=>{
+    if(!onCreate||adding)return;
+    setAdding(true);setAddError('');
+    try{choose(await onCreate(typed));}catch{setAddError('We could not add that. Please try again, or add it from its own page.');}finally{setAdding(false);}
+  };
   const onKey=(e:React.KeyboardEvent<HTMLInputElement>)=>{
-    if(e.key==='ArrowDown'){e.preventDefault();if(!open)setOpen(true);setActive(i=>Math.min(options.length-1,i+1));}
+    if(e.key==='ArrowDown'){e.preventDefault();if(!open)setOpen(true);setActive(i=>Math.min(count-1,i+1));}
     else if(e.key==='ArrowUp'){e.preventDefault();setActive(i=>Math.max(0,i-1));}
-    else if(e.key==='Enter'){e.preventDefault();if(open&&options[active])choose(options[active]);else setOpen(true);}
+    else if(e.key==='Enter'){e.preventDefault();if(open&&options[active])choose(options[active]);else if(open&&canCreate)void create();else setOpen(true);}
     else if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation(); /* close the list, not the form around it */ setOpen(false);setTerm('');setDebounced('');}
     else if(e.key==='Tab'){setOpen(false);setTerm('');setDebounced('');}
   };
@@ -103,7 +114,7 @@ export default function SearchSelect({
       </div>
       <ul role="listbox" id={listId} aria-label={label||`Search ${resource}`}>
         {searchError&&<li role="alert" className="p-3 text-sm">Search could not be loaded. <button type="button" className="underline" onClick={()=>retrySearch()}>Retry search</button></li>}
-        {!searchError&&options.length===0&&<li className="px-3 py-3 text-[12px] muted">{isFetching?'Searching…':'No matches — try a different word.'}</li>}
+        {!searchError&&options.length===0&&<li className="px-3 py-3 text-[12px] muted">{isFetching?'Searching…':canCreate?'No matches.':onCreate?`No matches. Type the name to add a new ${createNoun||'record'}.`:'No matches — try a different word.'}</li>}
         {options.map((o,i)=><li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={o.value===value}
           onMouseDown={e=>{e.preventDefault();choose(o);}}
           onMouseEnter={()=>setActive(i)}
@@ -112,6 +123,12 @@ export default function SearchSelect({
           <span className="min-w-0 flex-1 truncate">{o.label}</span>
           {o.value===value&&<span className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">Selected</span>}
         </li>)}
+        {canCreate&&<li id={`${listId}-${options.length}`} role="option" aria-selected={false} aria-disabled={adding}
+          onMouseDown={e=>{e.preventDefault();void create();}} onMouseEnter={()=>setActive(options.length)}
+          className={`flex cursor-pointer items-center gap-2 border-t divider px-3 py-2.5 text-[13px] font-medium ${active===options.length?'bg-brand-50 text-ink-900 dark:bg-brand-500/10 dark:text-white':'text-ink-700 dark:text-slate-200'}`}>
+          {adding?<Lucide.Loader2 size={14} className="animate-spin"/>:<Lucide.Plus size={14}/>}<span className="min-w-0 flex-1 truncate">Add “{typed}” as a new {createNoun||'record'}</span>
+        </li>}
+        {addError&&<li role="alert" className="px-3 py-2 text-xs text-red-700 dark:text-red-300">{addError}</li>}
       </ul>
       <div className="border-t divider px-3 py-1.5 text-xs muted">↑ ↓ to move · Enter to choose · Esc to close</div>
     </div>, document.body):null;
@@ -121,7 +138,7 @@ export default function SearchSelect({
       <Lucide.Search size={14} className="pointer-events-none absolute left-3 top-2.5 text-slate-400"/>
       <input ref={inputRef} type="text" role="combobox" aria-label={label||`Search ${resource}`}
         aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
-        aria-activedescendant={open&&options[active]?`${listId}-${active}`:undefined}
+        aria-activedescendant={open&&active<count?`${listId}-${active}`:undefined}
         disabled={disabled}
         className={`input pl-9 pr-16 ${open?'border-brand-400 focus:ring-brand-500/20':''}`}
         value={open?term:selectedLabel}

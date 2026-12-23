@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { RESOURCES, RESOURCE_MAP } from '../src/lib/resources';
-import { splitFormFields } from '../src/lib/simple-forms';
+import { splitFormFields, completeShortForm, isAutoNamed, newRecordDefaults, FORM_LAYOUTS } from '../src/lib/simple-forms';
 import { visibleFields } from '../src/lib/module-visibility';
 
 const config = { modules: [...new Set(RESOURCES.map(r=>r.module))], resources: RESOURCES.map(r=>r.id) };
@@ -9,8 +9,11 @@ for (const enabled of [false,true]) for (const def of RESOURCES) {
   const before = JSON.stringify(fields);
   const {main,more} = splitFormFields(def.id, fields);
   assert.deepEqual([...main,...more].map(f=>f.key).sort(), fields.filter(f=>!f.readOnly).map(f=>f.key).sort());
-  assert.ok(more.every(f=>!f.required));
-  assert.ok(fields.filter(f=>f.required&&!f.readOnly).every(f=>main.includes(f)));
+  // A required field may only be tucked away when Myla can fill it in itself.
+  assert.ok(more.every(f=>!f.required||isAutoNamed(def.id,f.key)));
+  assert.ok(fields.filter(f=>f.required&&!f.readOnly).every(f=>main.includes(f)||isAutoNamed(def.id,f.key)));
+  const {groups} = splitFormFields(def.id, fields);
+  assert.deepEqual(groups.flatMap(g=>g.fields.map(f=>f.key)).sort(), more.map(f=>f.key).sort(), 'every tucked-away field is shown under More details');
   assert.equal(JSON.stringify(fields),before);
   assert.ok([...main,...more].every(f=>!f.hidden&&!f.readOnly));
   if(!enabled) assert.ok([...main,...more].every(f=>!/^(tax|vat)/i.test(f.key)));
@@ -19,7 +22,26 @@ const clients=splitFormFields('clients',RESOURCE_MAP.clients.fields);
 assert.ok(clients.main.some(f=>f.key==='phone'));
 assert.ok(clients.more.some(f=>f.key==='creditLimit'));
 const invoice=splitFormFields('arInvoices',RESOURCE_MAP.arInvoices.fields);
-for(const key of ['clientId','invoiceDate','dueDate','amount','total','items']) assert.ok(invoice.main.some(f=>f.key===key));
+assert.deepEqual(invoice.main.map(f=>f.key),['projectId','name','items','dueDate']);
+for(const key of ['clientId','invoiceDate','amount','total']) assert.ok(invoice.more.some(f=>f.key===key));
+// The approved short forms, and the titles written for a person who leaves them blank.
+for(const [id,count] of Object.entries({projects:6,clients:4,arInvoices:4,apBills:5,purchaseOrders:5,employees:5,timesheets:5,tasks:4,dailyLogs:5})) {
+  assert.equal(splitFormFields(id,visibleFields(RESOURCE_MAP[id],config)).main.length,count,id);
+  for(const key of FORM_LAYOUTS[id].first) assert.ok(RESOURCE_MAP[id].fields.some(f=>f.key===key),`${id}.${key}`);
+}
+const paid=(direction:string)=>splitFormFields('payments',RESOURCE_MAP.payments.fields,{direction}).main.map(f=>f.key);
+assert.deepEqual(paid('PAYMENT'),['direction','apBillId','amount','paymentDate','method']);
+assert.deepEqual(paid('RECEIPT'),['direction','clientId','amount','paymentDate','method']);
+assert.ok(splitFormFields('apBills',RESOURCE_MAP.apBills.fields.filter(f=>f.key!=='vendorId')).main.some(f=>f.key==='supplierName'));
+assert.equal(completeShortForm('apBills',{vendorInvoiceNo:'778'}).name,'Bill 778');
+assert.equal(completeShortForm('apBills',{name:'Cement',vendorInvoiceNo:'778'}).name,'Cement');
+assert.equal(completeShortForm('timesheets',{weekStart:'2026-12-28'}).weekEnd,'2027-01-03');
+assert.equal(completeShortForm('arInvoices',{}).name,undefined,'an invoice still needs its own description');
+assert.equal(completeShortForm('arInvoices',{items:[{description:'Slab',qty:1,unitPrice:5,total:5},{description:'',qty:1,unitPrice:0,total:0}]}).items.length,1);
+const from=(d:string)=>(n=0)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
+assert.equal(newRecordDefaults('timesheets',from('2026-12-27')).weekStart,'2026-12-21');
+assert.equal(newRecordDefaults('timesheets',from('2026-12-28')).weekStart,'2026-12-28');
+assert.equal(newRecordDefaults('arInvoices',from('2026-12-23')).dueDate,'2027-01-22');
 assert.equal(splitFormFields('unknown',RESOURCE_MAP.clients.fields).more.length,0);
 console.log('Simple forms QA passed: no missing fields, required and invoice fields visible, tax and read-only rules retained.');
 

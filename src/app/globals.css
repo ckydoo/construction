@@ -53,11 +53,14 @@ body {
   .select { @apply input appearance-none pr-8; }
   .label { @apply mb-1.5 block text-xs font-medium text-ink-600 dark:text-slate-400; }
 
-  .badge { @apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium leading-tight; }
+  .badge { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium leading-tight; }
   .chip { @apply inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-ink-600 dark:border-ink-700 dark:bg-ink-900 dark:text-slate-300; }
 
   .table-th { @apply whitespace-nowrap px-2.5 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400; }
   .table-td { @apply whitespace-nowrap px-2.5 py-2.5 text-[13px] text-ink-700 dark:text-slate-200; }
+  /* Lists: quiet headings, two-line rows. */
+  .list-th { @apply whitespace-nowrap px-4 py-3 text-[13px] font-medium muted; }
+  .list-td { @apply px-4 py-3 text-sm text-ink-900 dark:text-slate-100; }
   .divider { @apply border-slate-200 dark:border-ink-800; }
   .muted { @apply text-ink-500 dark:text-slate-400; }
 

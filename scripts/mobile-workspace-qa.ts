@@ -10,12 +10,13 @@ assert.match(shell,/aria-label="Search your workspace"/);
 assert.match(css,/env\(safe-area-inset-bottom/);
 assert.match(css,/padding-bottom: calc\(100px/);
 assert.match(table,/mobile-record-cards/);
-assert.match(table,/mobileTable\?'':'hidden md:block'/,'Desktop table preserved and mobile full table available');
-assert.match(table,/canEdit&&<Button size="sm" variant="ghost" icon="Pencil"/);
-assert.match(table,/canRemove&&<label/);
-assert.match(table,/rows\.map\(r=><article/,'Cards use same fetched rows');
+assert.match(table,/hidden overflow-x-auto md:block/,'Desktop table preserved');
+assert.match(table,/canEdit\?\[\{label:'Edit'/,'Edit is offered only to people who may edit');
+assert.match(table,/canRemove\?\[\{label:'Delete'/);
+assert.match(table,/canRemove\?\[\{label:selecting/);
+assert.ok((table.match(/rows\.map\(r=>/g)||[]).length>=2,'Phone and desktop use the same fetched rows');
 assert.match(table,/visibleColumns\(def,config\)/);
-console.log('PASS: mobile presentation wiring, shared permission-filtered navigation, shared list rows, gated edit/select controls, full-table escape hatch and safe-area spacing. Static checks only.');
+console.log('PASS: mobile presentation wiring, shared permission-filtered navigation, shared list rows, gated edit, delete and select actions and safe-area spacing. Static checks only.');
 
 const menu=readFileSync('src/components/MobileWorkspaceMenu.tsx','utf8');
 const settings=readFileSync('src/app/[org]/settings/page.tsx','utf8');

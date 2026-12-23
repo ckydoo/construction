@@ -102,7 +102,7 @@ try {
     assert(await page.locator('text=Itemised lines').count() > 0, 'no Itemised lines field');
     const table = page.locator('table').filter({ hasText: 'Description' }).first();
     assert(await table.count() > 0, 'no item table');
-    await page.getByRole('button', { name: 'Add line' }).click();
+    await page.getByRole('button', { name: 'Add a line' }).click();
     const inputs = table.locator('input');
     await inputs.nth(0).fill('UI QA roof trusses');
     await inputs.nth(2).fill('2');
@@ -110,7 +110,7 @@ try {
     await page.waitForTimeout(300);
     const text = await page.locator('body').innerText();
     assert(text.includes('200.00'), 'line subtotal did not calculate');
-    assert(await page.getByRole('button', { name: 'Add line' }).count() > 0, 'no add-line control');
+    assert(await page.getByRole('button', { name: 'Add a line' }).count() > 0, 'no add-line control');
     await page.screenshot({ path: path.join(SHOTS, 'finance-module.png'), fullPage: true });
     return 'description · qty · unit price · subtotal';
   });
