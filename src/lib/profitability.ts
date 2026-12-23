@@ -39,6 +39,8 @@ export type ProfitabilityJob = {
   forecastFinalCost: number;
   costVariance: number;
   costSource: 'project' | 'budget lines' | 'transactions' | 'none';
+  /** Bills, claims, time and repairs recorded on the job but left out because a cost to date was typed in. */
+  costNotIncluded: number;
 
   billed: number;
   /** Net revenue billed (excl. VAT) — margin and work-value comparisons use this. */
@@ -120,7 +122,7 @@ export type ProfitabilityResponse = {
 /** Registers read for the cockpit. Missing/disabled ones simply contribute 0. */
 export const PROFITABILITY_RESOURCE_IDS = [
   'projects', 'clients', 'employees', 'contracts', 'changeOrders', 'budgets',
-  'purchaseOrders', 'apBills', 'expenses', 'timesheets', 'arInvoices',
+  'purchaseOrders', 'apBills', 'expenses', 'timesheets', 'workOrders', 'arInvoices',
   'paymentApps', 'payments',
 ] as const;
 
@@ -137,6 +139,7 @@ export type ProfitabilityInput = {
   apBills?: any[];
   expenses?: any[];
   timesheets?: any[];
+  workOrders?: any[];
   arInvoices?: any[];
   paymentApps?: any[];
   payments?: any[];
@@ -193,7 +196,13 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
   const committedPos = statusSet(purchaseOrders, ['APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED']);
   const postedBills = apBills.filter(recognisedBill);
   const postedExpenses = statusSet(expenses, ['APPROVED', 'REIMBURSED']);
-  const postedTimesheets = statusSet(timesheets, ['POSTED']);
+  // Approval is the check; POSTED is an optional later step, so a time sheet
+  // counts once from approval onwards and drops out again if it is reopened.
+  const postedTimesheets = statusSet(timesheets, ['APPROVED', 'POSTED']);
+  // A finished repair costs the job what was entered on it, unless a supplier
+  // bill or expense claim for that same repair already carries the cost.
+  const billedRepairs = new Set([...postedBills, ...postedExpenses].map(x => str(x.workOrderId)).filter(Boolean));
+  const finishedRepairs = statusSet(input.workOrders || [], ['COMPLETE']).filter(w => !billedRepairs.has(str(w.id)));
   const issuedInvoices = arInvoices.filter(i => !['DRAFT', 'VOID'].includes(str(i.status).toUpperCase()));
   const certifiedApps = statusSet(paymentApps, ['CERTIFIED', 'PARTIALLY_PAID', 'PAID']);
   const clearedReceipts = payments.filter(x =>
@@ -217,7 +226,8 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
   const actualFromProject = inBase(p.costToDate, p);
   const actualFromLines = sumRows(budgetLines, 'actualToDate');
   const actualFromTransactions =
-    sumRows(postedBills, 'total') + sumRows(postedExpenses, 'amount') + sumRows(postedTimesheets, 'labourCost');
+    sumRows(postedBills, 'total') + sumRows(postedExpenses, 'amount') + sumRows(postedTimesheets, 'labourCost')
+    + sumRows(finishedRepairs, 'cost');
   const actualCost = actualFromProject || actualFromLines || actualFromTransactions;
   const costSource = actualFromProject ? 'project' as const
     : actualFromLines ? 'budget lines' as const
@@ -297,6 +307,8 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
     const materialExpenses = sumRows(postedExpenses.filter(e => str(e.category).toLowerCase() === 'materials'), 'amount');
     const otherExpenses = sumRows(postedExpenses.filter(e => str(e.category).toLowerCase() !== 'materials'), 'amount');
     if (labour > 0) categoryTotals.set('Labour', labour);
+    const repairs = sumRows(finishedRepairs, 'cost');
+    if (repairs > 0) categoryTotals.set('Repairs', repairs);
     if (supplierBills > 0) categoryTotals.set('Supplier bills', supplierBills);
     if (materialExpenses > 0) categoryTotals.set('Materials', materialExpenses);
     if (otherExpenses > 0) categoryTotals.set('Site expenses', otherExpenses);
@@ -330,6 +342,10 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
   const statusLabel = tone === 'red' ? 'At risk'
     : tone === 'amber' ? 'Watch'
       : tone === 'slate' ? 'Needs setup' : 'On track';
+  // Notes about the cost figure itself. Added last: they do not change the rating.
+  const costNotIncluded = costSource === 'transactions' ? 0 : round2(actualFromTransactions);
+  if (costNotIncluded > 0) flags.push('Recorded costs not included: a cost to date was typed in');
+  if (postedTimesheets.some(t => !num(t.labourCost))) flags.push('Approved time sheet without a labour cost');
 
   return {
     id: str(p.id), number: str(p.number || ''), name: str(p.name || p.title || p.number || 'Untitled job'),
@@ -344,7 +360,7 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
 
     budget: round2(budget), committed: round2(committed), actualCost: round2(actualCost),
     costToComplete: round2(costToComplete), forecastFinalCost: round2(forecastFinalCost),
-    costVariance: round2(costVariance), costSource,
+    costVariance: round2(costVariance), costSource, costNotIncluded,
 
     billed: round2(billed), billedNet: round2(billedNet), vatBilled: round2(vatBilled),
     certified: round2(certified), received: round2(received),

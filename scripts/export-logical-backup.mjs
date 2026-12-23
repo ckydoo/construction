@@ -25,7 +25,7 @@ if (!url || !key) {
   process.exit(1);
 }
 
-// Captured 2026-11-17 from information_schema (42 public base tables).
+// Captured 2026-11-17 from information_schema (43 public base tables).
 const TABLES = [
   'attachments', 'audit_logs', 'billing_events', 'billing_invoices',
   'billing_plan_changes', 'billing_subscriptions', 'billing_webhook_events',
@@ -39,7 +39,7 @@ const TABLES = [
   'receipt_allocation_batches', 'receipt_allocation_lines',
   'receipt_creation_requests', 'receipt_invoice_baselines',
   'receipt_migration_staging', 'receipt_reversal_requests', 'records',
-  'sequences', 'support_ticket_comments', 'support_tickets',
+  'record_effects', 'sequences', 'support_ticket_comments', 'support_tickets',
   'wallet_transactions', 'wallets', 'workspace_invites_v2',
 ];
 

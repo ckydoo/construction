@@ -74,7 +74,7 @@ export const WORKFLOW_RULES: WorkflowRule[] = [
   {
     resource: 'timesheets', label: 'Time sheets', singular: 'Time sheet', icon: 'Clock',
     pending: ['SUBMITTED'], dateKeys: ['weekEnd', 'weekStart'], amountKey: 'labourCost', slaDays: 2,
-    reason: 'Waiting for approval before labour cost is posted',
+    reason: 'Waiting for approval before labour cost counts on the job',
     actions: [
       act('approve', 'Approve', 'APPROVED', 'green', PROJECT, 'Timesheet approved for job costing'),
       act('reject', 'Send back', 'REJECTED', 'red', PROJECT, 'Timesheet sent back for correction'),
@@ -263,10 +263,11 @@ export function workflowAllowedTargets(resource: string, from: string): string[]
       if (f === 'REJECTED') return withCurrent('REJECTED', 'DRAFT', 'SUBMITTED');
       return [f];
     case 'payments':
-      // Allocation and reversal post through the dedicated receipt actions.
+      // Receipts are allocated and reversed through their own actions; only a
+      // supplier payment can be set to reversed (see record-invariants.ts).
       if (f === 'PENDING') return withCurrent('PENDING', 'CLEARED', 'RECONCILED');
-      if (f === 'CLEARED') return withCurrent('CLEARED', 'RECONCILED');
-      if (f === 'RECONCILED') return withCurrent('RECONCILED', 'CLEARED');
+      if (f === 'CLEARED') return withCurrent('CLEARED', 'RECONCILED', 'REVERSED');
+      if (f === 'RECONCILED') return withCurrent('RECONCILED', 'CLEARED', 'REVERSED');
       if (f === 'REVERSED') return ['REVERSED'];
       return [f];
     case 'arInvoices':
@@ -350,11 +351,12 @@ export function validateWorkflowTransition(resource: string, from: string, to: s
  * dedicated posting/allocation action). Unknown resources keep all options.
  * The server remains the authority; this just stops impossible jumps.
  */
-export function allowedStatusOptions(resource: string, from: string, options: string[]): string[] {
+export function allowedStatusOptions(resource: string, from: string, options: string[], direction?: unknown): string[] {
   const f = String(from || '').toUpperCase();
   const allowed = workflowAllowedTargets(resource, from);
   if (!allowed) return options;
   const set = new Set(allowed);
+  if (resource === 'payments' && f !== 'REVERSED' && direction !== 'PAYMENT') set.delete('REVERSED');
   return options.filter(o => set.has(String(o).toUpperCase()));
 }
 

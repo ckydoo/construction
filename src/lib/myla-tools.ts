@@ -8,7 +8,7 @@ import {canRead,isExternal} from './catalog';
 import {hasRate,normaliseCurrencyConfig,toBase} from './currency';
 import {validateFields} from './field-validation';
 import {loadJobProfitability} from './job-profitability';
-import {visibleFields,moduleEnabled} from './module-visibility';
+import {visibleFields,moduleEnabled,resourceFullyEnabled} from './module-visibility';
 import {actionGuard,MylaActionError} from './myla-actions';
 import {conversationalFields} from './myla-conversation';
 import {MYLA_LABELS,mylaRecordLink,type MylaIntent,type MylaRecord,type MylaResource} from './ask-myla';
@@ -158,7 +158,7 @@ export async function mylaToolbox(a:AuthCtx,org:string,allowed:MylaResource[],to
     const n=round;
     // A register this person cannot open is read as empty, so a figure that needs
     // it would look like zero. Say that it is unknown instead.
-    const without=(...need:string[])=>need.filter(r=>!allowed.includes(r)),billing=without('arInvoices'),receipts=without('payments'),costs=without('budgets','purchaseOrders','apBills','expenses','timesheets','employees');
+    const without=(...need:string[])=>need.filter(r=>!allowed.includes(r)),billing=without('arInvoices'),receipts=without('payments'),costs=without('budgets','purchaseOrders','apBills','expenses','timesheets','employees',...(resourceFullyEnabled(a.config,'workOrders')?['workOrders']:[]));
     const show=(missing:string[],v:number|null)=>missing.length?undefined:v==null?null:n(v),hidden=[...new Set([...billing,...receipts,...costs])];
     return {currency:data.base,matching:jobs.length,shown:Math.min(jobs.length,MAX_ROWS),meaning:{invoiced:'billed including VAT',still_owed:'invoiced minus the receipts matched to those invoices, so it can differ from invoiced minus received',forecast_margin:'revised contract value minus forecast final cost',provisional:'no approved budget, so the forecast is an estimate'},
       jobs:jobs.slice(0,MAX_ROWS).map(j=>({number:j.number,name:j.name,client:j.clientName,status:j.status,contract_value:n(j.contractValue),revised_contract:n(j.revisedContract),budget:show(without('budgets'),j.budget),actual_cost:show(costs,j.actualCost),committed:show(costs,j.committed),forecast_final_cost:show(costs,j.forecastAvailable?j.forecastFinalCost:null),invoiced:show(billing,j.billed),received:show(receipts,j.received),still_owed:show(billing,j.cashGap),forecast_margin:show(costs,j.forecastAvailable?j.forecastMargin:null),margin_percent:show(costs,j.forecastAvailable?j.marginPct:null),provisional:!costs.length&&j.marginProvisional||undefined,warnings:!hidden.length&&j.flags.length?j.flags:undefined})),

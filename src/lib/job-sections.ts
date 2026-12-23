@@ -7,7 +7,7 @@ export const JOB_SECTIONS=[
   {id:'approvals',label:'Approvals & inspections',resources:['permits','inspections','punchLists','rfis','submittals']},
   {id:'money',label:'Finances',resources:['arInvoices','paymentApps','apBills','expenses','purchaseOrders','contracts']},
   {id:'site',label:'Work reports',resources:['dailyLogs','meetings','incidents','toolboxTalks']},
-  {id:'team',label:'People & equipment',resources:['timesheets','crews','equipment']},
+  {id:'team',label:'People & equipment',resources:['timesheets','crews','equipment','workOrders']},
   {id:'record',label:'Job details',resources:[]},
 ];
 export const jobResourceVisible=(config:ConfigLike,role:string,resource:string)=>resourceFullyEnabled(config,resource)&&canRead(role,resource);

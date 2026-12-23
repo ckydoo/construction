@@ -15,6 +15,7 @@ import { useToast } from './Providers';
 import ConvertFlow from './ConvertFlow';
 import SendDocument, { SentHistory } from './SendDocument';
 import { emailState } from '@/lib/document-email';
+import LinkedNext from './LinkedNext';
 import ReceiptAllocations from './ReceiptAllocations';
 import ReceiptAllocationForm from './ReceiptAllocationForm';
 import FileDropZone, { isExternalFileDrag } from './FileDropZone';
@@ -87,7 +88,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     if(f.type==='boolean') return v?<Badge tone="green">Yes</Badge>:<Badge tone="slate">No</Badge>;
     if(f.type==='tags') return <div className="flex flex-wrap gap-1">{(Array.isArray(v)?v:[v]).map((t:string)=><Badge key={t} tone="blue">{t}</Badge>)}</div>;
     if(f.type==='ref'){ const o=(refs[f.ref||'']||[]).find(x=>x.value===v); return <span className="text-brand-700 dark:text-brand-300">{o?.label||String(v).slice(-8)}</span>; }
-    if(f.type==='items'){ const lines=normaliseLines(v); return lines.length?<div className="overflow-x-auto rounded border divider"><table className="w-full text-xs"><thead className="bg-slate-50 dark:bg-ink-800/60"><tr><th className="px-2 py-1.5 text-left">Description</th><th className="px-2 py-1.5 text-right">Qty</th><th className="px-2 py-1.5 text-left">Unit</th><th className="px-2 py-1.5 text-right">Rate</th><th className="px-2 py-1.5 text-right">Subtotal</th></tr></thead><tbody>{lines.map((l,i)=><tr key={i} className="border-t divider"><td className="px-2 py-1.5">{l.description}{l.detail&&<span className="block muted">{l.detail}</span>}</td><td className="px-2 py-1.5 text-right tabular-nums">{num(l.qty, 8)}</td><td className="px-2 py-1.5 text-left muted">{l.unit||"—"}</td><td className="px-2 py-1.5 text-right tabular-nums">{formatMoney(l.unitPrice,row?.currency)}</td><td className="px-2 py-1.5 text-right font-semibold tabular-nums">{formatMoney(l.total,row?.currency)}</td></tr>)}</tbody></table></div>:<span className="muted">—</span>; }
+    if(f.type==='items'){ const lines=normaliseLines(v); const priced=def.id!=='goodsReceipts'||lines.some(l=>l.unitPrice||l.total); return lines.length?<div className="overflow-x-auto rounded border divider"><table className="w-full text-xs"><thead className="bg-slate-50 dark:bg-ink-800/60"><tr><th className="px-2 py-1.5 text-left">Description</th><th className="px-2 py-1.5 text-right">Qty</th><th className="px-2 py-1.5 text-left">Unit</th>{priced&&<><th className="px-2 py-1.5 text-right">Rate</th><th className="px-2 py-1.5 text-right">Subtotal</th></>}</tr></thead><tbody>{lines.map((l,i)=><tr key={i} className="border-t divider"><td className="px-2 py-1.5">{l.description}{l.detail&&<span className="block muted">{l.detail}</span>}{l.stockItemId&&<span className="block muted">Counted in stock</span>}</td><td className="px-2 py-1.5 text-right tabular-nums">{num(l.qty, 8)}</td><td className="px-2 py-1.5 text-left muted">{l.unit||"—"}</td>{priced&&<><td className="px-2 py-1.5 text-right tabular-nums">{formatMoney(l.unitPrice,row?.currency)}</td><td className="px-2 py-1.5 text-right font-semibold tabular-nums">{formatMoney(l.total,row?.currency)}</td></>}</tr>)}</tbody></table></div>:<span className="muted">—</span>; }
     if(f.key==='status') return <StatusPill status={v}/>;
     return <span className="whitespace-pre-wrap break-words">{String(v)}</span>;
   }
@@ -130,6 +131,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     </div>
     {def.id==='payments' && String((data?.row||row)?.direction||'').toUpperCase()==='RECEIPT' && <ReceiptAllocations org={org} row={data?.row||row} canEdit={canEdit}/>}
     {def.id==='arInvoices' && !detailError && canEdit && ['ISSUED','OVERDUE','PARTIALLY_PAID'].includes(String((data?.row||row)?.status||'')) && <div className="border-t divider px-4 py-4"><Button icon="Banknote" onClick={()=>setReceiptOpen(true)}>Record payment</Button></div>}
+    {!detailError && canEdit && <LinkedNext org={org} resource={def.id} row={displayRow} role={meta?.role} config={config} refs={refs}/>}
     {previewSection}
     <div className="border-t divider px-4 py-4">
       <div className="mb-3 flex items-center gap-2"><Icon name="Link2" size={16} className="text-slate-400"/><h3 className="text-sm font-semibold">Linked records</h3>

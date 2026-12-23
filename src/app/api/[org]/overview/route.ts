@@ -37,7 +37,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const cfg = normaliseCurrencyConfig(a.config.currency, a.org.baseCurrency);
   const modOn = (id: string) => moduleEnabled(a.config, id);
   const walletsOn = modOn('wallets');
-  const ids = ['projects', 'clients', 'employees', 'equipment', 'rfis', 'changeOrders', 'incidents', 'certifications', 'inventory', 'timesheets', 'expenses', 'arInvoices', 'apBills', 'payments', 'paymentApps', 'budgets', 'purchaseOrders', 'leads', 'tasks', 'punchLists', 'toolboxTalks', 'inspections', 'estimates', 'bids'].filter(r => visible.includes(r));
+  const ids = ['projects', 'clients', 'employees', 'equipment', 'rfis', 'changeOrders', 'incidents', 'certifications', 'inventory', 'timesheets', 'workOrders', 'expenses', 'arInvoices', 'apBills', 'payments', 'paymentApps', 'budgets', 'purchaseOrders', 'leads', 'tasks', 'punchLists', 'toolboxTalks', 'inspections', 'estimates', 'bids'].filter(r => visible.includes(r));
   const data: Record<string, any[]> = {};
   await Promise.all(ids.map(async r => { data[r] = await rowsForScoped(a, scope, r); }));
   const sb = await supabase();
@@ -98,7 +98,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   }));
   const costBreakdown=profitabilityCostBreakdown(projects.filter(p=>['ACTIVE','ON_HOLD','COMPLETED','CLOSED','PLANNING','BID'].includes(String(p.status))).map(project=>{
     const pick=(r:string)=>(data[r]||[]).filter(row=>row.projectId===project.id);
-    return computeJobProfitability({org,project,cfg,budgets:pick('budgets'),apBills:pick('apBills'),expenses:pick('expenses'),timesheets:pick('timesheets')});
+    return computeJobProfitability({org,project,cfg,budgets:pick('budgets'),apBills:pick('apBills'),expenses:pick('expenses'),timesheets:pick('timesheets'),workOrders:pick('workOrders')});
   }));
   const payables=payableSummary(bills,cfg);
   const todayKey = new Date().toISOString().slice(0, 10), weekKey = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
@@ -122,7 +122,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const openInc = (data.incidents || []).filter(i => i.status !== 'CLOSED');
   if (openInc.length) push('Safety', `${openInc.length} safety ${n(openInc,'incident','incidents')} still open`, 'Finish the follow-up and close them', '/m/incidents', 'red');
   const pendingTs = (data.timesheets || []).filter(t => t.status === 'SUBMITTED');
-  if (pendingTs.length) push('Time sheets', `${pendingTs.length} time ${n(pendingTs,'sheet','sheets')} waiting for approval`, 'Approve and post them to add labour to job costs', '/m/timesheets', 'blue');
+  if (pendingTs.length) push('Time sheets', `${pendingTs.length} time ${n(pendingTs,'sheet','sheets')} waiting for approval`, 'Approve them to add labour to job costs', '/m/timesheets', 'blue');
   const overdueInv = lateInvoices;
   if (overdueInv.length) push('Invoices', outside ? `${overdueInv.length} ${n(overdueInv,'invoice is','invoices are')} past the due date` : `${overdueInv.length} client ${n(overdueInv,'invoice','invoices')} overdue`, outside ? 'Open to see what is still to pay' : 'Follow up with the client', '/m/arInvoices', 'red');
   const lowWallets = walletCards.filter(w => w.balance > 0 && w.balance < 250000);

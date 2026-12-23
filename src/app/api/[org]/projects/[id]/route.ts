@@ -26,7 +26,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   if (!project) return NextResponse.json({ error: 'Project not found' }, scope.kind ? { status: 403 } : { status: 404 });
   const sourceResource=String(project.sourceResource||'');
   const source=project.sourceId&&['estimates','bids'].includes(sourceResource)&&resourceFullyEnabled(a.config,sourceResource)&&canRead(a.role,sourceResource)?await getRecord(a.orgId,sourceResource,String(project.sourceId),scope):null;
-  const related = ['tasks', 'contracts', 'changeOrders', 'rfis', 'submittals', 'documents', 'dailyLogs', 'meetings', 'punchLists', 'permits', 'budgets', 'arInvoices', 'paymentApps', 'purchaseOrders', 'timesheets', 'incidents', 'inspections', 'ncrs', 'equipment', 'crews', 'expenses', 'apBills', 'payments']
+  const related = ['tasks', 'contracts', 'changeOrders', 'rfis', 'submittals', 'documents', 'dailyLogs', 'meetings', 'punchLists', 'permits', 'budgets', 'arInvoices', 'paymentApps', 'purchaseOrders', 'timesheets', 'workOrders', 'incidents', 'inspections', 'ncrs', 'equipment', 'crews', 'expenses', 'apBills', 'payments']
     .filter(r => resourceFullyEnabled(a.config, r) && canRead(a.role, r));
   // Fetch every org receipt: money pinned to neither job nor invoice must
   // not disappear, and allocation-derived attribution needs the unassigned ones.
@@ -92,14 +92,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const originalCurrency = String(project.currency || cfg.base).toUpperCase();
   const contract = toBase(project.contractValue || project.budget || 0, originalCurrency, cfg);
   // Use the exact same approved-budget/transaction policy as Reports.
-  const cost = computeJobProfitability({org,project,cfg,budgets:grouped.budgets||[],apBills:grouped.apBills||[],expenses:grouped.expenses||[],timesheets:grouped.timesheets||[]}).actualCost;
+  const job = computeJobProfitability({org,project,cfg,budgets:grouped.budgets||[],apBills:grouped.apBills||[],expenses:grouped.expenses||[],timesheets:grouped.timesheets||[],workOrders:grouped.workOrders||[]});
   return NextResponse.json({
     supplierPayables:isExternal(a.role)?null:payableSummary(grouped.apBills||[],cfg),
     sourceDocument: source ? {title:source.name||source.title||source.number,number:source.number,resource:sourceResource,href:`/${encodeURIComponent(org)}/m/${sourceResource}?open=${encodeURIComponent(source.id)}`,items:normaliseLines(source.items).slice(0,100).map(line=>({description:line.description,unit:line.unit,qty:line.qty,unitPrice:line.unitPrice,total:line.total}))} : null,
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,
     display: {
       currency: cfg.base, originalCurrency,
-      contractValue: contract, ...(isExternal(a.role) ? {} : { costToDate: cost, margin: contract - cost }),
+      contractValue: contract, ...(isExternal(a.role) ? {} : { costToDate: job.actualCost, costNotIncluded: job.costNotIncluded, margin: contract - job.actualCost }),
     },
     wallet: walletsOn ? {
       clientId: walletClientId, clientName: clientRec?.name || clientRec?.title || null,
