@@ -1,5 +1,9 @@
 # Ask Myla
 
+> Home, December 2026. Myla Assistant has a box on Home, under the greeting (`src/components/HomeAssistant.tsx`).
+> - A question is handed to the assistant page in memory (`src/lib/myla-start.ts`), never in the address, and is asked there at once. Files wait in the assistant's box so a question can be added.
+> - It shows only where the assistant itself opens. During a free trial, Owners and Admins see what it does with a link to the plans, and everyone else sees nothing.
+
 > Documents, December 2026. Myla reads PDFs, photos, Word and Excel files in the chat and on the quotation page.
 > - **Path:** the device sends each file straight to Storage (`ai/documents`, signed upload), because a Vercel function accepts about 4.5 MB. `ai/read` then opens it, `src/lib/doc-parts.ts` cuts it into parts (2 pages, one photo or about 7,000 characters), and `src/lib/doc-reader.ts` reads six parts at a time through the `ai-quotation` function (`task: "read"`).
 > - **Exact Excel:** a sheet with clear headings is read by `boq.ts`. The AI service only sees the document for its title, names and any question.
