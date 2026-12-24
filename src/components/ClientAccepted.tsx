@@ -12,8 +12,8 @@ import { money } from '@/lib/format';
 import { groupSections } from '@/lib/quote-pricing';
 import { localDay, quoteTotals, type QuoteDraft } from '@/lib/quote-studio';
 
-export default function ClientAccepted({ org, quote, draft, total, depositPct, open, onClose }: {
-  org: string; quote: any; draft: QuoteDraft; total: number; depositPct: number; open: boolean; onClose: () => void;
+export default function ClientAccepted({ org, quote, draft, total, depositPct, uses, open, onClose }: {
+  org: string; quote: any; draft: QuoteDraft; total: number; depositPct: number; /** The sections this company has switched on. */ uses: (resource: string) => boolean; open: boolean; onClose: () => void;
 }) {
   const router = useRouter(); const qc = useQueryClient(); const toast = useToast();
   const [form, setForm] = useState({ acceptedBy: '', method: 'WRITTEN', deposit: String(depositPct || ''), retention: String(draft.retentionPct || ''), startDate: localDay(), confirmed: false });
@@ -23,6 +23,8 @@ export default function ClientAccepted({ org, quote, draft, total, depositPct, o
   const m = (v: number) => money(v, draft.currency);
   const price = quoteTotals(draft).price, sections = groupSections(draft.items).length;
   const deposit = Math.round(total * pct(form.deposit)) / 100;
+
+  const unpriced = draft.items.filter(l => l.description.trim() && !(l.unitPrice > 0)).length;
 
   async function start() {
     setBusy(true); setProblem('');
@@ -45,9 +47,9 @@ export default function ClientAccepted({ org, quote, draft, total, depositPct, o
 
   const makes = [
     ['Job', draft.name || 'This quotation'],
-    ['Contract', `${m(total)}, with every line at the quoted price`],
-    ['Budget', `${m(price.cost)}, ${sections > 1 ? `in the same ${sections} sections` : 'from your cost lines'}`],
-    ...(deposit > 0 ? [['Deposit invoice', `${m(deposit)}, saved as a draft for you to check`]] : []),
+    uses('contracts') ? ['Contract', `${m(total)}, with every line at the quoted price`] : ['Contract value', `${m(total)}, kept on the job`],
+    ['Budget', `${m(price.cost)}, ${!uses('budgets') ? 'kept on the job' : sections > 1 ? `in the same ${sections} sections` : 'from your cost lines'}`],
+    ...(deposit > 0 && uses('arInvoices') ? [['Deposit invoice', `${m(deposit)}, saved as a draft for you to check`]] : []),
   ];
   return <Drawer open={open} onClose={() => !busy && onClose()} title="Client accepted" subtitle={[quote.number, m(total)].filter(Boolean).join(' · ')}
     footer={<div className="flex justify-end gap-2"><Button disabled={busy} onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!form.acceptedBy.trim() || !form.confirmed} onClick={start}>Start the job</Button></div>}>
@@ -62,6 +64,7 @@ export default function ClientAccepted({ org, quote, draft, total, depositPct, o
       </div>
       <section><h3 className="text-[15px] font-semibold text-ink-900 dark:text-white">Myla sets up</h3>
         <ul className="mt-2 divide-y divider rounded-lg border divider">{makes.map(([k, v]) => <li key={k} className="flex items-start gap-3 px-3 py-2.5"><Icon name="Check" size={16} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400"/><span><span className="font-semibold">{k}</span><span className="block muted">{v}</span></span></li>)}</ul></section>
+      {unpriced > 0 && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[14px] text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-100">{unpriced} {unpriced === 1 ? 'line has' : 'lines have'} no price, so {unpriced === 1 ? 'it is' : 'they are'} not in the contract value.</p>}
       <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-1" checked={form.confirmed} onChange={e => set({ confirmed: e.target.checked })}/><span>I confirm the client accepted this work at {m(total)}.</span></label>
     </div>
   </Drawer>;
