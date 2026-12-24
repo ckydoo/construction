@@ -1,0 +1,266 @@
+/* One job's money, by section: what was priced, what it costs, what has been
+ * claimed and what is held back. Pure, so every figure can be checked without a
+ * page. All amounts are in the job's own currency. */
+import { normaliseLines, type DocLine } from './financial';
+import { clientQuoteLines } from './client-pricing';
+import { recognisedBill } from './payables';
+import { groupSections, round2 } from './quote-pricing';
+import { toBase, type CurrencyConfig } from './currency';
+
+type Row = Record<string, any>;
+const up = (v: unknown) => String(v || '').toUpperCase();
+const num = (v: unknown) => { const n = Number(v || 0); return Number.isFinite(n) ? n : 0; };
+const sum = (rows: Row[], pick: (r: Row) => number) => round2(rows.reduce((t, r) => t + pick(r), 0));
+const share = (part: number, whole: number) => whole ? part / whole : 0;
+
+export const OTHER_WORK = 'Other work';
+export const approvedVariation = (v: Row) => ['APPROVED', 'INCLUDED_IN_CERT'].includes(up(v.status));
+/** The cost of a variation is kept on its own budget record, so a client never sees it.
+ *  It only counts once the variation is approved. */
+export function countedBudgets(budgets: Row[], changeOrders: Row[]): Row[] {
+  const approved = new Set(changeOrders.filter(approvedVariation).map(v => String(v.id)));
+  return budgets.filter(b => b.changeOrderId ? approved.has(String(b.changeOrderId)) : ['APPROVED', 'REVISED', 'CLOSED'].includes(up(b.status)));
+}
+
+export type WorkLine = { index: number; description: string; qty: number; unit: string; itemNo?: string; price: number };
+export type WorkRow = { /** "work" or "var:<id>". */ key: string; name: string; note?: string; price: number; lines: WorkLine[] };
+
+/** What the client is paying for: the contract's sections, then each approved variation. */
+export function pricedWork(project: Row, contracts: Row[], changeOrders: Row[], quotedLines: DocLine[] = []): WorkRow[] {
+  const prime = contracts.filter(c => (!c.kind || c.kind === 'Prime contract') && !['DRAFT', 'TERMINATED'].includes(up(c.status)));
+  const value = round2(num(project.contractValue) || sum(prime, c => num(c.value)));
+  const own = prime.flatMap(c => normaliseLines(c.items));
+  const matches = (lines: DocLine[]) => lines.length > 0 && Math.abs(lines.reduce((t, l) => t + l.total, 0) - value) < 1;
+  // Lines that no longer add up to the contract would claim the wrong amount.
+  const lines = matches(own) ? own : matches(quotedLines) ? quotedLines : [];
+  const rows: WorkRow[] = lines.length
+    ? groupSections(lines).map(g => ({ key: 'work', name: g.name || OTHER_WORK, price: round2(g.rows.reduce((t, r) => t + r.line.total, 0)),
+      lines: g.rows.map(({ line: l, index }) => ({ index, description: l.description, qty: l.qty, unit: l.unit || '', itemNo: l.itemNo, price: l.total })) }))
+    : value > 0 ? [{ key: 'work', name: 'Contract works', price: value, lines: [] }] : [];
+  // The rounding of a long BOQ stays with its largest section.
+  const gap = round2(value - rows.reduce((t, r) => t + r.price, 0));
+  if (gap && rows.length) { const big = rows.reduce((a, b) => b.price > a.price ? b : a); big.price = round2(big.price + gap); }
+  const approved = changeOrders.filter(approvedVariation).sort((a, b) => String(a.number || '').localeCompare(String(b.number || '')));
+  return [...rows, ...approved.map((v, i) => ({ key: `var:${v.id}`, name: String(v.name || v.title || v.number), note: `Variation ${i + 1}`, price: round2(num(v.amount)), lines: [] }))];
+}
+
+/* ---------- Claims ---------- */
+const WORK = /^(work(:\d+)?|var:)/;
+const isClaimLine = (l: DocLine) => WORK.test(l.source || '');
+/** Claims that count: drafts too, so the same work is never claimed twice. An invoice made from a certificate repeats it. */
+export function claimRecords(invoices: Row[], certificates: Row[], except?: string): Row[] {
+  return [
+    ...invoices.filter(i => up(i.status) !== 'VOID' && i.kind === 'CLAIM' && i.sourceResource !== 'paymentApps').map(r => ({ ...r, _resource: 'arInvoices' })),
+    ...certificates.filter(c => normaliseLines(c.items).some(isClaimLine)).map(r => ({ ...r, _resource: 'paymentApps' })),
+  ].filter(r => (r as Row).id !== except);
+}
+const lineTotal = (rows: Row[], pick: (l: DocLine) => boolean) => round2(rows.reduce((t, r) => t + normaliseLines(r.items).filter(pick).reduce((x, l) => x + l.total, 0), 0));
+/** The work claimed on one record, before retention and deposit. */
+export const workClaimed = (row: Row) => lineTotal([row], isClaimLine);
+export const retentionHeldOn = (row: Row) => round2(-lineTotal([row], l => l.source === 'retention'));
+
+export type ClaimRow = Omit<WorkRow, 'lines'> & { previous: number; lines: (WorkLine & { previous: number })[] };
+export type ClaimBasis = {
+  number: number; rows: ClaimRow[]; contract: number; retentionPct: number;
+  /** Money already invoiced ahead of the work, and how much of it earlier claims have given back. */
+  depositPct: number; depositLeft: number; earlierLeft: number; vatPct: number; otherCurrency: boolean;
+  /** Deposit or stage invoices not sent yet, so not taken off. */ unsent: string[];
+};
+export function claimBasis(input: { project: Row; work: WorkRow[]; contracts: Row[]; quotation?: Row | null; invoices: Row[]; certificates: Row[]; currency: string; taxRate: number; editing?: string }): ClaimBasis {
+  const same = (r: Row) => up(r.currency || input.currency) === up(input.currency);
+  const live = input.invoices.filter(i => up(i.status) !== 'VOID');
+  const claims = claimRecords(live.filter(same), input.certificates, input.editing);
+  const claimed = claims.flatMap(c => normaliseLines(c.items)).filter(isClaimLine);
+  const rows = input.work.map(row => {
+    const mine = claimed.filter(l => row.key === 'work' ? !l.source!.startsWith('var:') && (l.section || OTHER_WORK) === row.name : l.source === row.key);
+    const whole = round2(mine.filter(l => l.source === row.key).reduce((t, l) => t + l.total, 0));
+    return { ...row, previous: round2(mine.reduce((t, l) => t + l.total, 0)), lines: row.lines.map(w => ({
+      ...w, previous: round2(mine.filter(l => l.source === `work:${w.index}`).reduce((t, l) => t + l.total, 0) + whole * share(w.price, row.price)),
+    })) };
+  });
+  const net = (i: Row) => num(i.amount ?? i.total);
+  // A deposit the client has not been asked for yet cannot be taken off what they owe.
+  const sent = (i: Row) => up(i.status) !== 'DRAFT';
+  const deposits = sum(live.filter(i => same(i) && i.kind === 'DEPOSIT' && sent(i)), net);
+  // Stage invoices made before claims were used carry no sections, so the next claim gives them back in full.
+  const plain = live.filter(i => same(i) && i.id !== input.editing && sent(i) && !['DEPOSIT', 'CLAIM', 'RETENTION'].includes(i.kind));
+  const given = (tag: string) => round2(-lineTotal(claims, l => l.source === tag));
+  const prime = input.contracts.find(c => c.kind === 'Prime contract' && !['DRAFT', 'TERMINATED'].includes(up(c.status)));
+  const base = input.work.filter(r => r.key === 'work').reduce((t, r) => t + r.price, 0);
+  const last = [...live].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  return {
+    number: claims.reduce((n, c) => Math.max(n, num(c.certificateNo ?? c.claimNo)), 0) + 1, rows,
+    contract: round2(input.work.reduce((t, r) => t + r.price, 0)),
+    retentionPct: num(prime?.retentionPct ?? input.quotation?.retentionPct),
+    depositPct: Math.round(share(deposits, base) * 1000000) / 10000,
+    depositLeft: Math.max(0, round2(deposits - given('deposit'))), earlierLeft: Math.max(0, round2(sum(plain, net) - given('earlier'))),
+    vatPct: last?.vatPct != null && last.vatPct !== '' ? num(last.vatPct) : input.taxRate,
+    otherCurrency: live.some(i => !same(i)),
+    unsent: live.filter(i => same(i) && !sent(i) && !['CLAIM', 'RETENTION'].includes(i.kind)).map(i => String(i.number || i.name || 'An invoice')),
+  };
+}
+
+/** What the person entered: how much is done to date, by section key or by line. */
+export type ClaimEntry = Record<string, number>;
+export const rowKey = (r: { key: string; name: string }) => r.key === 'work' ? `work:${r.name}` : r.key;
+export const lineKey = (index: number) => `line:${index}`;
+export const pctOf = (part: number, whole: number) => whole ? Math.round(part / whole * 10000) / 100 : 0;
+const cleanPct = (v: unknown) => Math.min(100, Math.max(0, num(v)));
+
+export type ClaimResult = {
+  rows: { key: string; name: string; note?: string; price: number; previous: number; done: number; claim: number }[];
+  done: number; previous: number; claim: number; retention: number; deposit: number; earlier: number; net: number; vat: number; total: number; lines: DocLine[];
+};
+/** An untouched percentage claims exactly nothing, whatever it was rounded to. */
+const doneValue = (price: number, previous: number, pct: number | undefined) =>
+  pct === undefined || cleanPct(pct) === pctOf(previous, price) ? previous : round2(price * cleanPct(pct) / 100);
+
+export function workOutClaim(basis: ClaimBasis, entry: ClaimEntry, opts: { retentionPct?: number; vatPct?: number } = {}): ClaimResult {
+  const lines: DocLine[] = [];
+  const add = (description: string, detail: string, total: number, source: string, section?: string) =>
+    lines.push({ description, detail, qty: 1, unit: 'sum', unitPrice: total, total, ...(section ? { section } : {}), source });
+  const rows = basis.rows.map(r => {
+    const byLine = r.lines.some(l => entry[lineKey(l.index)] !== undefined);
+    let done: number;
+    if (byLine) {
+      done = 0;
+      for (const l of r.lines) {
+        const to = doneValue(l.price, l.previous, entry[lineKey(l.index)]), now = round2(to - l.previous); done += to;
+        if (now) add(l.description, `${pctOf(to, l.price)}% done to date, ${pctOf(l.previous, l.price)}% claimed before`, now, `work:${l.index}`, r.name);
+      }
+      done = round2(done);
+      if (r.lines.every(l => cleanPct(entry[lineKey(l.index)] ?? pctOf(l.previous, l.price)) === 100) && Math.abs(done - r.price) < 1 && done !== r.price) {
+        const last = [...lines].reverse().find(l => l.section === r.name); // the rounding of the section
+        if (last) { last.total = round2(last.total + r.price - done); last.unitPrice = last.total; done = r.price; }
+      }
+    } else {
+      done = doneValue(r.price, r.previous, entry[rowKey(r)]);
+      const now = round2(done - r.previous);
+      if (now) add(r.name, `${pctOf(done, r.price)}% done to date, ${pctOf(r.previous, r.price)}% claimed before`, now, r.key, r.key === 'work' ? r.name : undefined);
+    }
+    return { key: rowKey(r), name: r.name, note: r.note, price: r.price, previous: r.previous, done, claim: round2(done - r.previous) };
+  });
+  const total = (pick: (r: typeof rows[number]) => number) => round2(rows.reduce((t, r) => t + pick(r), 0));
+  const done = total(r => r.done), previous = total(r => r.previous), claim = round2(done - previous);
+  const retentionPct = cleanPct(opts.retentionPct ?? basis.retentionPct);
+  const retention = claim > 0 ? round2(claim * retentionPct / 100) : 0;
+  const room = Math.max(0, round2(claim - retention));
+  const finished = basis.contract > 0 && done >= basis.contract - 0.005;
+  const deposit = Math.min(room, basis.depositLeft, finished ? basis.depositLeft : round2(Math.max(0, claim) * basis.depositPct / 100));
+  const earlier = Math.min(round2(room - deposit), basis.earlierLeft);
+  if (retention) add(`Less retention, ${retentionPct}%`, 'Held until it is due for release', -retention, 'retention');
+  if (deposit) add('Less deposit already invoiced', '', -deposit, 'deposit');
+  if (earlier) add('Less earlier invoices', '', -earlier, 'earlier');
+  const net = round2(claim - retention - deposit - earlier), vat = round2(net * num(opts.vatPct ?? basis.vatPct) / 100);
+  return { rows, done, previous, claim, retention, deposit, earlier, net, vat, total: round2(net + vat), lines };
+}
+
+/* ---------- Retention ---------- */
+export type Retention = { held: number; released: number; left: number; pct: number; finalDate: string | null; due: number; months: number };
+/** Usually half is released when the work is complete and the rest when the defects period ends. */
+export function retentionState(project: Row, contracts: Row[], invoices: Row[], certificates: Row[], today: string): Retention {
+  const live = invoices.filter(i => up(i.status) !== 'VOID');
+  const held = round2(claimRecords(live, certificates).reduce((t, r) => t + retentionHeldOn(r), 0));
+  const released = sum(live.filter(i => i.kind === 'RETENTION'), i => num(i.amount ?? i.total));
+  const prime = contracts.find(c => c.kind === 'Prime contract' && !['DRAFT', 'TERMINATED'].includes(up(c.status)));
+  const months = prime?.defectsPeriod != null && prime.defectsPeriod !== '' ? num(prime.defectsPeriod) : 6;
+  const complete = up(project.status) === 'CLOSED' || up(project.status) === 'COMPLETED' || num(project.progress) >= 100;
+  const from = String(project.closedOn || project.actualCompletion || project.endDate || '').slice(0, 10);
+  let finalDate: string | null = null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+    const [y, m, d] = from.split('-').map(Number), last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+    finalDate = new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+  }
+  const due = !complete ? 0 : finalDate && finalDate <= today ? held : round2(held / 2);
+  return { held, released, left: Math.max(0, round2(held - released)), pct: num(prime?.retentionPct), finalDate, due: Math.max(0, round2(due - released)), months };
+}
+
+/* ---------- Cost by section ---------- */
+export type SectionCost = { key: string; name: string; note?: string; price: number; budget: number; cost: number; onOrder: number; remaining: number };
+export const NO_SECTION = 'Not given a section';
+/** A record names one section, or its lines do, or it follows the order it belongs to. */
+function split(row: Row, amount: number, order?: Row): { name: string; amount: number }[] {
+  if (row.section) return [{ name: String(row.section), amount }];
+  const lines = normaliseLines(row.items), total = lines.reduce((t, l) => t + l.total, 0);
+  if (total > 0 && lines.some(l => l.section)) return groupSections(lines).map(g => ({ name: g.name, amount: amount * g.rows.reduce((t, r) => t + r.line.total, 0) / total }));
+  return order ? split(order, amount) : [{ name: '', amount }];
+}
+export function costBySection(input: { project: Row; work: WorkRow[]; budgets: Row[]; changeOrders: Row[]; quotedCost?: DocLine[]; purchaseOrders: Row[]; apBills: Row[]; expenses: Row[]; timesheets: Row[]; workOrders: Row[]; currency: string; cfg: CurrencyConfig }): SectionCost[] {
+  const { work, currency, cfg } = input, unit = toBase(1, currency, cfg) || 1;
+  const own = (v: unknown, r?: Row) => num(v) ? toBase(num(v), r?.currency || currency, cfg) / unit : 0;
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const rows = work.map(w => ({ key: rowKey(w), name: w.name, note: w.note, price: w.price, budget: 0, cost: 0, onOrder: 0, remaining: 0 }));
+  const contractRows = rows.filter(r => r.key.startsWith('work:'));
+  const rest = { key: 'none', name: NO_SECTION, price: 0, budget: 0, cost: 0, onOrder: 0, remaining: 0 };
+  // With a single section there is nothing to choose between.
+  const place = (name: string) => rows.find(r => same(r.name, name || OTHER_WORK)) || (contractRows.length === 1 ? contractRows[0] : rest);
+  const post = (field: 'budget' | 'cost' | 'onOrder', parts: { name: string; amount: number }[]) => { for (const p of parts) place(p.name)[field] += p.amount; };
+
+  const budgets = countedBudgets(input.budgets, input.changeOrders);
+  const main = budgets.filter(b => !b.changeOrderId), typed = num(input.project.budget);
+  const quoted = input.quotedCost || [], quotedTotal = quoted.reduce((t, l) => t + l.total, 0);
+  if (typed) post('budget', Math.abs(quotedTotal - typed) < 1 ? split({ items: quoted }, typed) : [{ name: '', amount: typed }]);
+  else for (const b of main) {
+    post('budget', split(b, own(b.originalBudget, b)));
+    if (num(b.approvedVariations)) post('budget', [{ name: '', amount: own(b.approvedVariations, b) }]);
+  }
+  for (const b of budgets.filter(x => x.changeOrderId)) (rows.find(r => r.key === `var:${b.changeOrderId}`) || rest).budget += own(b.originalBudget, b);
+
+  const orders = new Map(input.purchaseOrders.map(o => [String(o.id), o]));
+  const bills = input.apBills.filter(recognisedBill), claims = input.expenses.filter(e => ['APPROVED', 'REIMBURSED'].includes(up(e.status)));
+  const billed = new Map<string, number>();
+  for (const b of bills) {
+    post('cost', split(b, own(b.total, b), orders.get(String(b.purchaseOrderId || ''))));
+    if (b.purchaseOrderId) billed.set(String(b.purchaseOrderId), (billed.get(String(b.purchaseOrderId)) || 0) + own(b.total, b));
+  }
+  for (const e of claims) post('cost', split(e, own(e.amount, e)));
+  for (const t of input.timesheets.filter(x => ['APPROVED', 'POSTED'].includes(up(x.status)))) post('cost', split(t, own(t.labourCost, t)));
+  const carried = new Set([...bills, ...claims].map(x => String(x.workOrderId || '')).filter(Boolean));
+  for (const w of input.workOrders.filter(x => up(x.status) === 'COMPLETE' && !carried.has(String(x.id)))) post('cost', [{ name: '', amount: own(w.cost, w) }]);
+  for (const o of input.purchaseOrders.filter(x => ['APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(up(x.status))))
+    post('onOrder', split(o, Math.max(0, own(o.amount, o) - (billed.get(String(o.id)) || 0))));
+
+  return [...rows, ...(rest.budget || rest.cost || rest.onOrder ? [rest] : [])].map(r => {
+    const budget = round2(r.budget), cost = round2(r.cost), onOrder = round2(r.onOrder);
+    return { ...r, budget, cost, onOrder, remaining: round2(budget - cost - onOrder) };
+  });
+}
+
+/* ---------- The job page ---------- */
+export type ClaimSummary = { id: string; resource: string; title: string; number: string; date: string | null; dueDate: string | null; work: number | null; amount: number; status: string; kind: string; paid: number; replaced: boolean; editable: boolean };
+/** A draft claim is changed on the claim screen. An invoice made from a certificate repeats a claim that is already agreed. */
+export const opensAsClaim = (resource: string, r: Row) => up(r.status) === 'DRAFT' && !!r.projectId && r.sourceResource !== 'paymentApps' && ['arInvoices', 'paymentApps'].includes(resource) && normaliseLines(r.items).some(isClaimLine);
+export type JobFinance = {
+  currency: string; work: WorkRow[]; claim: ClaimBasis; claimed: number; retention: Retention; costs: SectionCost[] | null; claims: ClaimSummary[];
+  variations: { approved: number; count: number; waiting: number };
+};
+const TITLES: Record<string, string> = { DEPOSIT: 'Deposit', RETENTION: 'Retention release' };
+export function claimSummaries(invoices: Row[], certificates: Row[]): ClaimSummary[] {
+  const billed = new Set(invoices.filter(i => i.sourceResource === 'paymentApps' && up(i.status) !== 'VOID').map(i => String(i.sourceId)));
+  const of = (r: Row, resource: string): ClaimSummary => {
+    const claim = normaliseLines(r.items).some(isClaimLine), no = num(resource === 'paymentApps' ? r.certificateNo : r.claimNo);
+    return {
+      id: String(r.id), resource, number: String(r.number || ''), kind: String(r.kind || ''),
+      title: resource === 'paymentApps' ? `${claim ? 'Claim' : 'Payment certificate'} ${no || ''}`.trim() : TITLES[r.kind] || (claim ? `Claim ${no || ''}`.trim() : String(r.name || r.title || 'Invoice')),
+      date: r.invoiceDate || r.periodEnd || null, dueDate: r.dueDate || null, work: claim ? workClaimed(r) : null,
+      amount: num(resource === 'paymentApps' ? r.netCertified : r.total ?? r.amount), status: up(r.status), paid: num(r.amountPaid), replaced: resource === 'paymentApps' && billed.has(String(r.id)), editable: opensAsClaim(resource, r),
+    };
+  };
+  return [...invoices.map(r => of(r, 'arInvoices')), ...certificates.map(r => of(r, 'paymentApps')).filter(c => !c.replaced)]
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.number.localeCompare(a.number));
+}
+export type FinanceInput = { project: Row; source?: Row | null; grouped: Record<string, Row[]>; cfg: CurrencyConfig; today: string; showCost: boolean; taxRate: number; editing?: string };
+export function jobFinance({ project, source, grouped: g, cfg, today, showCost, taxRate, editing }: FinanceInput): JobFinance {
+  const currency = up(project.currency || cfg.base);
+  const contracts = g.contracts || [], changeOrders = g.changeOrders || [], invoices = g.arInvoices || [], certificates = g.paymentApps || [];
+  const quote = source;
+  const work = pricedWork(project, contracts, changeOrders, quote ? clientQuoteLines(quote, normaliseLines(quote.items), num(quote.total)) : []);
+  const claim = claimBasis({ project, work, contracts, quotation: quote, invoices, certificates, currency, taxRate, editing });
+  return {
+    currency, work, claim, claimed: round2(claim.rows.reduce((t, r) => t + r.previous, 0)),
+    retention: retentionState(project, contracts, invoices, certificates, today),
+    costs: showCost ? costBySection({ project, work, budgets: g.budgets || [], changeOrders, quotedCost: normaliseLines(quote?.items), purchaseOrders: g.purchaseOrders || [], apBills: g.apBills || [], expenses: g.expenses || [], timesheets: g.timesheets || [], workOrders: g.workOrders || [], currency, cfg }) : null,
+    claims: claimSummaries(invoices, certificates),
+    variations: { approved: sum(changeOrders.filter(approvedVariation), v => num(v.amount)), count: changeOrders.filter(approvedVariation).length, waiting: changeOrders.filter(v => ['SUBMITTED', 'UNDER_REVIEW'].includes(up(v.status))).length },
+  };
+}

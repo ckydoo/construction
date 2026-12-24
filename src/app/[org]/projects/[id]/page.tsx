@@ -24,6 +24,8 @@ import { useToast } from '@/components/Providers';
 import { userMessage } from '@/lib/user-message';
 import { withoutIds } from '@/lib/activity-text';
 import { jobInvoiceDraft } from '@/lib/job-invoice';
+import { ClaimsList, CostBySection, FinanceDrawers, FinanceFigures, VariationsList, type VariationTarget } from '@/components/JobFinances';
+import type { JobFinance } from '@/lib/job-finance';
 import { localDay } from '@/lib/quote-studio';
 
 const FINANCE_RECORDS=['arInvoices','paymentApps','purchaseOrders','apBills','expenses','contracts'];
@@ -44,6 +46,7 @@ function ProjectPage(){
   const router=useRouter(), params=useSearchParams();
   const [showAll,setShowAll]=useState(false), [detailsOpen,setDetailsOpen]=useState(false);
   const [closeOpen,setCloseOpen]=useState(false);
+  const [variation,setVariation]=useState<VariationTarget>(null), [emailing,setEmailing]=useState<any>(null), [releasing,setReleasing]=useState(false);
   const [form,setForm]=useState<'job'|'invoice'|null>(null);
   const [invoiceDraft,setInvoiceDraft]=useState<Record<string,unknown>|undefined>();
   const [formErrors,setFormErrors]=useState<Record<string,string>|undefined>();
@@ -115,19 +118,32 @@ function ProjectPage(){
   const margin=d?.margin ?? (Number(d?.contractValue||0)-Number(d?.costToDate||0));
   const canInvoice=on('arInvoices')&&canWrite(role,'arInvoices')&&!closed;
   const canStart=canEdit&&notStarted;
+  // Costs typed as one figure cannot be shown by section.
+  const bySection=!!data?.finance?.costs?.some((r:any)=>r.budget||r.cost||r.onOrder)&&data.finance.work.length>1;
   const startJob=()=>save.mutate({kind:'start',values:{status:'ACTIVE',...(p.startDate?{}:{startDate:localDay()})}});
-  const mainAction=canStart?<Button variant="primary" icon="Rocket" loading={save.isPending&&save.variables?.kind==='start'} onClick={startJob}>Start job</Button>
+  const finance:JobFinance|null=data?.finance||null;
+  const canClaim=!!finance?.work.length&&!closed&&(canInvoice||(on('paymentApps')&&canWrite(role,'paymentApps')));
+  const canVary=!!finance&&on('changeOrders')&&canWrite(role,'changeOrders')&&!closed;
+  const claimHref=`/${org}/projects/${encodeURIComponent(id)}/claim`;
+  const money=tab==='finances';
+  const mainAction=canStart&&!money?<Button variant="primary" icon="Rocket" loading={save.isPending&&save.variables?.kind==='start'} onClick={startJob}>Start job</Button>
+    :canClaim?<Button variant="primary" icon="FileText" onClick={()=>router.push(claimHref)}>New claim</Button>
     :canInvoice?<Button variant="primary" icon="FileText" onClick={()=>openForm('invoice')}>Create invoice</Button>:null;
   const actions:MenuAction[]=[
-    ...(canStart&&canInvoice?[{label:'Create invoice',icon:'FileText',onSelect:()=>openForm('invoice')}]:[]),
+    ...(canStart&&money?[{label:'Start job',icon:'Rocket',onSelect:startJob}]:[]),
+    ...(canStart&&canClaim&&!money?[{label:'New claim',icon:'FileText',href:claimHref}]:[]),
+    ...(canVary?[{label:'Add a variation',icon:'Plus',onSelect:()=>setVariation({})}]:[]),
+    ...(canInvoice&&(canClaim||canStart&&!money)?[{label:'Create another invoice',icon:'Receipt',onSelect:()=>openForm('invoice')}]:[]),
+    ...(on('arInvoices')&&canWrite(role,'arInvoices')&&finance&&finance.retention.left>0?[{label:'Release retention',icon:'Wallet',onSelect:()=>setReleasing(true)}]:[]),
     ...(on('tasks')&&canWrite(role,'tasks')&&!closed?[{label:'Add a task',icon:'CheckSquare',href:`/${org}/m/tasks?new=1&project=${encodeURIComponent(id)}`}]:[]),
     ...(on('rfis')&&canWrite(role,'rfis')&&!closed?[{label:'Raise a site query',icon:'MessageCircleQuestion',href:`/${org}/m/rfis?new=1&project=${encodeURIComponent(id)}`}]:[]),
     ...(canEdit&&!closed?[{label:'Edit job',icon:'Pencil',onSelect:()=>openForm('job')},{label:'Close job',icon:'Lock',onSelect:()=>setCloseOpen(true)}]:[]),
     ...(canEdit&&closed?[{label:'Reopen job',icon:'RotateCcw',onSelect:()=>save.mutate({kind:'reopen',values:{status:'ACTIVE'}})}]:[]),
   ];
-  const attention=closed?[]:jobAttention({grouped:g,role,currency:recordCur,today,format:(n,c)=>formatMoney(n,c),day:dayMonth});
+  const retentionDue=canInvoice||closed&&on('arInvoices')&&canWrite(role,'arInvoices')?finance?.retention.due||0:0;
+  const attention=[...(retentionDue>0?[{key:'retention',icon:'Wallet',title:`Release retention, ${formatMoney(retentionDue,finance!.currency)}`,detail:'The work is complete, so this can be invoiced',button:'Release',href:`/projects/${encodeURIComponent(id)}?tab=finances`}]:[]),...(closed?[]:jobAttention({grouped:g,role,currency:recordCur,today,format:(n,c)=>formatMoney(n,c),day:dayMonth}))];
   const overdue=owed?.daysOverdue>0?`${owed.daysOverdue} day${owed.daysOverdue===1?'':'s'} overdue`:'';
-  const contractFigure=role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={formatMoney(d?.contractValue,cur)} sub={on('arInvoices')?`${formatMoney(t?.billed,cur)} invoiced so far`:undefined}/>;
+  const contractFigure=role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={data?.finance?formatMoney(data.finance.claim.contract,data.finance.currency):formatMoney(d?.contractValue,cur)} sub={on('arInvoices')?`${formatMoney(t?.billed,cur)} invoiced so far`:undefined}/>;
   const owedFigure=owed&&<Figure label={outside?'Still to pay':'Outstanding'} value={formatMoney(owed.outstanding,cur)} sub={overdue||(owed.outstanding>0?'None of it is overdue':'Nothing is owed')} alert={!!overdue}/>;
   const costNote=!outside&&Number(d?.costNotIncluded)>0&&<p className="text-sm muted" data-testid="cost-note">Cost to date is a figure typed on this job or its budget. {formatMoney(d.costNotIncluded,cur)} of recorded bills, claims, time and repairs is not in it. Clear the typed figure to use the recorded costs.</p>;
   const lines:BudgetRow[]=cost?.lines||[];
@@ -147,7 +163,7 @@ function ProjectPage(){
       <div className="mt-1 flex items-start justify-between gap-3"><div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2.5"><h1 className="page-title">{p.name}</h1><StatusPill status={p.status}/>{!closed&&['AT_RISK','DELAYED'].includes(p.health)&&<Badge tone={p.health==='AT_RISK'?'amber':'red'}>{statusLabel(p.health)}</Badge>}</div>
         <p className="mt-1.5 text-sm muted">{[on('clients')&&p.clientName,p.location,p.endDate&&`due ${dayMonth(p.endDate)}`,managerName&&`managed by ${managerName}`].filter(Boolean).join(' · ')||p.number}</p></div>
-        <div className="flex shrink-0 gap-2">{mainAction&&<span className={actions.length?'hidden sm:inline-flex':'inline-flex'}>{mainAction}</span>}<ActionMenu label="More job actions" title={p.name} items={actions} testId="job-menu"/></div></div>
+        <div className="flex shrink-0 gap-2">{mainAction&&<span className={actions.length?'hidden sm:inline-flex':'inline-flex'}>{mainAction}</span>}{money&&canVary&&<span className="hidden md:inline-flex"><Button icon="Plus" onClick={()=>setVariation({})}>Add a variation</Button></span>}<ActionMenu label="More job actions" title={p.name} items={actions} testId="job-menu"/></div></div>
       {mainAction&&actions.length>0&&<div className="mt-4 sm:hidden [&>button]:w-full">{mainAction}</div>}
     </div>
     <nav aria-label="Job sections" className="area-tabs flex gap-x-5 overflow-x-auto sm:gap-x-7">
@@ -188,13 +204,16 @@ function ProjectPage(){
     </div>}
 
     {!list&&tab==='finances'&&<div className="space-y-8">
-      <div className="space-y-4"><div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
+      {finance?<div className="space-y-4"><FinanceFigures finance={finance} owed={on('arInvoices')?owed:null} today={today} format={n=>formatMoney(n,finance.currency)}/>
+        {retentionDue>0&&<Card className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="text-sm"><span className="font-semibold text-ink-900 dark:text-white">{formatMoney(finance.retention.due,finance.currency)} of retention is due.</span> <span className="muted">The work is complete, so you can invoice it.</span></p><Button onClick={()=>setReleasing(true)}>Release retention</Button></Card>}{costNote}</div>
+      :<div className="space-y-4"><div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
         {role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={formatMoney(d?.contractValue,cur)} sub={on('changeOrders')&&t?.variations?`plus ${formatMoney(t.variations,cur)} in approved variations`:undefined}/>}
         {on('arInvoices')&&<Figure label="Invoiced" value={formatMoney(t?.billed,cur)} sub={`${formatMoney(t?.receivedFromInvoices,cur)} paid`}/>}
         {owedFigure}
         {!outside&&<Figure label="Contract less cost to date" value={formatMoney(margin,cur)} sub="Not profit: more cost may still come"/>}
-      </div>{costNote}</div>
-      {!outside&&cost&&(cost.budget>0||cost.actual>0)&&<section><div className="mb-2.5 flex items-center justify-between gap-3"><h2 className="text-[17px] font-semibold text-ink-900 dark:text-white">Costs against budget</h2>{on('budgets')&&<Button size="sm" onClick={()=>go('finances','budgets')}>{canWrite(role,'budgets')?'Change the budget':'Open the budget'}</Button>}</div>
+      </div>{costNote}</div>}
+      {bySection&&<CostBySection finance={finance!} action={on('budgets')&&<Button size="sm" onClick={()=>go('finances','budgets')}>{canWrite(role,'budgets')?'Change the budget':'Open the budget'}</Button>}/>}
+      {!bySection&&!outside&&cost&&(cost.budget>0||cost.actual>0)&&<section><div className="mb-2.5 flex items-center justify-between gap-3"><h2 className="text-[17px] font-semibold text-ink-900 dark:text-white">Costs against budget</h2>{on('budgets')&&<Button size="sm" onClick={()=>go('finances','budgets')}>{canWrite(role,'budgets')?'Change the budget':'Open the budget'}</Button>}</div>
         <Card className="overflow-x-auto"><table className="w-full min-w-[560px]"><thead><tr className="border-b divider"><th className="list-th text-left">Cost</th><th className="list-th text-right">Budget</th><th className="list-th text-right">Cost to date</th><th className="list-th text-right">Remaining</th><th className="list-th text-right">Used</th></tr></thead>
           <tbody className="divide-y divider">
             {lines.map(l=><tr key={l.key}><td className="list-td">{l.name}</td><td className="list-td text-right tabular-nums">{formatMoney(l.budget,cur)}</td>{l.cost===null?<td className="list-td text-right muted" colSpan={3}>Not split by line</td>:<><td className="list-td text-right tabular-nums">{formatMoney(l.cost,cur)}</td><td className={`list-td text-right tabular-nums ${l.cost>l.budget?'font-medium !text-red-700 dark:!text-red-300':''}`}>{formatMoney(l.budget-l.cost,cur)}</td><td className="list-td text-right tabular-nums">{l.budget?`${Math.round(l.cost/l.budget*100)}%`:'—'}</td></>}</tr>)}
@@ -203,6 +222,8 @@ function ProjectPage(){
         {(cost.source==='transactions'&&cost.categories?.length>0||cost.forecast>0)&&<p className="mt-2.5 text-[13px] muted">{[cost.source==='transactions'&&cost.categories?.length>0&&`Made up of ${cost.categories.map((c:any)=>`${c.label.toLowerCase()} ${formatMoney(c.value,cur)}`).join(', ')}.`,cost.forecast>0&&`Expected cost still to come: ${formatMoney(cost.forecast,cur)}.`].filter(Boolean).join(' ')}</p>}
       </section>}
       {on('budgets')&&!closed&&!(g.budgets||[]).length&&!(Number(p.budget)>0)&&<JobBudgetReview key={id} org={org} project={p} meta={meta} budgets={g.budgets||[]} onSaved={()=>refetch()}/>}
+      {finance&&on('arInvoices')&&<ClaimsList org={org} projectId={id} finance={finance} today={today} canWriteTo={r=>on(r)&&canWrite(role,r)&&!closed}/>}
+      {finance&&on('changeOrders')&&<VariationsList org={org} projectId={id} finance={finance} rows={g.changeOrders||[]} canEdit={canVary} onEdit={row=>setVariation({row})} onEmail={setEmailing}/>}
       {group('Records for this job',FINANCE_RECORDS)}
       {showWallet&&<Card><CardHead title="Client wallet" subtitle="Money the client paid in advance and set aside for this job" action={data?.wallet?.href&&<Link href={`/${org}${data.wallet.href}`} className="btn-outline btn-sm">Open wallet</Link>}/>
         <div className="space-y-3 p-4 sm:p-5"><div className="flex items-end justify-between gap-3"><p className="text-2xl font-semibold tracking-tight">{formatMoney(t?.walletFunded,cur)}</p><Badge tone="green">{num(t?.walletFundingPct)}% of contract</Badge></div>
@@ -223,6 +244,7 @@ function ProjectPage(){
       submitting={save.isPending} serverErrors={formErrors} onSubmit={values=>save.mutate({kind:'job',values})}/>}
     {canWrite(role,'arInvoices')&&<RecordForm def={RESOURCE_MAP.arInvoices} open={form==='invoice'} onClose={()=>setForm(null)} refs={refs||{}} org={org} defaultProjectId={id} prefill={invoiceDraft}
       submitting={save.isPending} serverErrors={formErrors} onSubmit={values=>save.mutate({kind:'invoice',values})}/>}
+    {finance&&<FinanceDrawers org={org} project={p} finance={finance} markup={Number(data?.markup)||0} budgets={g.budgets||[]} budget={!outside&&cost?.budget>0?(finance.costs||[]).reduce((n,r)=>n+r.budget,0)||null:null} variation={variation} setVariation={setVariation} email={emailing} setEmail={setEmailing} releasing={releasing} setReleasing={setReleasing}/>}
     <CloseProjectDrawer org={org} id={id} open={closeOpen} onClose={()=>setCloseOpen(false)} onClosed={()=>refetch()}/>
   </div>;
 }

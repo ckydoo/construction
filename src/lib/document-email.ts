@@ -3,6 +3,7 @@ import { money, date } from './format';
 
 export const EMAILABLE: Record<string, { ready: string[]; draft: string[]; sentStatus: string }> = {
   estimates: { ready: ['SUBMITTED', 'AWARDED'], draft: ['DRAFT', 'INTERNAL_REVIEW'], sentStatus: 'SUBMITTED' },
+  changeOrders: { ready: ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'INCLUDED_IN_CERT'], draft: ['DRAFT'], sentStatus: 'SUBMITTED' },
   arInvoices: { ready: ['ISSUED', 'OVERDUE', 'PARTIALLY_PAID', 'PAID'], draft: ['DRAFT'], sentStatus: 'ISSUED' },
 };
 /** Emails one company may send to clients in 24 hours. */
@@ -19,17 +20,25 @@ export function validEmail(value: unknown): string | null {
   return v.length <= 254 && /^[^\s@,;<>()"\\]+@[^\s@,;<>()"\\]+\.[^\s@,;<>()"\\.]{2,}$/.test(v) ? v : null;
 }
 
-type Doc = { resource: string; documentNo: string; total: number; balance: number; currency: string; row: any; companyName: string; clientName: string };
+type Doc = { resource: string; documentNo: string; total: number; balance: number; currency: string; row: any; companyName: string; clientName: string; /** Where a client approves a variation. */ approvalLink?: string };
+/** What the document is called in a sentence, and the word for having been sent. */
+export const DOCUMENT_WORDS: Record<string, { kind: string; sent: string }> = {
+  estimates: { kind: 'quotation', sent: 'submitted' }, changeOrders: { kind: 'variation', sent: 'submitted' }, arInvoices: { kind: 'invoice', sent: 'issued' },
+};
 
 export function defaultDocumentEmail(d: Doc): { subject: string; message: string } {
   const quote = d.resource === 'estimates';
-  const kind = quote ? 'Quotation' : 'Invoice';
+  const kind = quote ? 'Quotation' : d.resource === 'changeOrders' ? 'Variation' : 'Invoice';
   const job = String(d.row?.name || d.row?.title || '').trim();
   const lines = [`Dear ${d.clientName},`, ''];
   if (quote) {
     lines.push(`Please find attached our quotation ${d.documentNo}${job ? ` for ${job}` : ''}. The total is ${money(d.total, d.currency)}.`);
     if (d.row?.noExpiry !== true && d.row?.validUntil) lines.push('', `It is valid until ${date(d.row.validUntil)}.`);
     lines.push('', 'Please reply to this email if you have any questions or would like to go ahead.');
+  } else if (d.resource === 'changeOrders') {
+    const days = Number(d.row?.timeExtension) || 0;
+    lines.push(`Please find attached variation ${d.documentNo}${job ? `: ${job}` : ''}. The price is ${money(d.total, d.currency)}${days ? `, and it adds ${days} ${days === 1 ? 'day' : 'days'} to the job` : ''}.`);
+    if (d.approvalLink) lines.push('', 'You can approve or decline it here:', d.approvalLink);
   } else if (String(d.row?.status) === 'PAID') {
     lines.push(`Please find attached invoice ${d.documentNo}${job ? ` for ${job}` : ''}, which is fully paid. Thank you.`);
   } else {
@@ -49,7 +58,7 @@ export function renderDocumentEmail(input: { companyName: string; message: strin
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 16px"><tr><td align="center">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px">
       <tr><td style="padding:24px 32px 0;font-size:18px;font-weight:700">${esc(input.companyName)}</td></tr>
-      <tr><td style="padding:20px 32px 28px;font-size:14px;line-height:1.7;color:#334155">${esc(input.message).replace(/\r?\n/g, '<br>')}
+      <tr><td style="padding:20px 32px 28px;font-size:14px;line-height:1.7;color:#334155">${esc(input.message).replace(/https?:\/\/[^\s<]+/g, '<a href="$&" style="color:#0f4c81">$&</a>').replace(/\r?\n/g, '<br>')}
         <p style="margin:24px 0 0;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px">Attached: ${esc(input.filename)}</p></td></tr>
       <tr><td style="padding:16px 32px;border-top:1px solid #e2e8f0;font-size:11px;line-height:1.6;color:#64748b">${esc(footer)}</td></tr>
     </table></td></tr></table>

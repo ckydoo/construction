@@ -1,4 +1,5 @@
 'use client';
+import { opensAsClaim } from '@/lib/job-finance';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
@@ -109,7 +110,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const quoteStudio=resource==='estimates';
   const newLabel=quoteStudio?'Open Quote Studio':`New ${def?.singular.toLowerCase()}`;
   const openNewRecord=(start?:Record<string,unknown>)=>{ setServerErrors(undefined); setStartWith(start); if(quoteStudio) router.push(`/${org}/quotes/new`); else { setEditing(null); setFormOpen(true); } };
-  const openEditRecord=(row:any)=>{ setServerErrors(undefined); if(quoteStudio) router.push(`/${org}/quotes/${encodeURIComponent(row.id)}/edit`); else { setEditing(row); setFormOpen(true); } };
+  const openEditRecord=(row:any)=>{ setServerErrors(undefined); if(opensAsClaim(resource,row)) router.push(`/${org}/projects/${encodeURIComponent(row.projectId)}/claim?editing=${encodeURIComponent(row.id)}`); else if(quoteStudio) router.push(`/${org}/quotes/${encodeURIComponent(row.id)}/edit`); else { setEditing(row); setFormOpen(true); } };
   const refTargets=useMemo(()=>visibleRefTargets(def||({fields:[],columns:[]} as any),config).filter(r=>canRead(role,r)),[def,meta,role]);
   const {data:refs,isLoading:refsInitLoading}=useQuery<RefOptions>({ queryKey:['refs',org,resource], queryFn:async()=>{
     const entries=await Promise.all(refTargets.map(async r=>{ try{const d=await apiGet(orgApi(org,`records/${r}?mode=refs&limit=25`));return [r,d.options];}catch{return [r,[]];} }));

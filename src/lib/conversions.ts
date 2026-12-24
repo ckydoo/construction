@@ -295,8 +295,10 @@ export const CONVERSION_RULES: ConversionRule[] = [
       const net = Number(s.netCertified ?? s.grossCertified) || 0;
       const vat = Number(s.vatAmount) || 0;
       const vatPct = c.taxRate ? (net && vat ? round2((vat / net) * 100) : c.taxRate) : 0;
+      // A claim keeps its lines, so the client sees the work, the retention and the deposit.
+      const lines = normaliseLines(s.items), claim = lines.some(l => /^(work|var)/.test(l.source || '')) && Math.abs(lines.reduce((t, l) => t + l.total, 0) - net) < 0.01;
       return {
-        name: `Invoice – ${titleOf(s)}`,
+        name: claim ? text(s.name) || titleOf(s) : `Invoice – ${titleOf(s)}`, ...(claim ? { kind: 'CLAIM', claimNo: s.certificateNo, periodEnd: s.periodEnd, notes: s.notes } : {}),
         projectId: ref(s.projectId),
         clientId: ref(s.clientId),
         invoiceDate: c.today,
@@ -304,8 +306,8 @@ export const CONVERSION_RULES: ConversionRule[] = [
         vatPct,
         taxInvoiceNo: '',
         amountPaid: 0,
-        currency: 'USD',
-        items: [{
+        currency: text(s.currency) || 'USD',
+        items: claim ? lines : [{
           description: `Interim certificate ${s.certificateNo || s.number || ''}`.trim(),
           detail: '',
           qty: 1,

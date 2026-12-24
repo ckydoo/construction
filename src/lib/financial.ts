@@ -37,7 +37,8 @@ export type DocLine = {
   provisional?: boolean;
   /** How the unit cost is made up. The builder's own working, never shown to a client. */
   buildUp?: BuildUp;
-  /** Where the line sits in the imported Excel file, as "sheet number:row". */
+  /** Quotations: where the line sits in the imported Excel file, as "sheet number:row".
+   *  Claims: what the line is for, such as a contract line, a variation or the retention. */
   source?: string;
 };
 export type BuildUp = { materials?: number; labour?: number; plant?: number; subcontract?: number };
@@ -69,7 +70,7 @@ export const FINANCIAL_DOCUMENT_CONFIG: Record<string, FinancialDocConfig> = {
   estimates: C({ title: 'QUOTATION', shortTitle: 'Quotation', numberLabel: 'Quotation no.', partyKey: 'clientId', partyLabel: 'Client', dateKey: 'submittedDate', amountKey: 'total', markupKey: 'markup', showDeposit: true, fallbackKeys: ['labourCost', 'materialCost', 'plantCost', 'subcontractCost', 'overheads'] }),
   bids: C({ title: 'TENDER SUBMISSION', shortTitle: 'Tender', numberLabel: 'Tender no.', partyKey: 'clientId', partyLabel: 'Client', dateKey: 'closingDate', amountKey: 'bidValue', fallbackKeys: ['bidValue', 'bidBond'] }),
   contracts: C({ title: 'CONTRACT SUMMARY', shortTitle: 'Contract', numberLabel: 'Contract no.', partyKey: 'clientId', partyLabel: 'Client', dateKey: 'signedDate', amountKey: 'value', fallbackKeys: ['value'] }),
-  changeOrders: C({ title: 'VARIATION ORDER', shortTitle: 'Variation', numberLabel: 'Variation no.', partyKey: 'clientId', partyLabel: 'Client', dateKey: 'submittedDate', amountKey: 'amount', fallbackKeys: ['amount'] }),
+  changeOrders: C({ title: 'VARIATION ORDER', shortTitle: 'Variation', numberLabel: 'Variation no.', partyKey: 'clientId', partyLabel: 'Client', dateKey: 'submittedDate', showBank: false, amountKey: 'amount', fallbackKeys: ['amount'] }),
   requisitions: C({ title: 'MATERIAL REQUISITION', shortTitle: 'Requisition', numberLabel: 'Requisition no.', partyKey: 'requestedBy', partyLabel: 'Requested by', dateKey: 'requiredDate', amountKey: 'estimatedValue', fallbackKeys: ['estimatedValue'] }),
   purchaseOrders: C({ title: 'PURCHASE ORDER', shortTitle: 'Purchase order', numberLabel: 'Order no.', partyKey: 'vendorId', partyLabel: 'Supplier', dateKey: 'orderDate', amountKey: 'amount', fallbackKeys: ['amount'] }),
   goodsReceipts: C({ title: 'DELIVERY NOTE', shortTitle: 'Delivery note', numberLabel: 'Delivery no.', partyKey: 'vendorId', partyLabel: 'Supplier', dateKey: 'receivedDate', fallbackKeys: [] }),
@@ -98,6 +99,10 @@ export function financialDocConfig(resourceId: string, showTax = true): Financia
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const s = (v: unknown, max = 500) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
+/** Lines a claim takes off the work done. They are the only ones that may be below zero. */
+export const DEDUCTIONS = ['retention', 'deposit', 'earlier'];
+const LINE_SOURCE = /^(\d+:\d+|work(:\d+)?|var:[\w-]{1,50}|retention|deposit|earlier)$/;
+export const mayBeNegative = (source: unknown) => typeof source === 'string' && !/^\d/.test(source) && LINE_SOURCE.test(source);
 const normaliseLine = (raw: any): DocLine | null => {
   if (typeof raw === 'string') {
     const description = s(raw);
@@ -114,12 +119,12 @@ const normaliseLine = (raw: any): DocLine | null => {
   const category = LINE_CATEGORIES.some(c => c.id === rawCategory) ? rawCategory as LineCategory : undefined;
   const unit = raw && typeof raw === 'object' && raw.unit != null ? s(raw.unit, 20) : '';
   const stockItemId = s(raw.stockItemId, 100);
-  const section = s(raw.section, 120), itemNo = s(raw.itemNo, 30), source = s(raw.source, 20);
+  const section = s(raw.section, 120), itemNo = s(raw.itemNo, 30), source = s(raw.source, 60);
   const parts = raw.buildUp && typeof raw.buildUp === 'object' ? (['materials', 'labour', 'plant', 'subcontract'] as const)
     .map(k => [k, Math.max(0, n(raw.buildUp[k]))] as const).filter(([, v]) => v > 0) : [];
   return { description: description || 'Item', detail, qty, ...(unit ? { unit } : {}), unitPrice, total, ...(category ? { category } : {}), ...(stockItemId ? { stockItemId } : {}),
     ...(section ? { section } : {}), ...(itemNo ? { itemNo } : {}), ...(raw.provisional === true ? { provisional: true } : {}),
-    ...(parts.length ? { buildUp: Object.fromEntries(parts) } : {}), ...(/^\d+:\d+$/.test(source) ? { source } : {}) };
+    ...(parts.length ? { buildUp: Object.fromEntries(parts) } : {}), ...(LINE_SOURCE.test(source) ? { source } : {}) };
 };
 
 /** The most lines one record can hold. Saving more is refused with a message

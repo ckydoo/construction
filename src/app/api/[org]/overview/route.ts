@@ -98,7 +98,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   }));
   const costBreakdown=profitabilityCostBreakdown(projects.filter(p=>['ACTIVE','ON_HOLD','COMPLETED','CLOSED','PLANNING','BID'].includes(String(p.status))).map(project=>{
     const pick=(r:string)=>(data[r]||[]).filter(row=>row.projectId===project.id);
-    return computeJobProfitability({org,project,cfg,budgets:pick('budgets'),apBills:pick('apBills'),expenses:pick('expenses'),timesheets:pick('timesheets'),workOrders:pick('workOrders')});
+    return computeJobProfitability({org,project,cfg,budgets:pick('budgets'),changeOrders:pick('changeOrders'),apBills:pick('apBills'),expenses:pick('expenses'),timesheets:pick('timesheets'),workOrders:pick('workOrders')});
   }));
   const payables=payableSummary(bills,cfg);
   const todayKey = new Date().toISOString().slice(0, 10), weekKey = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);

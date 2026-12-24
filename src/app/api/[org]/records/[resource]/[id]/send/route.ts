@@ -8,7 +8,8 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { buildDocumentPdf } from '@/lib/document-pdf';
 import { validateWorkflowTransition } from '@/lib/workflow';
 import { isSmtpConfigured, sendDocumentEmail } from '@/lib/email';
-import { DAILY_DOCUMENT_EMAILS, EMAILABLE, defaultDocumentEmail, emailState, renderDocumentEmail, validEmail } from '@/lib/document-email';
+import { variationLink } from '@/lib/variation-link';
+import { DAILY_DOCUMENT_EMAILS, DOCUMENT_WORDS, EMAILABLE, defaultDocumentEmail, emailState, renderDocumentEmail, validEmail } from '@/lib/document-email';
 
 export const runtime = 'nodejs';
 type Ctx = { params: Promise<{ org: string; resource: string; id: string }> };
@@ -19,7 +20,7 @@ async function open(ctx: Ctx, write: boolean) {
   const { org, resource, id } = await ctx.params;
   const a = await apiAuth(org); const def = getResource(resource);
   if (!a) return { stop: fail('Unauthorized', 401) };
-  if (!def || !EMAILABLE[resource]) return { stop: fail('Only quotations and invoices can be emailed.', 404) };
+  if (!def || !EMAILABLE[resource]) return { stop: fail('Only quotations, variations and invoices can be emailed.', 404) };
   const g = billingGuard(a, { write }) || writeGuard(a.config, a.role, resource) || capabilityGuard(a.role, 'exports');
   if (g) return { stop: g };
   const row: any = await getRecord(a.orgId, resource, id, await buildScope(a));
@@ -46,7 +47,8 @@ export async function GET(req: Request, ctx: Ctx) {
   const built = await buildDocumentPdf(a, resource, id); if (built.error) return built.error;
   const d = built.document;
   return NextResponse.json({
-    ...defaultDocumentEmail({ resource, documentNo: d.documentNo, total: d.total, balance: d.balance, currency: d.currency, row, companyName: d.company.displayName, clientName: d.partyName }),
+    ...defaultDocumentEmail({ resource, documentNo: d.documentNo, total: d.total, balance: d.balance, currency: d.currency, row, companyName: d.company.displayName, clientName: d.partyName,
+      approvalLink: resource === 'changeOrders' && ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW'].includes(String(row.status)) ? variationLink(a.orgId, row) : undefined }),
     to: validEmail(d.party?.email) || '', clientName: d.party ? d.partyName : '', filename: d.filename, draft: state === 'draft',
     replyTo: validEmail(d.company.email) || validEmail(a.email) || '', copyTo: a.email,
     missingBankDetails: resource === 'arInvoices' && !d.company.bankDetails, available: isSmtpConfigured(), confirmed: a.emailVerified, sent,
@@ -98,7 +100,7 @@ export async function POST(req: Request, ctx: Ctx) {
     if (!step.ok) { await release('Status change refused.'); return fail(step.error, step.status); }
     const patch = resource === 'estimates'
       ? { status: next, submissionReviewed: true, submittedDate: row.submittedDate || new Date().toISOString().slice(0, 10) }
-      : { status: next };
+      : resource === 'changeOrders' ? { status: next, submittedDate: row.submittedDate || new Date().toISOString().slice(0, 10) } : { status: next };
     const saved = await updateRecord(a.orgId, a.userId, a.name, def, id, patch, { expectedStatus: String(row.status || '') });
     if (!saved.ok) {
       await release('Details missing.');
@@ -107,7 +109,7 @@ export async function POST(req: Request, ctx: Ctx) {
     row = saved.row; statusChanged = true;
   }
 
-  const kind = resource === 'estimates' ? 'quotation' : 'invoice';
+  const { kind, sent } = DOCUMENT_WORDS[resource];
   try {
     const built = await buildDocumentPdf(a, resource, id);
     if (built.error) { await release('PDF could not be made.'); return built.error; }
@@ -121,7 +123,7 @@ export async function POST(req: Request, ctx: Ctx) {
   } catch (error) {
     console.error('Document email failed', error instanceof Error ? error.message : 'unknown');
     await release(error instanceof Error ? error.message : 'Email delivery failed');
-    return fail(`The email could not be sent.${statusChanged ? ` Your ${kind} is marked as ${resource === 'estimates' ? 'submitted' : 'issued'}.` : ''} Please check the address and try again.`, 502, { statusChanged });
+    return fail(`The email could not be sent.${statusChanged ? ` Your ${kind} is marked as ${sent}.` : ''} Please check the address and try again.`, 502, { statusChanged });
   }
   // The client has it now, so a problem saving the note must not look like a failed send.
   const noted = await admin.from('email_outbox').update({ status: 'sent', sent_at: new Date().toISOString(), last_error: null }).eq('id', claim.data.id);

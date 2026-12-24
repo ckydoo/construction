@@ -86,8 +86,10 @@ export type DocumentRow =
 export function documentRows(lines: DocLine[], view: ClientPriceView = 'LINES'): DocumentRow[] {
   const rows: DocumentRow[] = [];
   let no = 0;
+  // A claim for a whole section already names it, and retention or a deposit belongs to none.
+  const claim = lines.some(l => /^(work|var:)/.test(l.source || ''));
   for (const s of groupSections(lines)) {
-    if (s.name || hasSections(lines)) rows.push({
+    if (claim ? s.name && s.rows.some(r => /^work:/.test(r.line.source || '')) : s.name || hasSections(lines)) rows.push({
       kind: 'heading', text: s.name || 'Other work',
       amount: view === 'TOTAL' ? null : round2(s.rows.reduce((t, r) => t + num(r.line.total), 0)),
     });

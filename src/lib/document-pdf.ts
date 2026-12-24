@@ -274,7 +274,7 @@ export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string)
     y -= 8;
   }
   function drawPaymentNotice() {
-    if (!isFinancial) return;
+    if (!isFinancial || resource === 'changeOrders') return;
     const parts: string[] = [];
     if (docCfg.showDeposit && totals.deposit > 0) parts.push(`A ${totals.depositPct}% deposit of ${money(totals.deposit, docCurrency)} is required before commencement. The balance after deposit is ${money(totals.depositBalance, docCurrency)}.`);
     if (resource === 'estimates' && Number(row.retentionPct) > 0) parts.push(`${Number(row.retentionPct)}% retention is held from each payment until it is due for release.`);
