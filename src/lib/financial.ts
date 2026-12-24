@@ -104,6 +104,10 @@ const normaliseLine = (raw: any): DocLine | null => {
   return { description: description || 'Item', detail, qty, ...(unit ? { unit } : {}), unitPrice, total, ...(category ? { category } : {}), ...(stockItemId ? { stockItemId } : {}) };
 };
 
+/** The most lines one record can hold. Saving more is refused with a message
+ *  (field-validation.ts); lines are never dropped to fit. */
+export const MAX_ITEM_LINES = 2000;
+
 export function normaliseLines(raw: any): DocLine[] {
   let list: any[];
   if (Array.isArray(raw)) list = raw;
@@ -118,13 +122,13 @@ export function normaliseLines(raw: any): DocLine[] {
       list = parts.length > 1 ? parts : [value];
     }
   } else list = [];
-  return list.map(normaliseLine).filter((x): x is DocLine => !!x).slice(0, 80);
+  return list.map(normaliseLine).filter((x): x is DocLine => !!x);
 }
 export function editableLines(raw: any): DocLine[] {
   const source: any[] = Array.isArray(raw) ? raw : normaliseLines(raw);
   return source.map((x) => normaliseLine(x) || {
     description: '', detail: '', qty: 1, unitPrice: 0, total: 0,
-  }).slice(0, 80);
+  });
 }
 export function lineSubtotal(lines: DocLine[]): number {
   return lines.reduce((sum, l) => sum + l.total, 0);

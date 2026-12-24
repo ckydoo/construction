@@ -11,6 +11,7 @@ import {
   BUILT_IN_QUOTE_TEMPLATES, sanitiseTemplatePayload,
   type QuoteTemplate,
 } from '@/lib/quote-studio';
+import { MAX_ITEM_LINES } from '@/lib/financial';
 
 type Ctx = { params: Promise<{ org: string }> };
 const err = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
@@ -76,6 +77,7 @@ export async function POST(req: Request, { params }: Ctx) {
     || capabilityGuard(a.role, action === 'update' ? 'records.update' : 'records.create');
   if (g) return g;
   if (name.length < 2) return err('Give the template a name');
+  if (payload.items.length > MAX_ITEM_LINES) return err(`Use no more than ${MAX_ITEM_LINES.toLocaleString('en-US')} item lines.`);
   const sb = await supabase();
 
   if (action === 'update') {
