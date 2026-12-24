@@ -164,7 +164,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
       {group:'Settings and help',items:menu.foot.map(a=>({id:a.id,label:a.label,icon:a.icon,href:a.href,description:a.tabs.length>1?a.tabs.map(t=>t.label).join(', '):a.about}))},
     ].filter(g=>g.items.length)} company={meta?.org?.name||''} org={orgSlug} name={meta?.user?.name||userName} onClose={closeMobile} onSignOut={signOut}/>}
     <div className={`transition-[padding] duration-150 ${collapsed?'lg:pl-[68px]':'lg:pl-[248px]'}`}>
-      <header className="workspace-header app-canvas sticky top-0 z-20 flex h-14 items-center gap-1 px-4 sm:gap-2 sm:px-6 lg:h-16 lg:px-8">
+      <header className={`workspace-header app-canvas sticky top-0 z-20 flex h-14 items-center gap-1 px-4 sm:gap-2 sm:px-6 lg:h-16 lg:pr-8 ${collapsed?'lg:pl-4':'lg:pl-8'}`}>
         <button type="button" data-testid="sidebar-toggle" aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} title={collapsed?'Expand sidebar':'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="workspace-sidebar" onClick={toggleSidebar} className="btn-ghost btn-icon -ml-2 hidden lg:inline-flex"><Icon name="PanelLeft" size={19}/></button>
         <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-900 dark:text-white">{meta?.org?.name}{display.preference&&<span className="font-medium text-brand-700 dark:text-brand-300"> · amounts in {display.currency}</span>}</p>
         <button type="button" data-testid="topbar-search" aria-label="Search your workspace" title="Search (Ctrl+K)" onClick={()=>setPalette(true)} className="btn-ghost btn-icon"><Icon name="Search" size={19}/></button>
@@ -184,7 +184,8 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
           </div>}
         </div>}
       </header>
-      <main className="mobile-main mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:pb-8 lg:pt-5">
+      {/* Always starts beside the sidebar: centring it left a wide empty strip on large screens. */}
+      <main className={`mobile-main px-4 py-5 sm:px-6 lg:pb-8 lg:pr-8 lg:pt-5 ${collapsed?'lg:pl-4':'lg:pl-8'}`}>
         {meta?.billing?.enabled && pathname!==`/${orgSlug}/billing` && (meta.billing.needsPayment||meta.billing.readOnly||meta.billing.status==='trialing')&&
           <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs ${meta.billing.needsPayment?'border-red-200 bg-red-50 text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200':meta.billing.readOnly?'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200':'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-200'}`}>
             <span className="font-medium">{meta.billing.needsPayment?'Payment needed — your data is safe, but editing is paused.':meta.billing.readOnly?'Payment overdue — editing is paused until your account is up to date.':`Free trial active — no charge until ${meta.billing.trialEndsAt?new Date(meta.billing.trialEndsAt).toLocaleDateString('en-GB'):'trial end'}.`}</span>
