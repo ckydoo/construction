@@ -29,7 +29,7 @@ export default function QuoteLineRows({ org, rows, lines, onChange, markup, curr
     { label: l.buildUp ? 'Change how it is priced' : 'Work out the unit cost', icon: 'Calculator', onSelect: () => setWorking(i) },
     { label: l.detail ? 'Edit note' : 'Add a note', icon: 'FileText', onSelect: () => setNoted(i) },
     { label: 'Cost type', icon: 'PieChart', items: LINE_CATEGORIES.map(c => ({ label: c.label, checked: l.category === c.id, onSelect: () => set(i, { category: c.id }) })) },
-    { label: 'Provisional sum, no markup', checked: !!l.provisional, onSelect: () => set(i, { provisional: l.provisional ? undefined : true }) },
+    { label: l.provisional ? 'Not a provisional sum' : 'Provisional sum, no markup', icon: 'Lock', onSelect: () => set(i, { provisional: l.provisional ? undefined : true }) },
     ...(sections.length > 1 ? [{ label: 'Move to a section', icon: 'ArrowRight', items: sections.map(s => ({ label: s || 'Other work', checked: s === (l.section || ''), onSelect: () => { close(); onChange(moveToSection(lines, i, s)); } })) }] : []),
     ...(n > 0 ? [{ label: 'Move up', icon: 'ChevronUp', onSelect: () => { close(); onChange(moveLine(lines, i, -1)); } }] : []),
     ...(n < rows.length - 1 ? [{ label: 'Move down', icon: 'ChevronDown', onSelect: () => { close(); onChange(moveLine(lines, i, 1)); } }] : []),
@@ -38,7 +38,7 @@ export default function QuoteLineRows({ org, rows, lines, onChange, markup, curr
   ];
 
   const head = 'px-1.5 pb-2 font-medium muted';
-  return <div>
+  return <fieldset disabled={disabled} className="min-w-0">
     <table className="block w-full text-[14px] md:table md:table-fixed">
       <thead className="hidden md:table-header-group"><tr className="border-b divider">
         {boq && <th scope="col" className={`${head} w-[58px] text-left`}>Item</th>}
@@ -79,7 +79,7 @@ export default function QuoteLineRows({ org, rows, lines, onChange, markup, curr
     </table>
     {working !== null && lines[working] && <RateWorking key={working} org={org} line={lines[working]} currency={currency} recordId={recordId}
       onChange={buildUp => set(working, { buildUp })} onUse={unitPrice => set(working, { unitPrice, buildUp: undefined })} onClose={() => setWorking(null)}/>}
-  </div>;
+  </fieldset>;
 }
 
 /** What makes up one unit cost, and what it cost last time. */

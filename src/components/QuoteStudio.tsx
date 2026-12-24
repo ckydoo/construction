@@ -51,7 +51,7 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
     : initialDraft ? withDefaultDates({ ...initialDraft, clientPrices: 'SECTION', status: 'DRAFT' }) : { ...blankQuoteDraft(), clientPrices: 'SECTION', scope: STARTING_TERMS });
   const json = JSON.stringify(draft);
   const [saved, setSaved] = useState(initialDraft ? '' : json);
-  const [saving, setSaving] = useState(false), [failed, setFailed] = useState(''), [moving, setMoving] = useState(false);
+  const [saving, setSaving] = useState(false), [failed, setFailed] = useState(''), [moving, setMoving] = useState(false), [addingClient, setAddingClient] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>(() => next === 'check' && initialRow ? quoteReadiness(quoteDraftFromRow(initialRow)) : {});
   const [view, setView] = useState<'quote' | 'import'>('quote');
   const [panel, setPanel] = useState<'' | 'preview' | 'start' | 'template' | 'send' | 'accept'>(next === 'send' || next === 'accept' ? next : '');
@@ -194,10 +194,25 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
   if (view === 'import') return <BoqImport replaces={hasWork ? draft.items.length : 0} onCancel={() => setView('quote')} onImport={imported}/>;
 
   const state = saving ? 'Saving…' : failed ? 'Not saved' : !recordId ? 'Not saved yet' : dirty ? (auto ? 'Saving…' : 'Changes not saved') : 'Saved';
-  const canAccept = !awarded && ['DRAFT', 'INTERNAL_REVIEW', 'SUBMITTED'].includes(draft.status);
+  const canAccept = !!recordId && !awarded && ['DRAFT', 'INTERNAL_REVIEW', 'SUBMITTED'].includes(draft.status);
   const errorList = [...new Set(Object.values(errors))];
   const statuses = (RESOURCE_MAP.estimates.statusOptions || []).filter(s => s !== 'AWARDED' || awarded);
   const depositText = [deposit ? `Deposit ${deposit}%` : '', draft.retentionPct ? `retention ${draft.retentionPct}%` : '', draft.scope.trim() ? 'inclusions' : ''].filter(Boolean).join(', ') || 'None yet';
+
+  const aside = <aside className="space-y-4">
+      <Card className="space-y-3 p-4 text-[14px]"><h2 className="text-[16px] font-semibold text-ink-900 dark:text-white">Price</h2>
+        <fieldset disabled={awarded} className="grid grid-cols-2 gap-3"><Percent label="Markup" max={1000} value={draft.markup} onChange={v => set('markup', v)}/><Percent label="Contingency" value={draft.contingencyPct || 0} onChange={v => set('contingencyPct', v)}/></fieldset>
+        <Row label="Cost" value={m(price.cost)}/><Row label="Profit" value={m(price.profit)}/>{price.contingency > 0 && <Row label={`Contingency, ${draft.contingencyPct}%`} value={m(price.contingency)}/>}
+        <p className="flex flex-wrap justify-between gap-x-3 border-t divider pt-3 text-[16px] font-semibold text-ink-900 dark:text-white"><span>Quotation total</span><span className="tabular-nums">{m(price.total)}</span></p>
+        <p className="text-[13px] muted">The client never sees the cost or markup.</p></Card>
+      <Card className="space-y-3 p-4 text-[14px]"><h2 className="text-[16px] font-semibold text-ink-900 dark:text-white">Client copy</h2>
+        <Field label="Show prices" fieldKey="clientPrices"><select disabled={awarded} className="select text-[14px]" value={draft.clientPrices || 'LINES'} onChange={e => set('clientPrices', e.target.value as ClientPriceView)}>{CLIENT_PRICE_VIEWS.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}</select></Field>
+        <button type="button" className={textLink} onClick={() => setPanel('preview')}><Icon name="Eye" size={16}/>Preview the quotation</button></Card>
+      <Card className="text-[14px]"><button type="button" aria-expanded={terms} onClick={() => setTerms(v => !v)} className="flex w-full items-start gap-2 p-4 text-left"><Icon name={terms ? 'ChevronDown' : 'ChevronRight'} size={16} className="mt-0.5 shrink-0 muted"/><span><span className="font-semibold text-ink-900 dark:text-white">Terms</span> <span className="muted">{depositText}</span></span></button>
+        {terms && <fieldset disabled={awarded} className="space-y-3 px-4 pb-4"><div className="grid grid-cols-2 gap-3"><Percent label="Deposit" value={deposit} onChange={v => set('depositPct', v)}/><Percent label="Retention" value={draft.retentionPct || 0} onChange={v => set('retentionPct', v)}/></div>
+          <Field label="Included and not included" fieldKey="scope" error={errors.scope}><textarea className="input !h-auto min-h-40 py-2 text-[14px] leading-relaxed" maxLength={3000} value={draft.scope} onChange={e => set('scope', e.target.value)}/></Field>
+          <div className="flex flex-wrap gap-2">{TERMS.filter(t => !draft.scope.includes(t.text)).map(t => <Button key={t.label} size="sm" icon="Plus" type="button" onClick={() => set('scope', draft.scope.trim() ? `${draft.scope.trim()}\n${t.text}` : t.text)}>{t.label}</Button>)}</div></fieldset>}</Card>
+    </aside>;
 
   return <div className="space-y-5 pb-20 lg:pb-0">
     <div>
@@ -206,9 +221,10 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
         <div className="min-w-0"><div className="flex flex-wrap items-center gap-2.5"><h1 className="page-title min-w-0 break-words">{draft.name || 'New quotation'}</h1><Badge tone={toneFor(draft.status)}>{statusLabel(draft.status)}</Badge>{unpriced > 0 && <Badge tone="amber">{unpriced} {unpriced === 1 ? 'line' : 'lines'} without a price</Badge>}</div>
           <p role="status" className={`mt-1.5 text-[14px] ${failed ? 'text-red-700 dark:text-red-300' : 'muted'}`}>{[row?.number, state].filter(Boolean).join(' · ')}{failed && `. ${failed}`}</p></div>
         <div className="flex flex-wrap items-center gap-2">
-          {(!recordId || (dirty && !auto) || failed) && !awarded && <Button loading={saving || moving} onClick={() => isDraft ? void go('') : setConfirming('save')}>{recordId ? 'Save changes' : 'Save draft'}</Button>}
-          {canAccept && <Button icon="Check" onClick={() => void go('accept')}>Client accepted</Button>}
-          {!awarded && ['DRAFT', 'INTERNAL_REVIEW', 'SUBMITTED'].includes(draft.status) && <Button variant="primary" icon="Send" onClick={() => void go('send')}>{draft.status === 'SUBMITTED' ? 'Send again' : 'Send to client'}</Button>}
+          {(!recordId || (dirty && !auto) || failed) && !awarded && <Button loading={saving || moving || addingClient} onClick={() => isDraft ? void go('') : setConfirming('save')}>{recordId ? 'Save changes' : 'Save draft'}</Button>}
+          {canAccept && <Button icon="Check" disabled={addingClient} onClick={() => void go('accept')}>Client accepted</Button>}
+          {!awarded && ['DRAFT', 'INTERNAL_REVIEW', 'SUBMITTED'].includes(draft.status) && <Button variant="primary" icon="Send" disabled={addingClient} onClick={() => void go('send')}>{draft.status === 'SUBMITTED' ? 'Send again' : 'Send to client'}</Button>}
+          {boqNow && <Button icon="Download" loading={busy} className="max-sm:hidden" onClick={() => void exportExcel()}>Export to Excel</Button>}
           <ActionMenu label="More for this quotation" items={[
             { label: 'Export to Excel', icon: 'FileSpreadsheet', onSelect: () => void exportExcel() },
             ...(recordId && !dirty ? [{ label: 'Download PDF', icon: 'Download', href: orgApi(org, `pdf/estimates/${encodeURIComponent(recordId)}`), download: true }] : []),
@@ -222,17 +238,17 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
     {awarded && <p className="rounded-lg border divider bg-slate-50 p-3 text-[14px] dark:bg-ink-900">The client accepted this quotation, so it can no longer be changed. Add extra work to the job as a variation.</p>}
     {errorList.length > 0 && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-[14px] text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200"><p className="font-semibold">Before this can go on</p><ul className="mt-1 list-disc space-y-0.5 pl-5">{errorList.map(e => <li key={e}>{e}</li>)}</ul></div>}
 
-    <fieldset disabled={awarded} className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
+    <div className={`grid min-w-0 items-start gap-5 ${boqNow ? '' : 'xl:grid-cols-[minmax(0,1fr)_290px]'}`}>
       <div className="min-w-0 space-y-4">
         <Card className="p-4">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.1fr_0.8fr]">
+          <fieldset disabled={awarded} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.1fr_0.8fr]">
             <Field label="Client" error={errors.clientId}>{!meta || resourceFullyEnabled(config, 'clients') ? <SearchSelect org={org} resource="clients" value={draft.clientId} onChange={v => set('clientId', v)} label="Client" placeholder="Search or add a client" createNoun="client"
-              onCreate={async name => { const r = await apiSend(orgApi(org, 'records/clients'), 'POST', { name, status: 'PROSPECT', paymentTerms: 30 }); qc.invalidateQueries({ queryKey: ['meta', org] }); return { value: r.row.id, label: r.row.name || name }; }}/> : <p className="text-[13px] muted">Turn on Clients in Settings to choose one.</p>}</Field>
+              onCreate={async name => { setAddingClient(true); try { const r = await apiSend(orgApi(org, 'records/clients'), 'POST', { name, status: 'PROSPECT', paymentTerms: 30 }); qc.invalidateQueries({ queryKey: ['meta', org] }); return { value: r.row.id, label: r.row.name || name }; } finally { setAddingClient(false); } }}/> : <p className="text-[13px] muted">Turn on Clients in Settings to choose one.</p>}</Field>
             <Field label="Quotation title" fieldKey="name" error={errors.name}><input className="input text-[14px]" maxLength={160} value={draft.name} onChange={e => set('name', e.target.value)} placeholder="Moyo house, Greendale"/></Field>
             <Field label="Valid until" fieldKey="validUntil" error={errors.validUntil}>{draft.noExpiry ? <p className="py-2 text-[14px] muted">No expiry</p> : <input className="input text-[14px]" type="date" value={draft.validUntil || ''} onChange={e => set('validUntil', e.target.value)}/>}</Field>
-          </div>
+          </fieldset>
           <button type="button" aria-expanded={details} onClick={() => setDetails(v => !v)} className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-[14px] muted hover:underline sm:min-h-0"><Icon name={details ? 'ChevronDown' : 'ChevronRight'} size={15}/>More details</button>
-          {details && <div className="mt-3 grid gap-4 border-t divider pt-4 sm:grid-cols-2 lg:grid-cols-3">
+          {details && <fieldset disabled={awarded} className="mt-3 grid gap-4 border-t divider pt-4 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="Quotation date" fieldKey="submittedDate" error={errors.submittedDate}><input className="input" type="date" value={draft.submittedDate} onChange={e => set('submittedDate', e.target.value)}/></Field>
             <Field label="Currency" fieldKey="currency"><select className="select" value={draft.currency} onChange={e => set('currency', e.target.value)}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></Field>
             <Field label="Type of work" fieldKey="workType"><select className="select" value={draft.workType} onChange={e => set('workType', e.target.value)}>{PROJECT_TYPES.map(t => <option key={t}>{t}</option>)}</select></Field>
@@ -240,10 +256,10 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
             {resourceFullyEnabled(config, 'leads') && <Field label="Enquiry"><SearchSelect org={org} resource="leads" value={draft.leadId} onChange={v => set('leadId', v)} label="Enquiry" placeholder="Search enquiries"/></Field>}
             {recordId && <Field label="Status" fieldKey="status"><select className="select" value={draft.status} onChange={e => e.target.value === 'SUBMITTED' && isDraft ? setConfirming('sent') : set('status', e.target.value)}>{statuses.map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}</select></Field>}
             <label className="flex items-center gap-2 text-[14px] sm:col-span-2 lg:col-span-3"><input type="checkbox" checked={draft.noExpiry === true} onChange={e => setDraft(d => ({ ...d, submissionReviewed: false, noExpiry: e.target.checked, validUntil: e.target.checked ? '' : localDay(30, d.submittedDate || undefined) }))}/>This quotation has no expiry date</label>
-          </div>}
+          </fieldset>}
         </Card>
 
-        <QuoteSections org={org} lines={draft.items} onChange={items => set('items', items)} markup={draft.markup} currency={draft.currency} boq={boqNow} recordId={recordId} disabled={awarded} key={boqNow ? 'boq' : 'list'}
+        <QuoteSections org={org} lines={draft.items} onChange={items => set('items', items)} markup={draft.markup} currency={draft.currency} boq={boqNow} recordId={recordId} disabled={awarded} key={boqNow ? 'boq' : 'list'} aside={boqNow ? aside : undefined}
           extra={<><button type="button" className={textLink} onClick={() => setView('import')}><Icon name="FileSpreadsheet" size={16}/>Import from Excel</button>
             <button type="button" className={textLink} onClick={() => setPanel('start')}><Icon name="Copy" size={16}/>Start from an earlier quotation</button>
             {!recordId && !hasWork && meta && canUseQuotationAI(meta.role, meta.config) && aiSubscriptionAllowed(meta.billing?.status) && <Link className={textLink} href={`/${org}/ai-assistant`}><Icon name="Sparkles" size={16}/>Draft it with Myla</Link>}</>}/>
@@ -251,21 +267,8 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
         {draft.items.length > MAX_ITEM_LINES && <p role="alert" className="text-[13px] text-red-700 dark:text-red-300">One quotation holds up to {MAX_ITEM_LINES.toLocaleString('en-US')} lines.</p>}
       </div>
 
-      <aside className="space-y-4">
-        <Card className="space-y-3 p-4 text-[14px]"><h2 className="text-[16px] font-semibold text-ink-900 dark:text-white">Price</h2>
-          <div className="grid grid-cols-2 gap-3"><Percent label="Markup" max={1000} value={draft.markup} onChange={v => set('markup', v)}/><Percent label="Contingency" value={draft.contingencyPct || 0} onChange={v => set('contingencyPct', v)}/></div>
-          <Row label="Cost" value={m(price.cost)}/><Row label="Profit" value={m(price.profit)}/>{price.contingency > 0 && <Row label={`Contingency, ${draft.contingencyPct}%`} value={m(price.contingency)}/>}
-          <p className="flex flex-wrap justify-between gap-x-3 border-t divider pt-3 text-[16px] font-semibold text-ink-900 dark:text-white"><span>Quotation total</span><span className="tabular-nums">{m(price.total)}</span></p>
-          <p className="text-[13px] muted">The client never sees the cost or markup.</p></Card>
-        <Card className="space-y-3 p-4 text-[14px]"><h2 className="text-[16px] font-semibold text-ink-900 dark:text-white">Client copy</h2>
-          <Field label="Show prices" fieldKey="clientPrices"><select className="select text-[14px]" value={draft.clientPrices || 'LINES'} onChange={e => set('clientPrices', e.target.value as ClientPriceView)}>{CLIENT_PRICE_VIEWS.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}</select></Field>
-          <button type="button" className={textLink} onClick={() => setPanel('preview')}><Icon name="Eye" size={16}/>Preview the quotation</button></Card>
-        <Card className="text-[14px]"><button type="button" aria-expanded={terms} onClick={() => setTerms(v => !v)} className="flex w-full items-start gap-2 p-4 text-left"><Icon name={terms ? 'ChevronDown' : 'ChevronRight'} size={16} className="mt-0.5 shrink-0 muted"/><span><span className="font-semibold text-ink-900 dark:text-white">Terms</span> <span className="muted">{depositText}</span></span></button>
-          {terms && <div className="space-y-3 px-4 pb-4"><div className="grid grid-cols-2 gap-3"><Percent label="Deposit" value={deposit} onChange={v => set('depositPct', v)}/><Percent label="Retention" value={draft.retentionPct || 0} onChange={v => set('retentionPct', v)}/></div>
-            <Field label="Included and not included" fieldKey="scope" error={errors.scope}><textarea className="input !h-auto min-h-40 py-2 text-[14px] leading-relaxed" maxLength={3000} value={draft.scope} onChange={e => set('scope', e.target.value)}/></Field>
-            <div className="flex flex-wrap gap-2">{TERMS.filter(t => !draft.scope.includes(t.text)).map(t => <Button key={t.label} size="sm" icon="Plus" type="button" onClick={() => set('scope', draft.scope.trim() ? `${draft.scope.trim()}\n${t.text}` : t.text)}>{t.label}</Button>)}</div></div>}</Card>
-      </aside>
-    </fieldset>
+      {!boqNow && aside}
+    </div>
 
     <Drawer open={panel === 'preview'} onClose={() => setPanel('')} title="What the client sees" width="max-w-2xl"><div className="p-5"><QuotePreview draft={draft} clientLabel={clientLabel} orgName={company.displayName} depositPct={deposit}/></div></Drawer>
     <QuoteStart org={org} open={panel === 'start'} hasWork={hasWork} onClose={() => setPanel('')} onUse={(payload, from) => {

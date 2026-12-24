@@ -14,9 +14,10 @@ const plain = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 
 const unpriced = (l: QuoteLine) => !!l.description.trim() && !(l.unitPrice > 0);
 export const textLink = 'inline-flex min-h-11 items-center gap-2 text-[14px] font-semibold text-brand-800 hover:underline dark:text-brand-300 sm:min-h-9';
 
-export default function QuoteSections({ org, lines, onChange, markup, currency, boq, recordId, disabled = false, extra }: {
+export default function QuoteSections({ org, lines, onChange, markup, currency, boq, recordId, disabled = false, extra, aside }: {
   org: string; lines: QuoteLine[]; onChange: (lines: QuoteLine[]) => void; markup: number; currency: string; boq: boolean; recordId?: string; disabled?: boolean;
   /** Other ways to add work, shown beside "Add a section". */ extra?: React.ReactNode;
+  /** The price and terms. In a BOQ they sit under the bills, so the lines keep the full width. */ aside?: React.ReactNode;
 }) {
   const groups = groupSections(lines);
   const names = groups.map(g => g.name);
@@ -65,22 +66,22 @@ export default function QuoteSections({ org, lines, onChange, markup, currency, 
   if (boq && shown) {
     const missing = missingIn(shown), rows = missingOnly ? shown.rows.filter(r => missingOnly.includes(r.index)) : shown.rows, at = names.indexOf(shown.name);
     return <div className="space-y-3">
-      <div className="grid gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
+      <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
         <div className="lg:hidden"><label className="label" htmlFor="quote-bill">Bill</label><select id="quote-bill" className="select" value={shown.name} onChange={e => { setBill(e.target.value); setMissingOnly(null); }}>
           {groups.map((g, i) => <option key={g.name} value={g.name}>{i + 1}. {title(g.name)}{missingIn(g) ? ` (${missingIn(g)} without a price)` : ''}</option>)}</select></div>
-        <Card className="hidden self-start p-2 lg:block"><nav aria-label="Bills"><ul>{groups.map((g, i) => <li key={g.name}><button type="button" aria-current={g.name === shown.name ? 'true' : undefined} onClick={() => { setBill(g.name); setMissingOnly(null); }}
+        <div className="contents lg:block lg:space-y-4"><Card className="hidden p-2 lg:block"><nav aria-label="Bills"><ul>{groups.map((g, i) => <li key={g.name}><button type="button" aria-current={g.name === shown.name ? 'true' : undefined} onClick={() => { setBill(g.name); setMissingOnly(null); }}
           className={`flex w-full items-start gap-3 rounded-md px-3 py-2.5 text-left text-[14px] ${g.name === shown.name ? 'bg-slate-100 dark:bg-ink-800' : 'hover:bg-slate-50 dark:hover:bg-ink-800/60'}`}>
           <span className="w-4 shrink-0 muted">{i + 1}</span><span className="min-w-0 flex-1 break-words font-medium">{title(g.name)}{missingIn(g) > 0 && <span className="block text-[13px] font-normal text-brand-800 dark:text-brand-300">{missingIn(g)} without a price</span>}</span>
-          <span className="shrink-0 tabular-nums">{plain(priceOf(g))}</span></button></li>)}</ul></nav></Card>
+          <span className="shrink-0 tabular-nums">{plain(priceOf(g))}</span></button></li>)}</ul></nav></Card>{aside && <div className="order-last lg:order-none">{aside}</div>}</div>
         <div className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-2"><h2 className="mr-auto min-w-0 break-words text-lg font-semibold text-ink-900 dark:text-white">{at + 1} {title(shown.name)}</h2>
             {(missing > 0 || missingOnly) && <Button icon="SlidersHorizontal" aria-pressed={!!missingOnly} onClick={() => setMissingOnly(v => v ? null : shown.rows.filter(r => unpriced(r.line)).map(r => r.index))}>{missingOnly ? 'Show every line' : `Without a price ${missing}`}</Button>}{menu(shown.name, at)}</div>
           <Card className="px-3 py-3 sm:px-4">{naming && naming.from !== null ? nameForm : null}
             <QuoteLineRows key={shown.name} org={org} rows={rows} lines={lines} onChange={next => { if (next.length !== lines.length) setMissingOnly(null); onChange(next); }} markup={markup} currency={currency} sections={names} boq recordId={recordId} disabled={disabled}/>
             {!disabled && !missingOnly && <button type="button" className={`${textLink} mt-1`} onClick={() => onChange(addLine(lines, shown.name))}><Icon name="Plus" size={16}/>Add a line</button>}</Card>
+          {naming?.from === null && <Card className="mt-3">{nameForm}</Card>}<div className="mt-3">{adders}</div>
         </div>
-      </div>
-      {naming?.from === null && <Card>{nameForm}</Card>}{adders}{confirm}
+      </div>{confirm}
     </div>;
   }
 

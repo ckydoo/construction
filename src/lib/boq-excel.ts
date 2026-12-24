@@ -63,6 +63,8 @@ export async function fillBoqFile(data: ArrayBuffer, source: BoqSource, q: Quote
   await book.xlsx.load(data as any);
   const { fills, extra } = boqFills(source, q.lines);
   for (const f of fills) {
+    // A line nobody has priced stays blank, because a zero would read as an offer to do it free.
+    if (!f.rate) continue;
     const ws = book.worksheets[f.sheet]; if (!ws) continue;
     const row = ws.getRow(f.row);
     if (f.rateCol !== undefined) { const c = row.getCell(f.rateCol + 1); c.value = f.rate; if (!c.numFmt || c.numFmt === 'General') c.numFmt = MONEY; }
@@ -80,7 +82,7 @@ export async function fillBoqFile(data: ArrayBuffer, source: BoqSource, q: Quote
   summarySheet(book, q, extra, name);
   // Their totals are formulas over the cells just filled, so Excel must work them out again.
   book.calcProperties = { ...book.calcProperties, fullCalcOnLoad: true };
-  return { bytes: await book.xlsx.writeBuffer() as unknown as ArrayBuffer, filled: fills.length, extra: extra.length };
+  return { bytes: await book.xlsx.writeBuffer() as unknown as ArrayBuffer, filled: fills.filter(f => f.rate).length, extra: extra.length };
 }
 
 /** A clean BOQ for a quotation that did not start from a client's file. */
