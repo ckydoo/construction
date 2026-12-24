@@ -1,22 +1,23 @@
 'use client';
-import { taxEnabled } from '@/lib/tax-settings';
 import { statusLabel } from '@/lib/labels';
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
-import { date, pct, num } from '@/lib/format';
+import { date, dayMonth, num } from '@/lib/format';
 import { useDisplayMoney } from '@/components/DisplayCurrencyProvider';
-import { Card, CardHead, Button, Icon, Badge, StatusPill, Skeleton, Tabs, ProgressBar, EmptyState } from '@/components/ui';
+import { Card, CardHead, Button, Icon, Badge, StatusPill, Skeleton, ProgressBar, EmptyState } from '@/components/ui';
 import ResourceTable from '@/components/ResourceTable';
 import RecordDetail from '@/components/RecordDetail';
 import JobBudgetReview from '@/components/JobBudgetReview';
-import {jobResourceVisible,visibleJobSections} from '@/lib/job-sections';
+import ActionMenu, { type MenuAction } from '@/components/ActionMenu';
+import { JOB_SECTIONS, SITE_GROUPS, jobResourceVisible, visibleJobSections } from '@/lib/job-sections';
+import { jobAttention, jobHealth, type BudgetRow, type RecordSummary } from '@/lib/job-overview';
 import CloseProjectDrawer from '@/components/CloseProjectDrawer';
 import { RESOURCE_MAP } from '@/lib/resources';
-import { canWrite, canDelete, isExternal } from '@/lib/catalog';
-import { resourceFullyEnabled, moduleEnabled, visibleRefTargets, hrefVisible } from '@/lib/module-visibility';
+import { canRead, canWrite, canDelete, isExternal } from '@/lib/catalog';
+import { moduleEnabled, visibleRefTargets, hrefVisible } from '@/lib/module-visibility';
 import { portalDef } from '@/lib/portal';
 import RecordForm, { type RefOptions } from '@/components/RecordForm';
 import { useToast } from '@/components/Providers';
@@ -25,10 +26,23 @@ import { withoutIds } from '@/lib/activity-text';
 import { jobInvoiceDraft } from '@/lib/job-invoice';
 import { localDay } from '@/lib/quote-studio';
 
-export default function ProjectPage(){
+const FINANCE_RECORDS=['arInvoices','paymentApps','purchaseOrders','apBills','expenses','contracts'];
+
+export default function Page(){ return <Suspense fallback={<Skeleton className="h-96"/>}><ProjectPage/></Suspense>; }
+
+function Figure({label,value,sub,alert}:{label:string;value:string;sub?:string;alert?:boolean}){
+  return <Card className="p-4 sm:p-5"><p className="text-[13px] muted sm:text-sm">{label}</p><p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight text-ink-900 dark:text-white sm:text-[26px]">{value}</p>{sub&&<p className={`mt-1.5 text-[13px] ${alert?'font-medium text-red-700 dark:text-red-300':'muted'}`}>{sub}</p>}</Card>;
+}
+function Bar({label,value,tone}:{label:string;value:number;tone:string}){
+  return <div><div className="mb-2 flex items-center justify-between text-sm"><span className="muted">{label}</span><span className="font-semibold tabular-nums">{value}%</span></div>
+    <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-ink-700" role="progressbar" aria-label={label} aria-valuenow={Math.min(100,value)} aria-valuemin={0} aria-valuemax={100}><div className={`h-full rounded-full ${tone}`} style={{width:`${Math.min(100,value)}%`}}/></div></div>;
+}
+
+function ProjectPage(){
   const formatMoney=useDisplayMoney();
   const {org,id}=useParams<{org:string;id:string}>();
-  const [tab,setTab]=useState('overview');
+  const router=useRouter(), params=useSearchParams();
+  const [showAll,setShowAll]=useState(false), [detailsOpen,setDetailsOpen]=useState(false);
   const [closeOpen,setCloseOpen]=useState(false);
   const [form,setForm]=useState<'job'|'invoice'|null>(null);
   const [invoiceDraft,setInvoiceDraft]=useState<Record<string,unknown>|undefined>();
@@ -43,37 +57,31 @@ export default function ProjectPage(){
   const on=(id:string)=>jobResourceVisible(config,role,id);
   const mod=(id:string)=>moduleEnabled(config,id);
   const tabs=visibleJobSections(config,role);
-  useEffect(()=>{ if(meta&&!tabs.some(x=>x.id===tab)) setTab('overview'); },[meta,tab,tabs]);
+  // The open tab and list live in the address, so Back and Refresh keep the person's place.
+  const tab=tabs.find(x=>x.id===params.get('tab'))?.id||'overview';
+  const listParam=params.get('list')||'';
+  const list=JOB_SECTIONS.find(x=>x.id===tab)?.resources.includes(listParam)&&on(listParam)?listParam:null;
+  const go=(to:string,resource?:string)=>router.push(`/${org}/projects/${encodeURIComponent(id)}${to==='overview'?'':`?tab=${to}${resource?`&list=${resource}`:''}`}`,{scroll:false});
   const canEdit=canWrite(role,'projects'), canRemove=canDelete(role);
-  const snapshotRows: [string, any][] = ([
-    ['Original budget', t?.originalBudget, on('budgets')],
-    ['Committed', t?.committed, on('budgets')],
-    ['Actual to date', t?.actual, on('budgets')],
-    ['Forecast to complete', t?.forecast, on('budgets')],
-    ['Approved variations', t?.variations, on('changeOrders')],
-    [taxEnabled(config.tax) ? 'Net billed (excl. VAT)' : 'Net billed', t?.billedNet, on('arInvoices')],
-    ['Received (cleared receipts)', t?.received, on('payments')||on('arInvoices')],
-  ] as [string, any, boolean][]).filter(x=>x[2]).map(([l,v])=>[l,v]);
-  const showSnapshot=snapshotRows.length>0;
   const showWallet=mod('wallets')&&hrefVisible(data?.wallet?.href,config);
   const save=useMutation({
-    mutationFn:({kind,values}:{kind:'job'|'invoice'|'start';values:Record<string,any>})=>kind==='invoice'
+    mutationFn:({kind,values}:{kind:'job'|'invoice'|'start'|'reopen';values:Record<string,any>})=>kind==='invoice'
       ?apiSend(orgApi(org,'records/arInvoices'),'POST',values)
       :apiSend(orgApi(org,`records/projects/${id}`),'PATCH',values),
     onSuccess:async(r:any,{kind})=>{
       setForm(null);setFormErrors(undefined);
-      toast.push({tone:'success',title:kind==='invoice'?'Draft invoice created':kind==='start'?'Job started':'Job updated',description:kind==='invoice'?`${r?.row?.number||'The invoice'} is under Money. Open it to check and issue it.`:undefined});
-      if(kind==='invoice')setTab('money');
+      toast.push({tone:'success',title:kind==='invoice'?'Draft invoice created':kind==='start'?'Job started':kind==='reopen'?'Job reopened':'Job updated',description:kind==='invoice'?`${r?.row?.number||'The invoice'} is under Finances. Open it to check and issue it.`:undefined});
+      if(kind==='invoice')go('finances','arInvoices');
       await qc.invalidateQueries();
     },
     onError:(e:any,{kind})=>{
-      if(kind!=='start')setFormErrors(e.details&&typeof e.details==='object'?e.details:undefined);
+      if(kind==='job'||kind==='invoice')setFormErrors(e.details&&typeof e.details==='object'?e.details:undefined);
       const details=e.details&&typeof e.details==='object'?Object.values(e.details).filter((v):v is string=>typeof v==='string').join(' '):'';
       toast.push({tone:'error',title:kind==='invoice'?'Could not create the invoice':'Could not update the job',description:details||userMessage(e,'Please try again.')});
     },
   });
   const openForm=(kind:'job'|'invoice')=>{ setFormErrors(undefined); if(kind==='invoice')setInvoiceDraft(jobInvoiceDraft(p,g.arInvoices||[],localDay(),localDay(30))); setForm(kind); };
-  const refTargets=useMemo(()=>visibleRefTargets(RESOURCE_MAP.projects,config),[meta]);
+  const refTargets=useMemo(()=>visibleRefTargets(RESOURCE_MAP.projects,config).filter(target=>canRead(role,target)),[meta,role]);
   const refIds=useMemo(()=>{
     const out:Record<string,string[]>={};
     for(const target of refTargets){
@@ -92,70 +100,125 @@ export default function ProjectPage(){
   },enabled:Object.keys(refIds).length>0,staleTime:60_000});
   if(isLoading) return <div className="space-y-4"><Skeleton className="h-10 w-1/2"/><div className="grid gap-4 sm:grid-cols-4">{Array.from({length:4}).map((_,i)=><Skeleton key={i} className="h-28"/>)}</div><Skeleton className="h-96"/></div>;
   if(!p) return <Card><EmptyState icon="HardHat" title="Job not found" description="This job may have been deleted." action={<Link href={`/${org}/m/projects`}><Button variant="primary">Back to jobs</Button></Link>}/></Card>;
-  const margin=d?.margin ?? (Number(p.contractValue||0)-Number(p.costToDate||0));
-  const info:[string,any][]=[
-    ['Job code',p.code],
-    ...(on('clients')?[['Client',p.clientName||'—']] as [string,any][]:[]),
-    ['Contract form',p.contractFlavour],['Location',p.location],['Start date',date(p.startDate)],['Planned completion',date(p.endDate)],
-    ...(on('employees')?[['Job manager',p.managerName||'—']] as [string,any][]:[]),
-    ['Record currency',recordCur],['Reporting currency',cur],
-  ];
   const outside=isExternal(role); // clients and subcontractors never see the builder's costs
-  const kpis:[string,string][]=[
-    ['Contract value',formatMoney(d?.contractValue ?? p.contractValue,cur)],
-    ...(outside?[]:[['Cost to date',formatMoney(d?.costToDate ?? p.costToDate,cur)],
-    ['Contract less cost to date (not profit)',formatMoney(margin,cur)]] as [string,string][]),
+  const today=new Date().toISOString().slice(0,10);
+  const managerName=(refs?.employees||[]).find((o:any)=>o.value===p.manager)?.label||'';
+  const cost=data?.cost, owed=data?.owed, records:Record<string,RecordSummary>=data?.records||{};
+  const closed=p.status==='CLOSED', notStarted=['BID','PLANNING'].includes(p.status);
+  const health=jobHealth(p.progress,outside?undefined:cost?.actual,cost?.budget);
+  const info:[string,any][]=[
+    ...(on('clients')?[['Client',p.clientName||'—']] as [string,any][]:[]),
+    ...(on('employees')?[['Job manager',managerName||'—']] as [string,any][]:[]),
+    ['Location',p.location],['Type of job',p.type],['Contract form',p.contractFlavour],['Job reference',p.code],
+    ['Start date',p.startDate&&date(p.startDate)],['Planned completion',p.endDate&&date(p.endDate)],['Currency',recordCur===cur?cur:`${recordCur}, shown in ${cur}`],
   ];
-  const billedOn=on('arInvoices'), certifiedOn=on('paymentApps');
-  if(billedOn||certifiedOn){
-    const parts=[billedOn?formatMoney(t?.billed,cur):null,certifiedOn?formatMoney(t?.certified,cur):null].filter(Boolean) as string[];
-    kpis.push([billedOn&&certifiedOn?'Billed / certified':billedOn?'Billed':'Certified',parts.join(' / ')]);
-  }
-  return <div className="space-y-4">
-    <div><Link href={`/${org}/m/projects`} className="inline-flex items-center gap-1.5 text-xs font-medium muted hover:text-brand-600"><Icon name="ArrowLeft" size={13}/>All jobs</Link>
-      <div className="mt-2 flex flex-wrap items-start justify-between gap-3"><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:text-slate-400"><Icon name="HardHat" size={17}/></span>
-        <div><div className="flex flex-wrap items-center gap-2"><h1 className="heading">{p.name}</h1><StatusPill status={p.status}/>{p.health&&<Badge tone={p.health==='ON_TRACK'?'green':p.health==='AT_RISK'?'amber':'red'}>{statusLabel(p.health)}</Badge>}</div>
-        <p className="mt-1 text-xs muted">{[p.type,p.location,p.code].filter(Boolean).join(' · ')}</p></div></div>
-        <div className="flex flex-wrap gap-2">{canEdit&&['BID','PLANNING'].includes(p.status)&&<Button variant="primary" icon="Rocket" loading={save.isPending&&save.variables?.kind==='start'} onClick={()=>save.mutate({kind:'start',values:{status:'ACTIVE',...(p.startDate?{}:{startDate:localDay()})}})}>Start job</Button>}{on('arInvoices')&&canWrite(role,'arInvoices')&&p.status!=='CLOSED'&&<Button icon="FileText" onClick={()=>openForm('invoice')}>Create invoice</Button>}{canEdit&&p.status!=='CLOSED'&&<Button icon="Pencil" onClick={()=>openForm('job')}>Edit job</Button>}{on('tasks')&&canWrite(role,'tasks')&&<Link href={`/${org}/m/tasks?new=1&project=${encodeURIComponent(id)}`}><Button icon="Plus">Add task</Button></Link>}{on('rfis')&&canWrite(role,'rfis')&&<Link href={`/${org}/m/rfis?new=1&project=${encodeURIComponent(id)}`}><Button icon="Plus">New site query</Button></Link>}{canEdit&&p.status!=='CLOSED'&&<Button variant="outline" icon="Lock" onClick={()=>setCloseOpen(true)}>Close job…</Button>}</div></div>
-    </div>
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {kpis.map(([l,v])=><Card key={l} className="p-3.5"><p className="text-xs font-semibold uppercase tracking-wide muted">{l}</p><p className="mt-1.5 text-[18px] font-semibold tabular-nums tracking-tight">{v}</p></Card>)}
-    </div>
-    {!outside&&Number(d?.costNotIncluded)>0&&<p className="text-sm muted" data-testid="cost-note">Cost to date is a figure typed on this job or its budget. {formatMoney(d.costNotIncluded,cur)} of recorded bills, claims, time and repairs is not in it. Clear the typed figure to use the recorded costs.</p>}
-    <Card className="overflow-hidden"><div className="px-4 py-3"><div className="mb-2 flex items-center justify-between"><p className="text-sm font-semibold">Physical progress</p><span className="text-sm font-semibold text-brand-700 dark:text-brand-400">{pct(p.progress)}</span></div><ProgressBar value={p.progress}/></div>
-      <div className="grid gap-x-6 gap-y-3 border-t divider px-4 py-3 sm:grid-cols-2 lg:grid-cols-4">{info.map(([l,v])=><div key={l}><p className="text-xs font-semibold uppercase tracking-wide muted">{l}</p><p className="mt-1 truncate text-sm text-ink-800 dark:text-slate-200">{v||'—'}</p></div>)}</div></Card>
-    {p.status==='CLOSED'&&<Card className="border-slate-300 bg-slate-50 p-3.5 dark:border-ink-700 dark:bg-ink-950/50"><div className="flex flex-wrap items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:text-slate-300"><Icon name="Lock" size={15}/></span><div className="min-w-0 flex-1"><p className="text-sm font-semibold">Closed{p.closedOn?` on ${date(p.closedOn)}`:''}{p.closureType?` · ${({COMPLETION:'Successful completion',CANCELLATION:'Cancellation',ADMINISTRATIVE:'Administrative closure'} as any)[p.closureType]||p.closureType}`:''}</p>{p.closureNote&&<p className="mt-0.5 text-xs muted">{p.closureNote}</p>}</div><Link href={`/${org}/projects/${id}`} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-400">Reopen from the jobs list →</Link></div></Card>}
-    <Tabs tabs={tabs} active={tab} onChange={setTab}/>
-    {tab==='overview'&&<div className="grid gap-4 lg:grid-cols-2">
-      {showSnapshot&&<Card><CardHead title="Financial snapshot" subtitle={outside?'Issued invoices only · receipts count once cleared':'Issued invoices only (drafts excluded) · receipts count once cleared · cost matches job profitability'}/>
-        <div className="grid grid-cols-2 gap-2.5 p-4">{snapshotRows.map(([l,v])=><div key={l} className="rounded-md border divider bg-slate-50/60 p-3 dark:bg-ink-950/40"><p className="text-xs muted">{l}</p><p className="mt-1 text-sm font-semibold tabular-nums">{formatMoney(v,cur)}</p></div>)}</div></Card>}
-      {showWallet&&<Card><CardHead title="Client wallet funding" subtitle="Prepaid client funds set aside for this job" action={data?.wallet?.href&&<Link href={`/${org}${data.wallet.href}`} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-400">Open wallet →</Link>}/>
-        <div className="space-y-3 p-4"><div className="flex items-end justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider muted">Funded from wallet</p><p className="mt-1 text-2xl font-semibold tracking-tight">{formatMoney(t?.walletFunded,cur)}</p></div><Badge tone="green">{num(t?.walletFundingPct)}% of contract</Badge></div>
-          <ProgressBar value={t?.walletFundingPct||0} tone="green"/>
-          <div className="grid grid-cols-2 gap-3">{[['Contract value',formatMoney(t?.walletTarget||0,cur)],['Remaining to fund',formatMoney(t?.walletRemaining,cur)],['Client',data?.wallet?.clientName||'—'],['Wallet balance',data?.wallet?.balance!==null&&data?.wallet?.balance!==undefined?formatMoney(data.wallet.balance,data.wallet.currency):'—']].map(([l,v])=><div key={String(l)} className="rounded-md border divider bg-slate-50/60 p-3 dark:bg-ink-950/40"><p className="text-xs muted">{l}</p><p className="mt-0.5 truncate text-xs font-semibold tabular-nums">{v}</p></div>)}</div>
-          {(data?.wallet?.transactions||[]).length>0&&<div className="border-t divider pt-3"><p className="mb-2 text-xs font-semibold uppercase tracking-wider muted">Recent allocations</p><div className="space-y-1.5">{data.wallet.transactions.slice(0,3).map((x:any)=><div key={x.id} className="flex items-center gap-2 text-xs"><Badge tone={x.reversedAt?'slate':'blue'}>{x.reversedAt?'Reversed':'Allocated'}</Badge><span className="min-w-0 flex-1 truncate muted">{x.note||x.actorName}</span><span className="font-semibold tabular-nums">{formatMoney(Math.abs(x.amountBase ?? x.amount),cur)}</span></div>)}</div></div>}
-        </div></Card>}
-      {[on('tasks'),on('rfis'),on('punchLists'),on('incidents'),on('changeOrders'),on('documents')].some(Boolean)&&<Card><CardHead title="Delivery status" subtitle="Open and finished items on this job"/>
-        <div className="grid grid-cols-2 gap-2.5 p-4">{[['Tasks complete',`${t?.tasksComplete||0} / ${t?.tasksTotal||0}`,on('tasks')],['Open site queries',(g.rfis||[]).filter((x:any)=>x.status!=='CLOSED').length,on('rfis')],['Open snags',(g.punchLists||[]).filter((x:any)=>x.status!=='CLOSED').length,on('punchLists')],['Safety incidents',(g.incidents||[]).length,on('incidents')],['Variations',(g.changeOrders||[]).length,on('changeOrders')],['Documents',(g.documents||[]).length,on('documents')]].filter((x:any)=>x[2]).map(([l,v]:any)=><div key={String(l)} className="flex items-center justify-between rounded-lg border divider px-3 py-2.5"><span className="text-xs muted">{l}</span><span className="text-sm font-semibold tabular-nums">{v}</span></div>)}</div></Card>}
-      {p.scope&&<Card className="lg:col-span-2"><CardHead title="Scope of works"/><p className="p-4 text-sm leading-relaxed muted whitespace-pre-line">{withoutIds(p.scope)}</p></Card>}
-    </div>}
-    {tab==='work'&&<div className="space-y-4">
-      {data?.sourceDocument&&<Card className="p-4 space-y-2"><h2 className="font-semibold">Original quotation / BoQ</h2><Link className="text-sm underline" href={data.sourceDocument.href}>{data.sourceDocument.number} · {data.sourceDocument.title}</Link><p className="text-xs muted">These are the source document’s current lines, not a frozen baseline. The proposed cost below was carried over when the job was awarded.</p>{data.sourceDocument.items?.length>0&&<details><summary className="cursor-pointer text-sm">View work breakdown</summary><ul className="mt-2 divide-y divider">{data.sourceDocument.items.map((line:any,i:number)=><li key={i} className="py-2 text-sm"><p>{line.description}</p><p className="muted">{line.qty} {line.unit}</p></li>)}</ul></details>}</Card>}
+  const margin=d?.margin ?? (Number(d?.contractValue||0)-Number(d?.costToDate||0));
+  const canInvoice=on('arInvoices')&&canWrite(role,'arInvoices')&&!closed;
+  const canStart=canEdit&&notStarted;
+  const startJob=()=>save.mutate({kind:'start',values:{status:'ACTIVE',...(p.startDate?{}:{startDate:localDay()})}});
+  const mainAction=canStart?<Button variant="primary" icon="Rocket" loading={save.isPending&&save.variables?.kind==='start'} onClick={startJob}>Start job</Button>
+    :canInvoice?<Button variant="primary" icon="FileText" onClick={()=>openForm('invoice')}>Create invoice</Button>:null;
+  const actions:MenuAction[]=[
+    ...(canStart&&canInvoice?[{label:'Create invoice',icon:'FileText',onSelect:()=>openForm('invoice')}]:[]),
+    ...(on('tasks')&&canWrite(role,'tasks')&&!closed?[{label:'Add a task',icon:'CheckSquare',href:`/${org}/m/tasks?new=1&project=${encodeURIComponent(id)}`}]:[]),
+    ...(on('rfis')&&canWrite(role,'rfis')&&!closed?[{label:'Raise a site query',icon:'MessageCircleQuestion',href:`/${org}/m/rfis?new=1&project=${encodeURIComponent(id)}`}]:[]),
+    ...(canEdit&&!closed?[{label:'Edit job',icon:'Pencil',onSelect:()=>openForm('job')},{label:'Close job',icon:'Lock',onSelect:()=>setCloseOpen(true)}]:[]),
+    ...(canEdit&&closed?[{label:'Reopen job',icon:'RotateCcw',onSelect:()=>save.mutate({kind:'reopen',values:{status:'ACTIVE'}})}]:[]),
+  ];
+  const attention=closed?[]:jobAttention({grouped:g,role,currency:recordCur,today,format:(n,c)=>formatMoney(n,c),day:dayMonth});
+  const overdue=owed?.daysOverdue>0?`${owed.daysOverdue} day${owed.daysOverdue===1?'':'s'} overdue`:'';
+  const contractFigure=role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={formatMoney(d?.contractValue,cur)} sub={on('arInvoices')?`${formatMoney(t?.billed,cur)} invoiced so far`:undefined}/>;
+  const owedFigure=owed&&<Figure label={outside?'Still to pay':'Outstanding'} value={formatMoney(owed.outstanding,cur)} sub={overdue||(owed.outstanding>0?'None of it is overdue':'Nothing is owed')} alert={!!overdue}/>;
+  const costNote=!outside&&Number(d?.costNotIncluded)>0&&<p className="text-sm muted" data-testid="cost-note">Cost to date is a figure typed on this job or its budget. {formatMoney(d.costNotIncluded,cur)} of recorded bills, claims, time and repairs is not in it. Clear the typed figure to use the recorded costs.</p>;
+  const lines:BudgetRow[]=cost?.lines||[];
+  const row=(resource:string)=>{ const x=records[resource]; if(!on(resource)) return null; const def=RESOURCE_MAP[resource];
+    return <button key={resource} type="button" onClick={()=>go(tab,resource)} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50 dark:hover:bg-ink-800/60 sm:px-5">
+      <Icon name={def.icon} size={18} className="shrink-0 muted"/>
+      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink-900 dark:text-white">{def.label}</span><span className="block text-[13px] muted">{x?.count?`${num(x.count)} ${x.count===1?'record':'records'}`:'None yet'}</span></span>
+      {x?.note&&<Badge tone={x.urgent?'red':'amber'}>{x.note}</Badge>}
+      {tab==='finances'&&x?.total!=null&&x.count>0&&<span className="shrink-0 text-sm font-semibold tabular-nums">{formatMoney(x.total,cur)}</span>}
+      <Icon name="ChevronRight" size={16} className="shrink-0 muted"/>
+    </button>; };
+  const group=(label:string,resources:string[])=>resources.some(on)&&<section key={label}><h2 className="mb-2.5 text-[17px] font-semibold text-ink-900 dark:text-white">{label}</h2><Card className="divide-y divider overflow-hidden">{resources.map(row)}</Card></section>;
+  const section=tabs.find(x=>x.id===tab);
 
-      {on('budgets')&&<JobBudgetReview key={id} org={org} project={p} meta={meta} budgets={g.budgets||[]} onSaved={()=>refetch()}/>}
-      {!on('budgets')&&!outside&&<p className="text-sm muted">Manage the work below. Detailed budgeting is not enabled for your access; you can still use this job.</p>}
-      {['tasks','budgets','changeOrders'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}
+  return <div className="space-y-6">
+    <div><Link href={`/${org}/m/projects`} className="inline-flex min-h-8 items-center gap-1.5 text-sm muted hover:text-ink-900 dark:hover:text-white"><Icon name="ArrowLeft" size={15}/>All jobs</Link>
+      <div className="mt-1 flex items-start justify-between gap-3"><div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2.5"><h1 className="page-title">{p.name}</h1><StatusPill status={p.status}/>{!closed&&['AT_RISK','DELAYED'].includes(p.health)&&<Badge tone={p.health==='AT_RISK'?'amber':'red'}>{statusLabel(p.health)}</Badge>}</div>
+        <p className="mt-1.5 text-sm muted">{[on('clients')&&p.clientName,p.location,p.endDate&&`due ${dayMonth(p.endDate)}`,managerName&&`managed by ${managerName}`].filter(Boolean).join(' · ')||p.number}</p></div>
+        <div className="flex shrink-0 gap-2">{mainAction&&<span className={actions.length?'hidden sm:inline-flex':'inline-flex'}>{mainAction}</span>}<ActionMenu label="More job actions" title={p.name} items={actions} testId="job-menu"/></div></div>
+      {mainAction&&actions.length>0&&<div className="mt-4 sm:hidden [&>button]:w-full">{mainAction}</div>}
+    </div>
+    <nav aria-label="Job sections" className="area-tabs flex gap-x-5 overflow-x-auto sm:gap-x-7">
+      {tabs.map(x=><button key={x.id} type="button" aria-current={x.id===tab?'page':undefined} onClick={()=>go(x.id)} className={`flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 text-sm transition ${x.id===tab?'border-brand-500 font-semibold text-ink-900 dark:text-white':'border-transparent font-medium muted hover:text-ink-900 dark:hover:text-white'}`}>{x.label}</button>)}
+    </nav>
+    {closed&&<Card className="flex items-center gap-3 p-4"><Icon name="Lock" size={18} className="shrink-0 muted"/><div className="min-w-0"><p className="text-sm font-semibold">Closed{p.closedOn?` on ${date(p.closedOn)}`:''}{p.closureType?` · ${({COMPLETION:'Successful completion',CANCELLATION:'Cancellation',ADMINISTRATIVE:'Administrative closure'} as any)[p.closureType]||p.closureType}`:''}</p>{p.closureNote&&<p className="mt-0.5 text-[13px] muted">{p.closureNote}</p>}</div></Card>}
+
+    {tab==='overview'&&<>
+      <Card className="p-4 sm:p-5"><p className="text-[15px] font-semibold text-ink-900 dark:text-white" data-testid="job-health">{health.text}</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 sm:gap-10"><Bar label="Work done" value={health.done} tone="bg-ink-900 dark:bg-slate-200"/>{health.used!==null&&<Bar label="Budget used" value={health.used} tone={health.tone==='over'?'bg-red-600':'bg-brand-500'}/>}</div>
+      </Card>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
+        {contractFigure}
+        {!outside&&<Figure label="Cost to date" value={formatMoney(d?.costToDate,cur)} sub={cost?.budget>0?(cost.actual>cost.budget?`${formatMoney(cost.actual-cost.budget,cur)} over the budget`:`${formatMoney(cost.budget-cost.actual,cur)} left in the budget`):'No budget set'} alert={cost?.budget>0&&cost.actual>cost.budget}/>}
+        {!outside&&cost?.committed>0&&<Figure label="Ordered, not yet billed" value={formatMoney(cost.committed,cur)} sub="Placed with suppliers"/>}
+        {owedFigure}
+      </div>
+      {costNote}
+      {attention.length>0&&<section><h2 className="mb-3 text-[17px] font-semibold text-ink-900 dark:text-white">Needs your attention</h2><Card className="divide-y divider overflow-hidden">
+        {(showAll?attention:attention.slice(0,3)).map(a=><div key={a.key} className="flex items-center gap-4 px-4 py-3 sm:px-5"><Icon name={a.icon} size={19} className="hidden shrink-0 muted sm:block"/><div className="min-w-0 flex-1"><p className="text-sm font-semibold text-ink-900 dark:text-white">{a.title}</p>{a.detail&&<p className="mt-0.5 text-[13px] muted">{a.detail}</p>}</div><Link href={`/${org}${a.href}`} className="btn-outline btn-md shrink-0">{a.button}</Link></div>)}
+        {attention.length>3&&<button type="button" className="min-h-11 w-full px-5 py-2.5 text-left text-[13px] font-semibold text-ink-900 hover:bg-slate-50 dark:text-white dark:hover:bg-ink-800/60" onClick={()=>setShowAll(v=>!v)}>{showAll?'Show fewer':`See all ${attention.length}`}</button>}
+      </Card></section>}
+      <details className="card overflow-hidden" open={detailsOpen} onToggle={e=>setDetailsOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer px-4 py-4 text-sm font-semibold sm:px-5">Job details <span className="ml-1 font-normal muted">Dates, contract, manager and scope</span></summary>
+        {detailsOpen&&<div className="space-y-5 border-t divider p-4 sm:p-5">
+          <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">{info.map(([l,v])=><div key={l}><dt className="text-[13px] muted">{l}</dt><dd className="mt-0.5 text-sm text-ink-900 dark:text-slate-100">{v||'—'}</dd></div>)}</dl>
+          {p.scope&&<div><p className="text-[13px] muted">Scope of works</p><p className="mt-1 whitespace-pre-line text-sm leading-relaxed">{withoutIds(p.scope)}</p></div>}
+          <RecordDetail org={org} def={portalDef(RESOURCE_MAP.projects,role)} row={p} open={false} inline onClose={()=>{}} refs={refs||{}} canEdit={canEdit} canRemove={canRemove}/>
+        </div>}
+      </details>
+    </>}
+
+    {list&&<div className="space-y-4"><button type="button" onClick={()=>go(tab)} className="inline-flex min-h-8 items-center gap-1.5 text-sm muted hover:text-ink-900 dark:hover:text-white"><Icon name="ArrowLeft" size={15}/>{section?.label}</button><ResourceTable key={list} org={org} resource={list} embedded fixedProjectId={id}/></div>}
+
+    {!list&&tab==='work'&&<div className="space-y-8">
+      {['tasks','changeOrders'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}
+      {data?.sourceDocument&&<Card className="p-4 sm:p-5"><h2 className="text-sm font-semibold">Original quotation</h2><Link className="mt-1 inline-block text-sm underline" href={data.sourceDocument.href}>{data.sourceDocument.number} · {data.sourceDocument.title}</Link><p className="mt-1 text-[13px] muted">These are the quotation’s current lines. They change if the quotation is edited.</p>{data.sourceDocument.items?.length>0&&<details className="mt-3"><summary className="cursor-pointer text-sm font-medium">View the lines</summary><ul className="mt-2 divide-y divider">{data.sourceDocument.items.map((line:any,i:number)=><li key={i} className="flex justify-between gap-4 py-2 text-sm"><span>{line.description}</span><span className="shrink-0 muted">{line.qty} {line.unit}</span></li>)}</ul></details>}</Card>}
     </div>}
-    {tab==='documents'&&on('documents')&&<div className="space-y-4">
-      <Card className="p-4 space-y-2"><h2 className="font-semibold">Files for this job</h2><p className="text-sm muted">Keep BoQs, drawings, signed contracts and approval evidence together. Open a document to see its attachments and revisions.</p><Link className="btn-primary inline-flex" href={`/${org}/library?project=${encodeURIComponent(id)}`}>Open job document vault</Link></Card>
-      <ResourceTable org={org} resource="documents" embedded fixedProjectId={id}/>
+
+    {!list&&tab==='finances'&&<div className="space-y-8">
+      <div className="space-y-4"><div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
+        {role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={formatMoney(d?.contractValue,cur)} sub={on('changeOrders')&&t?.variations?`plus ${formatMoney(t.variations,cur)} in approved variations`:undefined}/>}
+        {on('arInvoices')&&<Figure label="Invoiced" value={formatMoney(t?.billed,cur)} sub={`${formatMoney(t?.receivedFromInvoices,cur)} paid`}/>}
+        {owedFigure}
+        {!outside&&<Figure label="Contract less cost to date" value={formatMoney(margin,cur)} sub="Not profit: more cost may still come"/>}
+      </div>{costNote}</div>
+      {!outside&&cost&&(cost.budget>0||cost.actual>0)&&<section><div className="mb-2.5 flex items-center justify-between gap-3"><h2 className="text-[17px] font-semibold text-ink-900 dark:text-white">Costs against budget</h2>{on('budgets')&&<Button size="sm" onClick={()=>go('finances','budgets')}>{canWrite(role,'budgets')?'Change the budget':'Open the budget'}</Button>}</div>
+        <Card className="overflow-x-auto"><table className="w-full min-w-[560px]"><thead><tr className="border-b divider"><th className="list-th text-left">Cost</th><th className="list-th text-right">Budget</th><th className="list-th text-right">Cost to date</th><th className="list-th text-right">Remaining</th><th className="list-th text-right">Used</th></tr></thead>
+          <tbody className="divide-y divider">
+            {lines.map(l=><tr key={l.key}><td className="list-td">{l.name}</td><td className="list-td text-right tabular-nums">{formatMoney(l.budget,cur)}</td>{l.cost===null?<td className="list-td text-right muted" colSpan={3}>Not split by line</td>:<><td className="list-td text-right tabular-nums">{formatMoney(l.cost,cur)}</td><td className={`list-td text-right tabular-nums ${l.cost>l.budget?'font-medium !text-red-700 dark:!text-red-300':''}`}>{formatMoney(l.budget-l.cost,cur)}</td><td className="list-td text-right tabular-nums">{l.budget?`${Math.round(l.cost/l.budget*100)}%`:'—'}</td></>}</tr>)}
+            <tr className="font-semibold"><td className="list-td">Total</td><td className="list-td text-right tabular-nums">{cost.budget>0?formatMoney(cost.budget,cur):'—'}</td><td className="list-td text-right tabular-nums">{formatMoney(cost.actual,cur)}</td><td className={`list-td text-right tabular-nums ${cost.budget>0&&cost.actual>cost.budget?'!text-red-700 dark:!text-red-300':''}`}>{cost.budget>0?formatMoney(cost.budget-cost.actual,cur):'—'}</td><td className="list-td text-right tabular-nums">{cost.budget>0?`${Math.round(cost.actual/cost.budget*100)}%`:'—'}</td></tr>
+          </tbody></table></Card>
+        {(cost.source==='transactions'&&cost.categories?.length>0||cost.forecast>0)&&<p className="mt-2.5 text-[13px] muted">{[cost.source==='transactions'&&cost.categories?.length>0&&`Made up of ${cost.categories.map((c:any)=>`${c.label.toLowerCase()} ${formatMoney(c.value,cur)}`).join(', ')}.`,cost.forecast>0&&`Expected cost still to come: ${formatMoney(cost.forecast,cur)}.`].filter(Boolean).join(' ')}</p>}
+      </section>}
+      {on('budgets')&&!closed&&!(g.budgets||[]).length&&!(Number(p.budget)>0)&&<JobBudgetReview key={id} org={org} project={p} meta={meta} budgets={g.budgets||[]} onSaved={()=>refetch()}/>}
+      {group('Records for this job',FINANCE_RECORDS)}
+      {showWallet&&<Card><CardHead title="Client wallet" subtitle="Money the client paid in advance and set aside for this job" action={data?.wallet?.href&&<Link href={`/${org}${data.wallet.href}`} className="btn-outline btn-sm">Open wallet</Link>}/>
+        <div className="space-y-3 p-4 sm:p-5"><div className="flex items-end justify-between gap-3"><p className="text-2xl font-semibold tracking-tight">{formatMoney(t?.walletFunded,cur)}</p><Badge tone="green">{num(t?.walletFundingPct)}% of contract</Badge></div>
+          <ProgressBar value={t?.walletFundingPct||0} tone="green"/>
+          <p className="text-[13px] muted">{formatMoney(t?.walletRemaining,cur)} still to set aside{data?.wallet?.balance!=null?`. The wallet holds ${formatMoney(data.wallet.balance,data.wallet.currency)}.`:'.'}</p>
+          {(data?.wallet?.transactions||[]).length>0&&<div className="divide-y divider border-t divider">{data.wallet.transactions.slice(0,3).map((x:any)=><div key={x.id} className="flex items-center gap-2 py-2 text-[13px]"><Badge tone={x.reversedAt?'slate':'blue'}>{x.reversedAt?'Reversed':'Set aside'}</Badge><span className="min-w-0 flex-1 truncate muted">{x.note||x.actorName}</span><span className="font-semibold tabular-nums">{formatMoney(Math.abs(x.amountBase ?? x.amount),cur)}</span></div>)}</div>}
+        </div></Card>}
     </div>}
-    {tab==='approvals'&&<div className="space-y-4"><Card className="p-4 text-sm muted">Track only the permits and inspections this job requires. An internal approval is not council approval. Record the authority, reference and conditions, and attach the issued evidence to the permit record.</Card>{['permits','inspections','punchLists','rfis','submittals'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}</div>}
-    {tab==='money'&&<div className="space-y-4">{['arInvoices','paymentApps','purchaseOrders','apBills','expenses','contracts'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}</div>}
-    {tab==='site'&&<div className="space-y-4">{['dailyLogs','meetings','incidents','toolboxTalks'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}</div>}
-    {tab==='team'&&<div className="space-y-4">{['timesheets','crews','equipment'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}</div>}
-    {tab==='record'&&<RecordDetail org={org} def={portalDef(RESOURCE_MAP.projects,role)} row={p} open={false} inline onClose={()=>{}}
-      refs={refs||{}} canEdit={canEdit} canRemove={canRemove}/>}
+
+    {!list&&tab==='site'&&<div className="space-y-7">{SITE_GROUPS.map(x=>group(x.label,x.resources))}</div>}
+
+    {!list&&tab==='files'&&<div className="space-y-8">
+      {on('documents')&&<div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm muted">Drawings, signed contracts and photos for this job.</p><Link className="btn-primary btn-md" href={`/${org}/library?project=${encodeURIComponent(id)}`}><Icon name="FolderOpen" size={16}/>Open job files</Link></div>}
+      {['documents','submittals'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}
+    </div>}
+
     {canEdit&&<RecordForm def={RESOURCE_MAP.projects} open={form==='job'} onClose={()=>setForm(null)} initial={p} refs={refs||{}} org={org}
       submitting={save.isPending} serverErrors={formErrors} onSubmit={values=>save.mutate({kind:'job',values})}/>}
     {canWrite(role,'arInvoices')&&<RecordForm def={RESOURCE_MAP.arInvoices} open={form==='invoice'} onClose={()=>setForm(null)} refs={refs||{}} org={org} defaultProjectId={id} prefill={invoiceDraft}

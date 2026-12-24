@@ -3,16 +3,21 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
 import Link from 'next/link';
-import {mobileSummaryColumns} from '@/lib/mobile-record-summary';
-import { RESOURCE_MAP, type ResourceDef, toneFor } from '@/lib/resources';
-import { canRead, canWrite, canDelete } from '@/lib/catalog';
+import { createPortal } from 'react-dom';
+import { RESOURCE_MAP, type ResourceDef } from '@/lib/resources';
+import { columnChoices, columnLabel, firstColumnLabel, hasTotals, isLate, listColumns, listViews, numberFirst, outstandingOf, shownStatus, type ListColumn, type ListSummary } from '@/lib/list-views';
+import { emailState } from '@/lib/document-email';
+import ActionMenu, { type MenuAction } from './ActionMenu';
+import { AREA_ACTIONS } from './AreaTabs';
+import LinkedNext, { nextStep } from './LinkedNext';
+import { canRead, canWrite, canDelete, canCapability } from '@/lib/catalog';
 import { resourceFullyEnabled, visibleRefTargets, visibleColumns, visibleFields } from '@/lib/module-visibility';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { statusLabel } from '@/lib/labels';
-import { money as baseMoney, num, date, ago } from '@/lib/format';
+import { money as baseMoney, num, dayMonth } from '@/lib/format';
 import { useDisplayMoney } from './DisplayCurrencyProvider';
-import { Button, Icon, Badge, StatusPill, Skeleton, TableSkeleton, EmptyState, Card, ConfirmDialog, ProgressBar } from './ui';
+import { Button, Icon, Badge, StatusPill, Skeleton, EmptyState, Card, ConfirmDialog, ProgressBar } from './ui';
 import { useToast } from './Providers';
 import { portalDef } from '@/lib/portal';
 import RecordForm, { type RefOptions } from './RecordForm';
@@ -21,30 +26,38 @@ import ConvertFlow from './ConvertFlow';
 import { CONVERTIBLE_RESOURCE_IDS } from '@/lib/conversion-chain';
 import SearchSelect from './SearchSelect';
 import ReceiptAllocationForm from './ReceiptAllocationForm';
-import { allowedStatusOptions } from '@/lib/workflow';
+import { allowedStatusOptions, allowedWorkflowActions, workflowRule } from '@/lib/workflow';
 import { useRouter } from 'next/navigation';
 import { usePlatformPublic } from '@/lib/use-platform-public';
 
 type ListData = { rows:any[]; total:number; page:number; pages:number; pageSize:number };
 const PAGE_SIZE=25;
+const isoToday=()=>new Date().toISOString().slice(0,10);
+const refLabel=(def:ResourceDef,key:string,row:any,refs:RefOptions)=>{
+  if(key==='vendorId'&&!row[key]&&row.supplierName) return String(row.supplierName);
+  const f=def.fields.find(x=>x.key===key);
+  return f?.type==='ref'?(refs[f.ref||'']||[]).find(o=>o.value===row[key])?.label||'':String(row[key]??'');
+};
 
 function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row:any;refs:RefOptions;org:string;refsLoading?:boolean}){
   const formatMoney=useDisplayMoney();
   const f=def.fields.find(x=>x.key===col);
-  const v=row[col];
+  const v=col==='outstanding'&&def.id==='arInvoices'?outstandingOf(row):row[col];
   if(col==='number') return <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-ink-600 dark:bg-ink-800 dark:text-slate-300">{v||'—'}</span>;
   // A bill can name a supplier who is not in the supplier list yet.
   if(!v&&col==='vendorId'&&row.supplierName) return <span className="block max-w-[170px] truncate" title={String(row.supplierName)}>{row.supplierName}</span>;
   if(v===null||v===undefined||v==='') return <span className="muted">—</span>;
-  if(col==='status') return <StatusPill status={v}/>;
+  if(col==='status') return <span className="inline-flex flex-wrap gap-1.5"><StatusPill status={shownStatus(def.id,row,isoToday())}/>{def.id==='projects'&&row.health&&!['ON_TRACK','ON_HOLD'].includes(row.health)&&!['CLOSED','COMPLETED'].includes(row.status)&&<Badge tone={row.health==='AT_RISK'?'amber':'red'}>{statusLabel(row.health)}</Badge>}</span>;
+  if(col==='outstanding') return <span className="tabular-nums">{formatMoney(v,row.currency||'USD')}</span>;
+  if(col==='direction') return <span>{v==='RECEIPT'?'Money in':v==='PAYMENT'?'Money out':statusLabel(v)}</span>;
   if(!f){
     if(col===def.titleKey) return <span className="block max-w-[190px] truncate font-medium text-ink-900 dark:text-white" title={String(v)}>{v}</span>;
     return <span className="block max-w-[200px] truncate">{String(v)}</span>;
   }
-  if(f.type==='currency') return <span className="font-medium tabular-nums" title={`Original amount: ${baseMoney(v,row.currency||'USD')}`}>{formatMoney(v,row.currency||'USD')}</span>;
+  if(f.type==='currency') return <span className={`tabular-nums ${row.status==='VOID'?'muted line-through':''}`} title={`Original amount: ${baseMoney(v,row.currency||'USD')}`}>{formatMoney(v,row.currency||'USD')}</span>;
   if(f.type==='number') return <span className="tabular-nums">{num(v)}</span>;
   if(f.type==='percent') return <div className="flex min-w-[90px] items-center justify-end gap-2"><span className="w-8 text-right text-xs tabular-nums">{Math.round(Number(v)||0)}%</span><div className="w-12"><ProgressBar value={v}/></div></div>;
-  if(f.type==='date') return <span className="tabular-nums">{date(v)}</span>;
+  if(f.type==='date'){ const late=!hasTotals(def.id)&&isLate(def.id,row,isoToday())&&['deliveryDate','plannedEnd'].includes(col); return <span className={`whitespace-nowrap ${late?'font-medium text-red-700 dark:text-red-300':''}`}>{dayMonth(v)}{late&&<span className="block text-xs">Overdue</span>}</span>; }
   if(f.type==='boolean') return v?<Badge tone="green">Yes</Badge>:<Badge tone="slate">No</Badge>;
   if(f.type==='tags') return <div className="flex gap-1">{(Array.isArray(v)?v:[v]).slice(0,2).map((t:string)=><Badge key={t} tone="blue">{t}</Badge>)}</div>;
   if(f.type==='ref'){
@@ -52,8 +65,10 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
     // While the row-scoped label lookups are in flight, render a placeholder
     // instead of raw truncated ids (important on slow 3G/4G links).
     if(!label && refsLoading) return <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-slate-200 align-middle dark:bg-ink-700" aria-label="Loading…" title="Loading…"/>;
-    if(f.key==='projectId') return <Link href={`/${org}/projects/${encodeURIComponent(String(v))}`} onClick={e=>e.stopPropagation()} title={label} className="block max-w-[140px] truncate text-brand-700 hover:underline dark:text-brand-300">{label||String(v).slice(-8)}</Link>;
-    return <span title={label} className="block max-w-[140px] truncate text-ink-600 dark:text-slate-300">{label||String(v).slice(-8)}</span>;
+    // A record can name something this person may not open. Never show its internal id.
+    if(!label) return <span className="muted">Not available</span>;
+    if(f.key==='projectId') return <Link href={`/${org}/projects/${encodeURIComponent(String(v))}`} onClick={e=>e.stopPropagation()} title={label} className="block max-w-[220px] truncate hover:underline">{label}</Link>;
+    return <span title={label} className="block max-w-[220px] truncate">{label}</span>;
   }
   if(f.key==='health') return <Badge tone={v==='ON_TRACK'?'green':v==='AT_RISK'?'amber':'red'}>{statusLabel(v)}</Badge>;
   if(f.type==='textarea') return <span className="block max-w-[210px] truncate muted">{String(v)}</span>;
@@ -64,16 +79,25 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
 export default function ResourceTable({org,resource,embedded=false,fixedProjectId,initialOpenId,initialNew=false,initialSend=false,initialProjectId}:{
   org:string; resource:string; embedded?:boolean; fixedProjectId?:string; initialOpenId?:string|null; initialNew?:boolean; initialSend?:boolean; initialProjectId?:string;
 }){
+  const formatMoney=useDisplayMoney();
   const qc=useQueryClient(); const toast=useToast(); const router=useRouter(); const {demo}=usePlatformPublic();
   const [page,setPage]=useState(1), [qInput,setQInput]=useState(''), [q,setQ]=useState('');
-  const [status,setStatus]=useState('ALL'), [projectFilter,setProjectFilter]=useState(fixedProjectId||'ALL');
+  const [status,setStatus]=useState('ALL'), [projectFilter,setProjectFilter]=useState(fixedProjectId||(!initialNew&&initialProjectId)||'ALL');
   const [sort,setSort]=useState(''), [dir,setDir]=useState<'asc'|'desc'>('desc');
   const [selected,setSelected]=useState<Set<string>>(new Set());
   const [formOpen,setFormOpen]=useState(false), [editing,setEditing]=useState<any>(null), [detailRow,setDetailRow]=useState<any>(null);
   const [confirm,setConfirm]=useState<{ids:string[];label:string}|null>(null);
   const [convertRow,setConvertRow]=useState<any>(null);
   const [receiptOpen,setReceiptOpen]=useState(false);
-  const [mobileTable,setMobileTable]=useState(false);
+  const [view,setView]=useState('all'), [filterOpen,setFilterOpen]=useState(false), [selecting,setSelecting]=useState(false);
+  const [sendId,setSendId]=useState<string|null>(null), [nextRow,setNextRow]=useState<any>(null), [receiptFor,setReceiptFor]=useState<any>(null);
+  const [startWith,setStartWith]=useState<Record<string,unknown>|undefined>();
+  const [slot,setSlot]=useState<HTMLElement|null>(null);
+  const [extraCols,setExtraCols]=useState<string[]>([]);
+  const colsKey=`myla:columns:${org}:${resource}`;
+  useEffect(()=>{ setSlot(embedded?null:document.getElementById(AREA_ACTIONS)); setView('all'); setSelecting(false);
+    try{ const saved=JSON.parse(localStorage.getItem(colsKey)||'[]'); setExtraCols(Array.isArray(saved)?saved.map(String):[]); }catch{ setExtraCols([]); }
+  },[resource,embedded,colsKey]);
   const [serverErrors,setServerErrors]=useState<Record<string,string>|undefined>();
 
   const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
@@ -83,8 +107,8 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const canEdit=canWrite(role,resource), canRemove=canDelete(role);
   const enabled=!meta||resourceFullyEnabled(config,resource);
   const quoteStudio=resource==='estimates';
-  const newLabel=quoteStudio?'Open Quote Studio':`New ${def.singular}`;
-  const openNewRecord=()=>{ setServerErrors(undefined); if(quoteStudio) router.push(`/${org}/quotes/new`); else { setEditing(null); setFormOpen(true); } };
+  const newLabel=quoteStudio?'Open Quote Studio':`New ${def?.singular.toLowerCase()}`;
+  const openNewRecord=(start?:Record<string,unknown>)=>{ setServerErrors(undefined); setStartWith(start); if(quoteStudio) router.push(`/${org}/quotes/new`); else { setEditing(null); setFormOpen(true); } };
   const openEditRecord=(row:any)=>{ setServerErrors(undefined); if(quoteStudio) router.push(`/${org}/quotes/${encodeURIComponent(row.id)}/edit`); else { setEditing(row); setFormOpen(true); } };
   const refTargets=useMemo(()=>visibleRefTargets(def||({fields:[],columns:[]} as any),config).filter(r=>canRead(role,r)),[def,meta,role]);
   const {data:refs,isLoading:refsInitLoading}=useQuery<RefOptions>({ queryKey:['refs',org,resource], queryFn:async()=>{
@@ -92,11 +116,14 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     return Object.fromEntries(entries);
   }, enabled:!!def&&!!meta, staleTime:60_000 });
   useEffect(()=>{const t=setTimeout(()=>{setQ(qInput);setPage(1);},280);return()=>clearTimeout(t);},[qInput]);
-  useEffect(()=>{setSelected(new Set());},[resource,page,q,status,projectFilter]);
+  useEffect(()=>{setSelected(new Set());},[resource,page,q,status,projectFilter,view]);
 
-  const listKey=['records',org,resource,{page,q,status,projectId:projectFilter,sort,dir}];
-  const url=orgApi(org,`records/${resource}?${new URLSearchParams({page:String(page),pageSize:String(PAGE_SIZE),q,status,projectId:projectFilter,sort,dir}).toString()}`);
+  const listKey=['records',org,resource,{page,q,view,status,projectId:projectFilter,sort,dir}];
+  const url=orgApi(org,`records/${resource}?${new URLSearchParams({page:String(page),pageSize:String(PAGE_SIZE),q,view:view==='all'?'':view,status,projectId:projectFilter,sort,dir}).toString()}`);
   const {data,error:listError,isLoading,isFetching,refetch}=useQuery<ListData>({queryKey:listKey,queryFn:()=>apiGet(url),enabled:!!def&&enabled,placeholderData:(p:any)=>p});
+  const views=def?listViews(resource):[];
+  const {data:summary}=useQuery<ListSummary>({queryKey:['records',org,resource,'summary',{q,status,projectId:projectFilter}],enabled:!!def&&enabled&&(views.length>0||hasTotals(resource)),placeholderData:(p:any)=>p,
+    queryFn:()=>apiGet(orgApi(org,`records/${resource}?mode=summary&${new URLSearchParams({q,status,projectId:projectFilter}).toString()}`))});
   const rows=data?.rows||[];
   // Resolve labels for the IDs actually on screen. This keeps large linked
   // registers accurate without loading every option into the browser.
@@ -188,123 +215,155 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   if(!def) return <Card><EmptyState title="This page isn’t available" description="The link may be out of date. Go back to your dashboard and choose a section from there."/></Card>;
   if(meta&&!enabled) return <Card><EmptyState icon="Lock" title="This section is switched off" description={`${def.label} is not part of your current workspace. An owner or admin can switch it on in Settings → Sections.`} action={<Link href={`/${org}/settings`}><Button variant="primary" icon="Settings">Open settings</Button></Link>}/></Card>;
 
-  const cols=visibleColumns(def,config);
-  const numericCols=new Set(cols.filter(c=>{const f=def.fields.find(x=>x.key===c);return f&&['currency','number','percent'].includes(f.type);}));
+  const shown=visibleFields(def,config);
+  const cols=listColumns(def,shown,visibleColumns(def,config),{hideJob:!!fixedProjectId,extra:extraCols});
+  const typeOf=(c:string)=>c==='outstanding'?'currency':def.fields.find(x=>x.key===c)?.type;
+  const numericCols=new Set(cols.map(c=>c.key).filter(c=>['currency','number','percent'].includes(typeOf(c)||'')));
   const allSelected=rows.length>0&&rows.every(r=>selected.has(r.id));
   const toggleAll=()=>setSelected(s=>{const n=new Set(s);if(allSelected)rows.forEach(r=>n.delete(r.id));else rows.forEach(r=>n.add(r.id));return n;});
   const toggleOne=(id:string)=>setSelected(s=>{const n=new Set(s);n.has(id)?n.delete(id):n.add(id);return n;});
-  const csvHref=orgApi(org,`records/${resource}?mode=csv&${new URLSearchParams({q,status,projectId:projectFilter}).toString()}`);
-  const itemCsvHref=orgApi(org,`records/${resource}?mode=csv-items&${new URLSearchParams({q,status,projectId:projectFilter}).toString()}`);
+  const csvHref=orgApi(org,`records/${resource}?mode=csv&${new URLSearchParams({q,view:view==='all'?'':view,status,projectId:projectFilter}).toString()}`);
+  const itemCsvHref=orgApi(org,`records/${resource}?mode=csv-items&${new URLSearchParams({q,view:view==='all'?'':view,status,projectId:projectFilter}).toString()}`);
   const projectOpts=mergedRefs.projects||[];
   const openRow=(r:any)=>{
     if(resource==='projects'){router.push(`/${org}/projects/${encodeURIComponent(r.id)}`);return;}
     setDetailRow(r);
   };
 
-  return <div className={embedded?'':'space-y-4'}>
-    {!embedded&&<div className="flex flex-wrap items-start justify-between gap-3">
-      <div><div className="flex items-center gap-2.5"><span className="own-title flex h-8 w-8 shrink-0 items-center justify-center rounded-md border divider text-ink-500 dark:text-slate-400"><Icon name={def.icon} size={16}/></span><div><h1 className="own-title heading">{def.label}</h1><p className="caption mt-0.5">{def.description}</p></div></div></div>
-      <div className="flex flex-wrap items-center gap-2">
-        <a href={csvHref} download><Button icon="Download" size="sm">Export CSV</Button></a>
-        {def.fields.some(f=>f.type==='items'&&!f.hidden)&&<a href={itemCsvHref} download><Button icon="Download" size="sm">Export line items CSV</Button></a>}
-        <Button variant="ghost" size="icon" onClick={()=>refetch()} title="Refresh"><Icon name="RefreshCw" size={16} className={isFetching?'animate-spin':''}/></Button>
-        {canEdit&&resource==='payments'&&<Button size="sm" icon="Receipt" onClick={()=>setReceiptOpen(true)}>Record client payment</Button>}
-        {canEdit&&<Button variant="primary" size="sm" icon="Plus" onClick={openNewRecord}>{newLabel}</Button>}
+  const filtered=!!q||status!=='ALL'||view!=='all'||(projectFilter!=='ALL'&&!fixedProjectId);
+  const extraFilters=(status!=='ALL'?1:0)+(projectFilter!=='ALL'&&!fixedProjectId?1:0);
+  const clearFilters=()=>{setQInput('');setQ('');setStatus('ALL');setView('all');setProjectFilter(fixedProjectId||'ALL');setPage(1);};
+  const pickExtra=(key:string)=>setExtraCols(list=>{ const next=list.includes(key)?list.filter(x=>x!==key):[...list,key]; try{localStorage.setItem(colsKey,JSON.stringify(next));}catch{/* the choice still holds for this visit */} return next; });
+  const standard=listColumns(def,shown,visibleColumns(def,config),{hideJob:!!fixedProjectId});
+  const choices=columnChoices(def,shown).filter(f=>!standard.some(c=>c.key===f.key||c.second===f.key)&&f.key!=='projectId');
+  const papers=numberFirst(resource);
+  const totals=hasTotals(resource)?Object.entries(summary?.totals?.[view]||{}):[];
+
+  const listMenu:MenuAction[]=[
+    ...(canCapability(role,'exports')?[{label:'Export to a spreadsheet',icon:'Download',href:csvHref,download:true},
+      ...(def.fields.some(f=>f.type==='items'&&!f.hidden)?[{label:'Export line items',icon:'FileSpreadsheet',href:itemCsvHref,download:true}]:[])]:[]),
+    ...(choices.length?[{label:'Add columns',icon:'Table',items:choices.map(f=>({label:f.label,checked:extraCols.includes(f.key),keepOpen:true,onSelect:()=>pickExtra(f.key)}))}]:[]),
+    ...(canRemove?[{label:selecting?'Stop selecting':'Select several to delete',icon:'CheckSquare',onSelect:()=>{setSelecting(v=>!v);setSelected(new Set());}}]:[]),
+    {label:'Refresh',icon:'RefreshCw',onSelect:()=>{refetch();}},
+  ];
+  const changeStatus=(row:any,to:string)=>updateMut.mutate({id:row.id,values:{status:to,...(resource==='tasks'&&to==='COMPLETE'?{progress:100}:{})}});
+  const rowMenu=(row:any):MenuAction[]=>{
+    const current=String(row.status||def.statusOptions?.[0]||''), waiting=workflowRule(resource)?.pending.includes(current);
+    const next=canEdit?nextStep(resource,row,role,config):null;
+    const steps:MenuAction[]=!canEdit||!def.statusOptions?[]:waiting
+      ?allowedWorkflowActions(resource,current,role).map(a=>({label:a.label,onSelect:()=>changeStatus(row,a.to)}))
+      :allowedStatusOptions(resource,current,def.statusOptions,row.direction).filter(x=>x!==current).map(x=>({label:statusLabel(x),onSelect:()=>changeStatus(row,x)}));
+    return [
+      {label:'Open',icon:'ArrowRight',onSelect:()=>openRow(row)},
+      ...(next?[{label:next.label,icon:next.icon,onSelect:()=>setNextRow(row)}]:[]),
+      ...(canEdit&&resource==='arInvoices'&&['ISSUED','OVERDUE','PARTIALLY_PAID'].includes(current)?[{label:'Record payment',icon:'Banknote',onSelect:()=>setReceiptFor(row)}]:[]),
+      ...(canEdit&&['arInvoices','estimates'].includes(resource)&&emailState(resource,current)!=='no'?[{label:'Email to client',icon:'Send',onSelect:()=>{setSendId(row.id);setDetailRow(row);}}]:[]),
+      ...(canEdit?[{label:'Edit',icon:'Pencil',onSelect:()=>openEditRecord(row)}]:[]),
+      ...(steps.length?[{label:waiting?'Decide':'Change status',icon:'CircleDot',items:steps}]:[]),
+      ...(canEdit&&CONVERTIBLE_RESOURCE_IDS.has(resource)?[{label:'Convert to…',icon:'ArrowRightLeft',onSelect:()=>setConvertRow(row)}]:[]),
+      ...(canRemove?[{label:'Delete',icon:'Trash2',danger:true,onSelect:()=>setConfirm({ids:[row.id],label:row.title||row.number})}]:[]),
+    ];
+  };
+  const nameOf=(row:any)=>String(row[def.titleKey]||row.title||'Untitled');
+  const cell=(row:any,key:string)=><Cell def={def} col={key} row={row} refs={mergedRefs} org={org} refsLoading={refsLoading}/>;
+  const empty=<EmptyState compact icon={def.icon} title={filtered?'No matching records':`No ${def.label.toLowerCase()} yet`}
+    description={filtered?'Try a different search or clear your filters.':canEdit?`Create your first ${def.singular.toLowerCase()} to get started${demo?', or load demo data to look around':''}.`:'They appear here as soon as there are any.'}
+    action={filtered?<Button onClick={clearFilters}>Clear filters</Button>:canEdit?<div className="flex gap-2"><Button variant="primary" icon="Plus" onClick={()=>openNewRecord()}>{newLabel}</Button>{demo&&<Link href={`/${org}/settings?tab=data`}><Button icon="Database">Load demo data</Button></Link>}</div>:undefined}/>;
+  const main=!canEdit?null:resource==='payments'
+    ?<ActionMenu label="Record a payment" title="Record a payment" text="Record payment" icon="Plus" variant={embedded?'outline':'primary'} items={[
+      {label:'Money in, from a client',icon:'ArrowDownRight',onSelect:()=>setReceiptOpen(true)},
+      {label:'Money out, to a supplier',icon:'ArrowUpRight',onSelect:()=>openNewRecord({direction:'PAYMENT'})}]}/>
+    :<Button variant={embedded?'outline':'primary'} size={embedded?'sm':'md'} icon="Plus" aria-label={newLabel} data-testid="list-new" onClick={()=>openNewRecord()}><span className={embedded?'':'hidden sm:inline'}>{newLabel}</span></Button>;
+  const pill=(id:string,label:string,short:string|undefined,count:number|undefined)=><button key={id} type="button" aria-pressed={view===id} onClick={()=>{setView(id);setPage(1);}}
+    className={`flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition ${view===id?'bg-slate-100 font-semibold text-ink-900 dark:bg-ink-800 dark:text-white':'muted hover:text-ink-900 dark:hover:text-white'}`}>
+    {short?<><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span></>:label}{count!==undefined&&<span className="tabular-nums">{count}</span>}</button>;
+
+  return <div className="space-y-4">
+    {slot&&main&&createPortal(main,slot)}
+    {embedded?<div className="flex items-center justify-between gap-3"><h2 className="text-[17px] font-semibold text-ink-900 dark:text-white">{def.label}</h2>{main}</div>
+    :<div className={slot?'sr-only':'flex flex-wrap items-start justify-between gap-3'}><div><h1 className="own-title page-title">{def.label}</h1><p className="mt-1 text-[15px] muted">{def.description}</p></div>{!slot&&main}</div>}
+
+    <div className="flex flex-wrap items-center gap-2">
+      {views.length>0&&<div role="group" aria-label="Quick filters" className="area-tabs -mx-1 flex min-w-0 max-w-full gap-1 overflow-x-auto px-1">
+        {pill('all','All',undefined,summary?.all)}{views.map(x=>pill(x.id,x.label,x.short,summary?.counts?.[x.id]))}
+      </div>}
+      <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+        <div className="relative min-w-0 flex-1 sm:w-60 sm:flex-none"><Lucide.Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input aria-label={`Search ${def.label.toLowerCase()}`} className="input pl-9" value={qInput} onChange={e=>setQInput(e.target.value)} placeholder="Search"/></div>
+        {(def.statusOptions||(def.projectScoped&&!fixedProjectId))&&<Button icon="ListFilter" aria-expanded={filterOpen} onClick={()=>setFilterOpen(v=>!v)}>Filter{extraFilters>0&&<span className="rounded-full bg-ink-900 px-1.5 text-xs text-white dark:bg-white dark:text-ink-900">{extraFilters}</span>}</Button>}
+        <ActionMenu label={`More for ${def.label.toLowerCase()}`} title={def.label} items={listMenu} testId="list-menu"/>
       </div>
+    </div>
+    {(filterOpen||extraFilters>0)&&<div className="flex flex-wrap items-center gap-2">
+      {def.statusOptions&&<select aria-label="Filter by status" className="select w-auto min-w-[150px]" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="ALL">All statuses</option>{def.statusOptions.map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select>}
+      {def.projectScoped&&!fixedProjectId&&canRead(role,'projects')&&<div className="w-[240px] min-w-[180px]"><SearchSelect org={org} resource="projects" label="Filter by job"
+        value={projectFilter==='ALL'?'':projectFilter} onChange={v=>{setProjectFilter(v||'ALL');setPage(1);}}
+        placeholder="All jobs" pageSize={25}
+        initialLabel={projectOpts.find(o=>o.value===projectFilter)?.label}/></div>}
+      {extraFilters>0&&<Button variant="ghost" size="sm" icon="X" onClick={clearFilters}>Clear</Button>}
+    </div>}
+    {selecting&&<div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-ink-900">
+      <span className="text-[13px] font-semibold">{selected.size?`${selected.size} selected`:'Choose the records to delete'}</span>
+      {canRemove&&selected.size>0&&<Button variant="ghost" size="sm" icon="Trash2" className="text-red-700 dark:text-red-300" onClick={()=>setConfirm({ids:[...selected],label:selected.size===1?rows.find(r=>selected.has(r.id))?.title||'record':`${selected.size} ${def.label.toLowerCase()}`})}>Delete selected</Button>}
+      <Button variant="ghost" size="sm" onClick={()=>{setSelecting(false);setSelected(new Set());}}>Done</Button>
     </div>}
 
     <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 border-b divider p-2.5">
-        <div className="relative min-w-[200px] flex-1"><Lucide.Search size={15} className="absolute left-3 top-2.5 text-slate-400"/><input aria-label={`Search ${def.label.toLowerCase()}`} className="input pl-9" value={qInput} onChange={e=>setQInput(e.target.value)} placeholder={`Search ${def.label.toLowerCase()}…`}/></div>
-        {def.statusOptions&&<select aria-label="Filter by status" className="select w-auto min-w-[140px]" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="ALL">All statuses</option>{def.statusOptions.map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select>}
-        {def.projectScoped&&!fixedProjectId&&<div className="w-[210px] min-w-[180px]"><SearchSelect org={org} resource="projects" label="Filter by job"
-          value={projectFilter==='ALL'?'':projectFilter} onChange={v=>{setProjectFilter(v||'ALL');setPage(1);}}
-          placeholder="All jobs" pageSize={25}
-          initialLabel={projectOpts.find(o=>o.value===projectFilter)?.label}/></div>}
-        {(q||status!=='ALL'||(projectFilter!=='ALL'&&!fixedProjectId))&&<Button variant="ghost" size="sm" className="h-8 px-2 text-xs" icon="X" onClick={()=>{setQInput('');setQ('');setStatus('ALL');setProjectFilter(fixedProjectId||'ALL');setPage(1);}}>Clear</Button>}
-        <span className="ml-auto hidden text-xs muted sm:block">{data?.total??0} records</span>
+      <div className="divide-y divider md:hidden" data-testid="mobile-record-cards">
+        {isLoading&&!data?Array.from({length:4},(_,i)=><div key={i} className="p-4"><Skeleton className="h-10"/></div>):rows.length===0?empty:rows.map(r=>{
+          const person=papers&&cols.find(c=>typeOf(c.key)==='ref'), who=person?refLabel(def,person.key,r,mergedRefs):'';
+          const amount=cols.find(c=>typeOf(c.key)==='currency'), when=cols.find(c=>typeOf(c.key)==='date');
+          const side=!papers&&cols.find(c=>c.key!=='status'&&c.key!==amount?.key&&c.key!==when?.key&&(refLabel(def,c.key,r,mergedRefs)||(c.second&&refLabel(def,c.second,r,mergedRefs))));
+          const detail=papers?[r.number,when&&r[when.key]&&`${when.label==='Due'?'due ':''}${dayMonth(r[when.key])}`]:[side&&(refLabel(def,side.key,r,mergedRefs)||refLabel(def,side.second||'',r,mergedRefs)),when&&r[when.key]&&dayMonth(r[when.key])];
+          return <div key={r.id} className={`flex items-center gap-2 ${r._optimistic?'opacity-60':''}`}>
+            {selecting&&<input type="checkbox" aria-label={`Select ${nameOf(r)}`} checked={selected.has(r.id)} onChange={()=>toggleOne(r.id)} className="ml-4 h-5 w-5 accent-brand-500"/>}
+            <button type="button" className="flex min-h-[68px] min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left" onClick={()=>selecting?toggleOne(r.id):openRow(r)}>
+              <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-ink-900 dark:text-white">{who||nameOf(r)}</span><span className="mt-0.5 block truncate text-[13px] muted">{detail.filter(Boolean).map(x=>statusLabel(x)).join(' · ')||r.number}</span></span>
+              <span className="flex shrink-0 flex-col items-end gap-1">{amount&&r[amount.key]!=null&&r[amount.key]!==''&&<span className="text-[15px] font-semibold">{cell(r,amount.key)}</span>}{r.status&&cell(r,'status')}</span>
+            </button></div>;})}
+        {totals.map(([currency,t])=><div key={currency} className="flex items-center justify-between px-4 py-3 text-[13px]"><span className="font-semibold">Outstanding</span><span className="font-semibold tabular-nums">{formatMoney(t.outstanding,currency)}</span></div>)}
       </div>
-      {(q||status!=='ALL'||(projectFilter!=='ALL'&&!fixedProjectId))&&<div className="flex flex-wrap items-center gap-2 border-b divider bg-slate-50 px-3 py-1.5 text-xs dark:bg-ink-950/40">
-        <span className="font-medium muted">Active filters</span>
-        {q&&<span className="chip py-0.5">Search: {q}</span>}
-        {status!=='ALL'&&<span className="chip py-0.5">Status: {statusLabel(status)}</span>}
-        {projectFilter!=='ALL'&&!fixedProjectId&&<span className="chip py-0.5">Job: {projectOpts.find(o=>o.value===projectFilter)?.label||projectFilter}</span>}
-        <Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" icon="X" onClick={()=>{setQInput('');setQ('');setStatus('ALL');setProjectFilter(fixedProjectId||'ALL');setPage(1);}}>Reset all</Button>
-      </div>}
-      {selected.size>0&&<div className="flex flex-wrap items-center gap-2 border-b divider bg-slate-50 px-3 py-2 dark:bg-ink-950/50">
-        <span className="text-xs font-semibold text-ink-800 dark:text-slate-200">{selected.size} selected</span>
-        {canRemove&&<Button variant="ghost" size="sm" icon="Trash2" className="text-red-600" onClick={()=>setConfirm({ids:[...selected],label:`${selected.size} ${def.label.toLowerCase()}`})}>Delete selected</Button>}
-        <Button variant="ghost" size="sm" onClick={()=>setSelected(new Set())}>Clear selection</Button>
-      </div>}
-      <div className="flex items-center justify-between border-b divider px-3 py-2 md:hidden">
-        <span className="text-xs muted">{data?.total??0} records</span>
-        <button className="btn-ghost btn-sm" aria-pressed={mobileTable} onClick={()=>setMobileTable(v=>!v)}><Icon name={mobileTable?'LayoutList':'Table'} size={16}/>{mobileTable?'Card view':'Full table'}</button>
-      </div>
-      {!mobileTable&&<div className="space-y-3 bg-slate-50 p-3 dark:bg-ink-950/40 md:hidden" data-testid="mobile-record-cards">
-        {isLoading&&!data?Array.from({length:4},(_,i)=><Skeleton key={i} className="h-36"/>):rows.length===0?<EmptyState compact icon={def.icon} title={q||status!=='ALL'?'No matching records':`No ${def.label.toLowerCase()} yet`} description="Use the filters above or add a record to get started."/>:rows.map(r=><article key={r.id} className={`mobile-record-card rounded-2xl border divider bg-white p-4 dark:bg-ink-900 ${r._optimistic?'opacity-60':''}`}>
-          <div className="flex items-start gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><Icon name={def.icon} size={22}/></span>
-            <button className="min-w-0 flex-1 text-left" onClick={()=>openRow(r)}>
-              <span className="mobile-record-reference">{r.number||def.singular}</span>
-              <span className="mt-1 block break-words text-base font-semibold">{r[def.titleKey]||r.title||'Untitled'}</span>
-            </button>
-            <Icon name="ChevronRight" size={18} className="mt-3 shrink-0 muted"/>
-          </div>
-          {r.status&&<div className="mt-3"><StatusPill status={r.status}/></div>}
-          <dl className="mobile-record-facts mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-            {mobileSummaryColumns(resource,cols,def.titleKey).map(c=><div key={c} className="min-w-0 break-words"><dt className="mb-1 text-xs muted">{def.fields.find(f=>f.key===c)?.label||c}</dt><dd><Cell def={def} col={c} row={r} refs={mergedRefs} org={org} refsLoading={refsLoading}/></dd></div>)}
-          </dl>
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t divider pt-3">
-            <Button size="sm" variant="outline" onClick={()=>openRow(r)}>View details<Icon name="ArrowRight" size={15}/></Button>
-            {canEdit&&<Button size="sm" variant="ghost" icon="Pencil" onClick={()=>openEditRecord(r)}>Edit</Button>}
-            {canEdit&&CONVERTIBLE_RESOURCE_IDS.has(resource)&&<Button size="sm" variant="ghost" onClick={()=>setConvertRow(r)}>Convert</Button>}
-            {canRemove&&<label className="ml-auto flex min-h-11 items-center gap-2 text-xs muted"><input type="checkbox" checked={selected.has(r.id)} onChange={()=>toggleOne(r.id)}/>Select</label>}
-          </div>
-        </article>)}
-      </div>}
-      <div className={`${mobileTable?'':'hidden md:block'} overflow-x-auto`}>
-        <table className="w-full min-w-[760px] border-collapse">
-          <thead className="bg-slate-50/80 dark:bg-ink-950/40"><tr>
-            {canRemove&&<th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allSelected} onChange={toggleAll} className="h-3.5 w-3.5 accent-brand-500"/></th>}
-            {cols.map(c=>{const f=visibleFields(def,config).find(x=>x.key===c);return <th key={c} className={`table-th ${numericCols.has(c)?'text-right':''}`}>
-              <button className="inline-flex items-center gap-1 hover:text-ink-800 dark:hover:text-white" onClick={()=>{if(sort===c)setDir(d=>d==='asc'?'desc':'asc');else{setSort(c);setDir('asc');}}}>
-                {f?.label||(c==='number'?'No.':c)}{sort===c&&<Icon name={dir==='asc'?'ChevronUp':'ChevronDown'} size={12}/>}
-              </button></th>;})}
-            <th className="table-th w-20 text-right">Actions</th>
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[640px] border-collapse">
+          <thead><tr className="border-b divider">
+            {selecting&&<th className="w-10 px-3 py-3"><input type="checkbox" aria-label="Select all on this page" checked={allSelected} onChange={toggleAll} className="h-4 w-4 accent-brand-500"/></th>}
+            {[{key:papers?'number':def.titleKey,label:firstColumnLabel(resource)} as ListColumn,...cols].map((c,i)=><th key={c.key} aria-sort={sort===c.key?(dir==='asc'?'ascending':'descending'):undefined} className={`list-th ${numericCols.has(c.key)?'text-right':'text-left'}`}>
+              {c.key==='outstanding'&&resource==='arInvoices'?columnLabel(def,c):<button className="inline-flex items-center gap-1 hover:text-ink-900 dark:hover:text-white" onClick={()=>{const key=i===0&&!papers?'title':c.key;if(sort===key)setDir(d=>d==='asc'?'desc':'asc');else{setSort(key);setDir('asc');}setPage(1);}}>
+                {columnLabel(def,c)}{sort===(i===0&&!papers?'title':c.key)&&<Icon name={dir==='asc'?'ChevronUp':'ChevronDown'} size={13}/>}
+              </button>}</th>)}
+            <th className="w-14"><span className="sr-only">Actions</span></th>
           </tr></thead>
           <tbody className="divide-y divider">
-            {isLoading&&!data?Array.from({length:6}).map((_,i)=><tr key={i}>{Array.from({length:cols.length+2}).map((__,j)=><td key={j} className="table-td"><Skeleton className={`h-3.5 ${j===1?'w-40':'w-20'}`}/></td>)}</tr>):
-            rows.length===0?<tr><td colSpan={cols.length+2}><EmptyState compact icon={def.icon} title={q||status!=='ALL'?'No matching records':`No ${def.label.toLowerCase()} yet`}
-              description={q||status!=='ALL'?'Try a different search or clear your filters.':`Create your first ${def.singular.toLowerCase()} to get started${demo?', or load demo data to look around':''}.`}
-              action={canEdit?<div className="flex gap-2"><Button variant="primary" icon="Plus" onClick={openNewRecord}>{newLabel}</Button>{demo&&!q&&<Link href={`/${org}/settings?tab=data`}><Button icon="Database">Load demo data</Button></Link>}</div>:undefined}/></td></tr>:
-            rows.map(r=><tr key={r.id} onClick={()=>openRow(r)} className={`group cursor-pointer transition hover:bg-slate-50 dark:hover:bg-ink-800/60 ${r._optimistic?'opacity-60':''}`}>
-              {canRemove&&<td className="table-td" onClick={e=>e.stopPropagation()}><input type="checkbox" checked={selected.has(r.id)} onChange={()=>toggleOne(r.id)} className="h-3.5 w-3.5 accent-brand-500"/></td>}
-              {cols.map(c=><td key={c} className={`table-td ${numericCols.has(c)?'text-right':''}`} onClick={c==='status'?e=>e.stopPropagation():undefined}>
-                {c==='status'&&def.statusOptions&&canEdit?(()=>{const current=String(r.status||def.statusOptions[0]);const allowed=allowedStatusOptions(resource,current,def.statusOptions,r.direction);return <select value={allowed.includes(current)?current:allowed[0]||current} onChange={e=>{const extra=(resource==='tasks'&&String(e.target.value)==='COMPLETE')?{progress:100}:{};updateMut.mutate({id:r.id,values:{status:e.target.value,...extra}});}} className={`rounded border border-slate-200 bg-white px-1.5 dark:border-ink-700 dark:bg-ink-950 py-1 text-xs font-medium focus:ring-1 focus:ring-brand-500 ${toneFor(r.status)==='green'?'text-emerald-600 dark:text-emerald-400':toneFor(r.status)==='red'?'text-red-600 dark:text-red-400':toneFor(r.status)==='amber'?'text-amber-600 dark:text-amber-400':'text-slate-600 dark:text-slate-300'}`}>
-                  {allowed.map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select>;})():<Cell def={def} col={c} row={r} refs={mergedRefs} org={org} refsLoading={refsLoading}/>}
+            {isLoading&&!data?Array.from({length:6}).map((_,i)=><tr key={i}>{Array.from({length:cols.length+2}).map((__,j)=><td key={j} className="list-td"><Skeleton className={`h-4 ${j===0?'w-40':'w-20'}`}/></td>)}</tr>):
+            rows.length===0?<tr><td colSpan={cols.length+3}>{empty}</td></tr>:
+            rows.map(r=><tr key={r.id} onClick={()=>selecting?toggleOne(r.id):openRow(r)} className={`group cursor-pointer transition hover:bg-slate-50 dark:hover:bg-ink-800/60 ${r._optimistic?'opacity-60':''}`}>
+              {selecting&&<td className="px-3" onClick={e=>e.stopPropagation()}><input type="checkbox" aria-label={`Select ${nameOf(r)}`} checked={selected.has(r.id)} onChange={()=>toggleOne(r.id)} className="h-4 w-4 accent-brand-500"/></td>}
+              <td className="list-td"><button type="button" className="block max-w-[280px] text-left" onClick={e=>{e.stopPropagation();selecting?toggleOne(r.id):openRow(r);}}><span className="block truncate font-semibold text-ink-900 dark:text-white" title={papers?undefined:nameOf(r)}>{papers?r.number||nameOf(r):nameOf(r)}</span><span className="mt-0.5 block truncate text-[13px] muted" title={papers?nameOf(r):undefined}>{papers?nameOf(r):r.number}</span></button></td>
+              {cols.map(c=><td key={c.key} className={`list-td ${numericCols.has(c.key)?'text-right':''}`}>
+                {!c.second?cell(r,c.key):refLabel(def,c.key,r,mergedRefs)||refsLoading&&r[c.key]?<>{cell(r,c.key)}{r[c.second]&&(refsLoading||typeOf(c.second)!=='ref'||refLabel(def,c.second,r,mergedRefs))&&<div className="mt-0.5 text-[13px] muted">{cell(r,c.second)}</div>}</>:cell(r,c.second)}
               </td>)}
-              <td className="table-td text-right" onClick={e=>e.stopPropagation()}><div className="flex justify-end gap-1 opacity-70 transition group-hover:opacity-100 focus-within:opacity-100">
-                {resource==='projects'&&<Link href={`/${org}/projects/${encodeURIComponent(r.id)}`} aria-label={`Open full page for ${r.title||r.number}`} title="Open full job page" className="rounded-md p-1.5 hover:bg-slate-200 dark:hover:bg-ink-700"><Lucide.ExternalLink size={14}/></Link>}
-                {canEdit&&CONVERTIBLE_RESOURCE_IDS.has(resource)&&<button aria-label={`Convert ${r.title||r.number}`} onClick={()=>setConvertRow(r)} className="rounded-md p-1.5 hover:bg-slate-200 dark:hover:bg-ink-700" title="Convert to…"><Lucide.ArrowRightLeft size={14}/></button>}
-                {canEdit&&<button aria-label={`Edit ${r.title||r.number}`} onClick={()=>openEditRecord(r)} className="rounded-md p-1.5 hover:bg-slate-200 dark:hover:bg-ink-700" title="Edit"><Lucide.Pencil size={14}/></button>}
-                {canRemove&&<button aria-label={`Delete ${r.title||r.number}`} onClick={()=>setConfirm({ids:[r.id],label:r.title||r.number})} className="rounded-md p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete"><Lucide.Trash2 size={14}/></button>}
-              </div></td>
+              <td className="pr-3 text-right" onClick={e=>e.stopPropagation()}>{!r._optimistic&&<ActionMenu variant="ghost" label={`Actions for ${r.number||nameOf(r)}`} title={nameOf(r)} items={rowMenu(r)}/>}</td>
+            </tr>)}
+            {rows.length>0&&totals.map(([currency,t],i)=><tr key={currency} className="font-semibold text-ink-900 dark:text-white">
+              {selecting&&<td/>}<td className="list-td">{i===0?'Total':''}{totals.length>1&&<span className="ml-1 font-normal muted">{currency}</span>}</td>
+              {cols.map(c=><td key={c.key} className="list-td text-right tabular-nums">{c.key==='total'?formatMoney(t.total,currency):c.key==='outstanding'?formatMoney(t.outstanding,currency):''}</td>)}<td/>
             </tr>)}
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t divider px-3 py-2.5">
-        <p className="text-xs muted">{data?.total?`Showing ${(page-1)*PAGE_SIZE+1}–${Math.min(page*PAGE_SIZE,data.total)} of ${data.total}`:isLoading||!data?'Loading records…':'No records'}</p>
-        <div className="flex items-center gap-1.5"><Button size="sm" variant="ghost" disabled={page<=1} onClick={()=>setPage(p=>p-1)} icon="ChevronLeft">Prev</Button><span className="px-2 text-xs font-medium">Page {page} / {data?.pages||1}</span><Button size="sm" variant="ghost" disabled={page>=(data?.pages||1)} onClick={()=>setPage(p=>p+1)}>Next<Icon name="ChevronRight" size={14}/></Button></div>
-      </div>
+      {(data?.pages||1)>1&&<div className="flex flex-wrap items-center justify-between gap-3 border-t divider px-4 py-2.5">
+        <p className="text-[13px] muted">{`${(page-1)*PAGE_SIZE+1} to ${Math.min(page*PAGE_SIZE,data?.total||0)} of ${data?.total||0}`}</p>
+        <div className="flex items-center gap-1.5"><Button size="sm" variant="ghost" disabled={page<=1} onClick={()=>setPage(p=>p-1)} icon="ChevronLeft">Previous</Button><Button size="sm" variant="ghost" disabled={page>=(data?.pages||1)} onClick={()=>setPage(p=>p+1)}>Next<Icon name="ChevronRight" size={14}/></Button></div>
+      </div>}
     </Card>
 
-    {canEdit&&!quoteStudio&&<RecordForm def={def} open={formOpen} onClose={()=>{setFormOpen(false);setEditing(null);}} initial={editing} refs={mergedRefs} defaultProjectId={fixedProjectId || initialProjectId} org={org}
+    {canEdit&&!quoteStudio&&<RecordForm def={def} open={formOpen&&!!meta} prefill={editing?undefined:startWith} onClose={()=>{setFormOpen(false);setEditing(null);setStartWith(undefined);}} initial={editing} refs={mergedRefs} defaultProjectId={fixedProjectId || initialProjectId} org={org}
       submitting={createMut.isPending||updateMut.isPending} serverErrors={serverErrors}
       onSubmit={(values)=>editing?updateMut.mutate({id:editing.id,values}):createMut.mutate(values)}/>}
-    {detailRow&&<RecordDetail org={org} def={def} row={detailRow} initialSend={initialSend&&detailRow.id===initialOpenId} open={!!detailRow} onClose={()=>setDetailRow(null)} refs={mergedRefs} canEdit={canEdit} canRemove={canRemove}
+    {detailRow&&<RecordDetail org={org} def={def} row={detailRow} key={detailRow.id} initialSend={(initialSend&&detailRow.id===initialOpenId)||sendId===detailRow.id} open={!!detailRow} onClose={()=>{setDetailRow(null);setSendId(null);}} refs={mergedRefs} canEdit={canEdit} canRemove={canRemove}
       onEdit={()=>{if(detailRow){ const target=detailRow; setDetailRow(null); openEditRecord(target); }}} onDelete={()=>setConfirm({ids:[detailRow.id],label:detailRow.title})}/>}
     {resource==='payments'&&<ReceiptAllocationForm org={org} open={receiptOpen} onClose={()=>setReceiptOpen(false)}/>}
+    {receiptFor&&<ReceiptAllocationForm org={org} open onClose={()=>setReceiptFor(null)} initialInvoice={receiptFor}/>}
+    {nextRow&&<LinkedNext key={nextRow.id} org={org} resource={resource} row={nextRow} role={role} config={config} refs={mergedRefs} onDone={()=>setNextRow(null)}/>}
     {convertRow&&<ConvertFlow org={org} resource={resource} row={convertRow} open={!!convertRow} onClose={()=>setConvertRow(null)}/>}
     <ConfirmDialog open={!!confirm} onClose={()=>setConfirm(null)} loading={bulkMut.isPending||deleteMut.isPending}
       title={`Delete ${confirm?.label||'record'}?`} description="If something else still uses it, it will be kept. Otherwise it leaves this list, and you can bring it back from Settings, under Data tools."

@@ -38,7 +38,7 @@ ok('starter dashboard gates optional analytics APIs', () => {
 ok('quotes use an explicit Quote Studio action', () => {
   const s = read('src/components/ResourceTable.tsx');
   assert.match(s, /const newLabel=quoteStudio\?'Open Quote Studio':/);
-  assert.equal((s.match(/>\{newLabel\}<\/Button>/g) || []).length, 2, 'header and empty-state buttons');
+  assert.equal((s.match(/\{newLabel\}(<\/span>)?<\/Button>/g) || []).length, 2, 'header and empty-state buttons');
   assert.ok(!/>New \{def\.singular\}<\/Button>/.test(s), 'ambiguous New Quote label remains');
   return 'Open Quote Studio';
 });

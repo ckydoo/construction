@@ -9,17 +9,21 @@ import SearchSelect from './SearchSelect';
 import LineItemsEditor from './LineItemsEditor';
 import { visibleFields, resourceFullyEnabled, type ConfigLike } from '@/lib/module-visibility';
 import { useQuery } from '@tanstack/react-query';
-import { apiGet, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { financialTotalsPatch, normaliseLines } from '@/lib/financial';
 import { validateFields } from '@/lib/field-validation';
 import { recordInvariantErrors } from '@/lib/record-invariants';
 import { taxDefault, taxEnabled, taxVisibleFields } from '@/lib/tax-settings';
-import { splitFormFields } from '@/lib/simple-forms';
+import { splitFormFields, completeShortForm, formField, moreSummary, newRecordDefaults, FORM_LAYOUTS } from '@/lib/simple-forms';
+import { localDay } from '@/lib/quote-studio';
 import { allowedStatusOptions } from '@/lib/workflow';
-import { canRead } from '@/lib/catalog';
+import { canRead, canWrite } from '@/lib/catalog';
 
 /** Figures that deliveries and supplier payments also update. A form left open must not put an old one back. */
 const UPDATED_BY_OTHERS: Record<string,string[]> = { inventory:['quantityOnHand','stockValue','status'], apBills:['amountPaid','status'], purchaseOrders:['status'] };
+
+/** Forms that start with a blank line to type in, and forms that take the client or currency from the job. */
+const LINES_FIRST=['arInvoices','purchaseOrders'], JOB_FILLS=['arInvoices','purchaseOrders','apBills'];
 
 export type RefOptions = Record<string,{value:string;label:string}[]>;
 
@@ -44,6 +48,8 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   const formRef=useRef<HTMLFormElement>(null);
   const focusPending=useRef(false);
   const [moreOpen,setMoreOpen]=useState(false);
+  const [filledClient,setFilledClient]=useState('');
+  const isNew=!initial&&!reviewOnly;
   const [touched,setTouched]=useState(false);
   const guard=useUnsavedGuard(open&&touched,onClose);
   const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
@@ -56,7 +62,15 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     if(!open){ formSession.current.open=false; setTouched(false); return; }
     if(!formSession.current.open){
       formSession.current={open:true,waitingForTax:!initial && meta?.config?.tax===undefined,taxEdited:false};
-      setValues({...initialValues(def,initial,defaultProjectId,meta?.config?.tax),...prefill});
+      const start={...initialValues(def,initial,defaultProjectId,meta?.config?.tax),...(isNew?newRecordDefaults(def.id,localDay):{}),...prefill};
+      if(isNew){
+        const base=meta?.org?.baseCurrency;
+        if(base&&!prefill?.currency&&def.fields.some(f=>f.key==='currency'&&f.options?.includes(base))) start.currency=base;
+        // One blank line is ready to type in.
+        if(LINES_FIRST.includes(def.id)&&!(Array.isArray(start.items)&&start.items.length)) start.items=[{description:'',detail:'',qty:1,unitPrice:0,total:0}];
+      }
+      setValues(start); setFilledClient('');
+      if(isNew&&start.projectId&&!prefill?.clientId) void fillFromJob(String(start.projectId));
       setMoreOpen(!!initial);
       setErrors({});
     } else if(formSession.current.waitingForTax && meta?.config?.tax!==undefined){
@@ -75,17 +89,19 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   }); setErrors(e=>{const n={...e};delete n[k];return n;}); };
   const submit=(e:React.FormEvent)=>{
     e.preventDefault();
-    const err=validateFields({fields}, values).errors;
+    const sent=isNew?completeShortForm(def.id,values):values;
+    const err=validateFields({fields}, sent).errors;
     // Same guardrails the server applies, run before anything is inserted —
     // an invalid task is never optimistically added to the list.
-    const invariants=recordInvariantErrors(def.id, values, initial?.status);
+    const invariants=recordInvariantErrors(def.id, sent, initial?.status);
     for(const k of Object.keys(invariants)) if(!(k in err)) err[k]=invariants[k];
+    if(def.id==='payments'&&isNew&&!sent.direction) err.direction='Choose money in or money out.';
     focusPending.current=true;setErrors(err); if(Object.keys(err).length) return;
-    const payload=Object.fromEntries(Object.entries(values).filter(([k])=>fields.some(f=>f.key===k)));
+    const payload=Object.fromEntries(Object.entries(sent).filter(([k])=>fields.some(f=>f.key===k)));
     if(initial&&!reviewOnly){ const opened=initialValues(def,initial); for(const k of UPDATED_BY_OTHERS[def.id]||[]) if(payload[k]===opened[k]) delete payload[k]; }
     onSubmit(payload);
   };
-  const grouped=useMemo(()=>splitFormFields(def.id,fields),[def.id,fields]);
+  const grouped=useMemo(()=>splitFormFields(def.id,fields,{direction:values.direction}),[def.id,fields,values.direction]);
   const moreHasErrors=grouped.more.some(f=>!!errors[f.key]);
   useEffect(()=>{ if(moreHasErrors) setMoreOpen(true); },[moreHasErrors,errors]);
   useEffect(()=>{
@@ -109,27 +125,52 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
       setValues(s=>s[from==='apBills'?'apBillId':'purchaseOrderId']!==id?s:{...s,...Object.fromEntries(Object.entries(draft).filter(([k,v])=>!empty(v)&&(empty(s[k])||(from==='apBills'&&['direction','currency'].includes(k)))))});
     }catch{ /* the person can still type the details */ }
   }
+  // A job already says who the client is and which currency it is priced in.
+  async function fillFromJob(id:string){
+    if(!JOB_FILLS.includes(def.id)) return;
+    try{
+      const {row:job}:any=await apiGet(orgApi(org,`records/projects/${encodeURIComponent(id)}`));
+      const currency=job?.currency&&def.fields.some(f=>f.key==='currency'&&f.options?.includes(job.currency))?{currency:job.currency}:{};
+      const client=def.id==='arInvoices'&&fields.some(f=>f.key==='clientId')?String(job?.clientId||''):'';
+      setValues(s=>s.projectId!==id?s:{...s,...currency,...(def.id==='arInvoices'?{clientId:client}:{})});
+      if(!client){ setFilledClient(''); return; }
+      const {options}:any=await apiGet(orgApi(org,`records/clients?mode=refs&ids=${encodeURIComponent(client)}`));
+      setFilledClient(options?.[0]?.label||'');
+    }catch{ setFilledClient(''); /* the client can still be chosen under More details */ }
+  }
+  // A new client or supplier can be added by typing the name.
+  const canAdd=(f:Field)=>!reviewOnly&&['clientId','vendorId'].includes(f.key)&&!!meta?.role&&canWrite(meta.role,f.ref||'')&&meta?.billing?.writable!==false;
+  async function addRef(f:Field,name:string){
+    const {row}:any=await apiSend(orgApi(org,`records/${f.ref}`),'POST',{name});
+    return {value:String(row.id),label:String(row.title||name)};
+  }
   function choose(f:Field,x:string){
     set(f.key,x);
+    if(f.key==='clientId') setFilledClient('');
+    if(f.key==='projectId'&&isNew){ if(x) void fillFromJob(x); else setFilledClient(''); }
     if(!x||initial||reviewOnly) return;
     if(def.id==='goodsReceipts'&&f.key==='purchaseOrderId') void fillFrom('purchaseOrders',x);
     if(def.id==='payments'&&f.key==='apBillId') void fillFrom('apBills',x);
   }
-  function renderField(f:Field){
+  function renderField(raw:Field){
+    const f={...formField(def.id,raw)};
+    if(f.key==='projectId'&&filledClient) f.hint=`The client is filled in: ${filledClient}`;
+    if(isNew&&def.id==='arInvoices'&&f.key==='dueDate'&&values.dueDate===localDay(30)) f.hint='30 days from today';
     return <FWrap key={f.key} fieldKey={f.key} label={f.label} required={f.required} error={errors[f.key]} hint={f.hint} wide={f.wide||f.type==='tags'||f.type==='items'}>{control(f)}</FWrap>;
   }
 
   function control(f:Field){
     const v=values[f.key];
+    const money=['','USD'].includes(String(values.currency||''))?'$':String(values.currency);
     const common=`input ${errors[f.key]?'border-red-400 focus:ring-red-400/30':''}`;
     switch(f.type){
       case 'textarea': return <textarea className={`${common} min-h-[76px] resize-y py-2`} value={v??''} onChange={e=>set(f.key,e.target.value)} placeholder={f.placeholder||`Enter ${f.label.toLowerCase()}`}/>;
-      case 'select': { const options = f.key==='status' ? allowedStatusOptions(def.id, String((def.id==='payments'&&initial?.status)||(v??'')), f.options||[], initial?.direction) : (f.options||[]); return <select className={`select ${errors[f.key]?'border-red-400':''}`} value={v??''} onChange={e=>set(f.key,e.target.value)}><option value="">Select…</option>{options.map(o=><option key={o} value={o}>{statusLabel(o)}</option>)}</select>; }
+      case 'select': { const options = f.key==='status' ? allowedStatusOptions(def.id, String((def.id==='payments'&&initial?.status)||(v??'')), f.options||[], initial?.direction) : (f.options||[]); return <select className={`select ${errors[f.key]?'border-red-400':''}`} value={v??''} onChange={e=>set(f.key,e.target.value)}><option value="">Select…</option>{options.map(o=><option key={o} value={o}>{f.key==='direction'?(o==='RECEIPT'?'Money in':'Money out'):statusLabel(o)}</option>)}</select>; }
       case 'ref': {
         const opts=refs[f.ref||'']||[];
         return <SearchSelect org={org} resource={f.ref||''} value={v??''} onChange={x=>choose(f,x)}
           label={f.label} placeholder={`Search ${(RESOURCE_MAP[f.ref||'']?.singular||f.label).toLowerCase()} by name or number…`}
-          initialLabel={opts.find(o=>o.value===v)?.label}/>;
+          initialLabel={opts.find(o=>o.value===v)?.label} onCreate={canAdd(f)?name=>addRef(f,name):undefined} createNoun={(RESOURCE_MAP[f.ref||'']?.singular||'').toLowerCase()}/>;
       }
       case 'boolean': return <div className="flex h-9 items-center"><Toggle checked={!!v} onChange={x=>set(f.key,x)} label={v?'Yes':'No'}/></div>;
       case 'tags': return <input className={common} value={Array.isArray(v)?v.join(', '):v??''} onChange={e=>set(f.key,e.target.value)} placeholder="Comma separated tags"/>;
@@ -138,19 +179,21 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
         showTax={taxEnabled(config?.tax)} currency={String(values.currency||'USD')} vatPct={Number(values.vatPct)||0} markupPct={Number(values.markup)||0}/>;
       case 'date': return <input className={common} type="date" value={v??''} onChange={e=>set(f.key,e.target.value)}/>;
       case 'datetime': return <input className={common} type="datetime-local" value={v??''} onChange={e=>set(f.key,e.target.value)}/>;
-      case 'number': case 'currency': case 'percent': return <div className="relative"><input className={`${common} ${f.type!=='number'?'pl-8':''}`} type="number" step={f.integer?1:'any'} min={f.min} max={f.max} value={v??''} onChange={e=>set(f.key,e.target.value===''?'':Number(e.target.value))} placeholder={f.placeholder||'0'}/>{f.type==='currency'&&<span className="absolute left-3 top-2 text-xs muted">$</span>}{f.type==='percent'&&<span className="absolute right-3 top-2 text-xs muted">%</span>}</div>;
+      case 'number': case 'currency': case 'percent': return <div className="relative"><input className={`${common} ${f.type==='percent'?'pr-8':f.type==='currency'?(money==='$'?'pl-8':'pl-12'):''}`} type="number" step={f.integer?1:'any'} min={f.min} max={f.max} value={v??''} onChange={e=>set(f.key,e.target.value===''?'':Number(e.target.value))} placeholder={f.placeholder||'0'}/>{f.type==='currency'&&<span className="absolute left-3 top-2.5 text-xs muted">{money}</span>}{f.type==='percent'&&<span className="absolute right-3 top-2 text-xs muted">%</span>}</div>;
       default: return <input className={common} type={f.type==='email'?'email':f.type==='phone'?'tel':'text'} value={v??''} onChange={e=>set(f.key,e.target.value)} placeholder={f.placeholder||`Enter ${f.label.toLowerCase()}`}/>;
     }
   }
-  return <><Drawer open={open} onClose={guard.requestClose} title={`${initial?'Edit':'New'} ${def.singular}`} subtitle={reviewOnly?'Nothing is saved yet. You review the details in the next step.':initial?`${initial.number} · changes take effect when you save`:`Start with the basics. Fields marked * are required.`}
-    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-xs muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={guard.requestClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon={reviewOnly?undefined:'Save'}>{reviewOnly?'Review':initial?'Save changes':`Create ${def.singular}`} </Button></div></div>}>
+  return <><Drawer open={open} onClose={guard.requestClose} title={`${initial?'Edit':'New'} ${(def.id==='payments'?'payment':def.singular).toLowerCase()}`} subtitle={reviewOnly?'Nothing is saved yet. You review the details in the next step.':initial?`${initial.number} · changes take effect when you save`:(FORM_LAYOUTS[def.id]?.note||'Start with the basics. Add the rest at any time.')}
+    footer={<div className="record-form-footer flex items-center justify-between"><p className="text-xs muted"><span className="text-red-500">*</span> Required field</p><div className="record-form-actions flex gap-2"><Button onClick={guard.requestClose}>Cancel</Button><Button variant="primary" onClick={submit as any} loading={submitting} icon={reviewOnly?undefined:'Save'}>{reviewOnly?'Review':initial?'Save changes':values.status==='DRAFT'?'Save draft':def.id==='payments'?'Save payment':`Create ${def.singular.toLowerCase()}`}</Button></div></div>}>
     <form ref={formRef} noValidate onSubmit={submit} className="grid grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4 sm:grid-cols-2">
       {Object.keys(errors).length>0&&<div role="alert" tabIndex={-1} className="rounded-md border border-red-300 p-3 text-sm text-red-700 sm:col-span-2"><p className="font-semibold">Complete the required information before continuing.</p><ul className="mt-1 list-disc pl-4">{Object.entries(errors).map(([key,message])=><li key={key}>{message}{def.fields.some(f=>f.key===key&&f.type==='ref')&&!fields.some(f=>f.key===key)?' Enable the linked module in Settings, or ask an administrator.':''}</li>)}</ul></div>}
       {grouped.main.map(renderField)}
       {grouped.more.length>0&&<details className="rounded-lg border divider sm:col-span-2" open={moreOpen} onToggle={e=>setMoreOpen(e.currentTarget.open)}>
-        <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">More details <span className="font-normal muted">· optional</span></summary>
-        <p className="px-3 pb-3 text-xs muted">Add these when you need them. Any saved details are kept.</p>
-        <div className="grid gap-4 px-3 pb-4 sm:grid-cols-2">{grouped.more.map(renderField)}</div>
+        <summary className="cursor-pointer px-3.5 py-3.5 text-sm font-semibold">More details <span className="ml-1 font-normal muted">{moreSummary(def.id,grouped)}</span></summary>
+        <div className="space-y-5 px-3.5 pb-4 pt-1">{grouped.groups.map(g=><section key={g.label||'more'}>
+          {g.label&&<h3 className="mb-3 text-sm font-semibold">{g.label}</h3>}
+          <div className="grid gap-4 sm:grid-cols-2">{g.fields.map(renderField)}</div>
+        </section>)}</div>
       </details>}
     </form>
   </Drawer><ConfirmDialog {...guard.dialog}/></>;

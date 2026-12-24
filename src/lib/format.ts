@@ -40,3 +40,9 @@ export function csvCell(v: unknown): string {
   if (typeof v === 'string' && (/^[\t\r\n]/.test(s) || /^[\s\uFEFF]*[=+\-@]/.test(s))) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s;
 }
+/** A date in a list: "4 January", with the year only when it is not this one. */
+export function dayMonth(v: unknown): string {
+  if (!v) return '—';
+  const d = new Date(String(v)); if (isNaN(d.getTime())) return String(v);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+}

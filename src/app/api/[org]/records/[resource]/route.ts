@@ -6,6 +6,7 @@ import { readGuard, writeGuard, capabilityGuard, billingGuard } from '@/lib/guar
 import { buildScope } from '@/lib/access';
 import { listRecords, createRecord, refOptions } from '@/lib/records';
 import { validateWorkflowCreate } from '@/lib/workflow';
+import { listSummary } from '@/lib/list-summary';
 import { portalDef } from '@/lib/portal';
 import { csvCell } from '@/lib/format';
 import { lineItemsCsv } from '@/lib/csv-line-items';
@@ -34,12 +35,13 @@ export async function GET(req: Request, { params }: Ctx) {
       : undefined;
     return NextResponse.json({ options: await refOptions(a.orgId, def, limit, scope, qp.q, ids, filters) });
   }
+  if (qp.mode === 'summary') return NextResponse.json(await listSummary(a.orgId, def, { q: qp.q, status: qp.status, projectId: qp.projectId }, scope, new Date().toISOString().slice(0, 10)));
   const csvMode = qp.mode === 'csv' || qp.mode === 'csv-items';
   if (csvMode) { const eg = capabilityGuard(a.role, 'exports'); if (eg) return eg; }
   if (qp.mode === 'csv-items' && !def.fields.some(f => f.type === 'items' && !f.hidden))
     return NextResponse.json({ error: 'This resource has no line items' }, { status: 400 });
   const result = await listRecords(a.orgId, def, {
-    q: qp.q, status: qp.status, projectId: qp.projectId, page: Number(qp.page) || 1,
+    q: qp.q, view: qp.view, status: qp.status, projectId: qp.projectId, page: Number(qp.page) || 1,
     pageSize: Number(qp.pageSize) || 25, sort: qp.sort, dir: (qp.dir as 'asc' | 'desc'),
     all: qp.all === '1' || csvMode,
   }, scope);
