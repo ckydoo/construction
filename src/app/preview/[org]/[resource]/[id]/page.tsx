@@ -1,7 +1,8 @@
 import { recordInvariantErrors } from '@/lib/record-invariants';
 import { statusLabel } from '@/lib/labels';
 import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
-import { clientPricedLines, unitRate, QUOTE_INTERNAL_FIELDS } from '@/lib/client-pricing';
+import { clientPriceView, documentRows } from '@/lib/quote-pricing';
+import { clientQuoteLines, unitRate, QUOTE_INTERNAL_FIELDS } from '@/lib/client-pricing';
 import { taxEnabled } from '@/lib/tax-settings';
 import { notFound } from 'next/navigation';
 import { requirePageModule } from '@/lib/page-modules';
@@ -121,7 +122,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const costLines = documentLines(row, defn, showTax);
   const quoted = financialTotals(row, defn, costLines, company);
   // Clients see selling prices, never the builder's cost and markup.
-  const lines = resource === 'estimates' ? clientPricedLines(costLines, quoted.total - quoted.tax) : costLines;
+  const lines = resource === 'estimates' ? clientQuoteLines(row, costLines, quoted.total - quoted.tax) : costLines;
   const totals = resource === 'estimates' ? financialTotals(row, defn, lines, company) : quoted;
   const docCurrency = totals.currency;
   const status = statusLabel(row.status || 'DRAFT');
@@ -199,8 +200,9 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   const paymentNoticeParts: string[] = [];
   if (isFinancial) {
     if (docCfg.showDeposit && totals.deposit > 0) {
-      paymentNoticeParts.push(`A ${company.depositPct}% deposit of ${money(totals.deposit, docCurrency)} is required before commencement. The balance after deposit is ${money(totals.depositBalance, docCurrency)}.`);
+      paymentNoticeParts.push(`A ${totals.depositPct}% deposit of ${money(totals.deposit, docCurrency)} is required before commencement. The balance after deposit is ${money(totals.depositBalance, docCurrency)}.`);
     }
+    if (resource === 'estimates' && Number(row.retentionPct) > 0) paymentNoticeParts.push(`${Number(row.retentionPct)}% retention is held from each payment until it is due for release.`);
     if (company.paymentTerms) paymentNoticeParts.push(company.paymentTerms);
     else if (docCfg.showPaid) paymentNoticeParts.push(`Please settle by ${dueDate || 'the due date'} and quote ${docNo} on all remittances.`);
     else paymentNoticeParts.push(`Please quote ${docNo} on all correspondence and remittances.`);
@@ -210,7 +212,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
   if (resource === 'estimates' && Math.abs(totals.total - totals.subtotal - totals.tax) >= 0.005) totalRows.push(['Adjustment', money(totals.total - totals.subtotal - totals.tax, docCurrency), false]);
   if (showTax && totals.tax) totalRows.push(['VAT', money(totals.tax, docCurrency), false]);
   if (docCfg.showDeposit && totals.deposit > 0) {
-    totalRows.push([`Deposit (${company.depositPct}%)`, money(totals.deposit, docCurrency), false]);
+    totalRows.push([`Deposit (${totals.depositPct}%)`, money(totals.deposit, docCurrency), false]);
     totalRows.push(['Balance after deposit', money(totals.depositBalance, docCurrency), false]);
   }
   if (docCfg.showPaid && totals.paid > 0) {
@@ -279,14 +281,16 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
       <table className="fp-items">
         <thead><tr><th>#</th><th>Description</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Subtotal</th></tr></thead>
         <tbody>
-          {lines.map((l, i) => <tr key={`${i}-${l.description}`}>
-            <td>{i + 1}</td>
+          {documentRows(lines, resource === 'estimates' ? clientPriceView(row, lines) : 'LINES').map((r, i) => r.kind === 'heading'
+            ? <tr key={`s${i}`}><td colSpan={5} style={{ textAlign: 'left' }}><strong>{r.text}</strong></td><td><strong>{r.amount === null ? '' : money(r.amount, docCurrency)}</strong></td></tr>
+            : [r.line].map(l => <tr key={`${i}-${l.description}`}>
+            <td>{r.no}</td>
             <td>{l.description}{l.detail && <span className="fp-item-detail">{l.detail}</span>}</td>
             <td>{num(l.qty, 2)}</td>
             <td>{l.unit||"—"}</td>
-            <td>{unitRate(l.unitPrice, docCurrency)}</td>
-            <td><strong>{money(l.total, docCurrency)}</strong></td>
-          </tr>)}
+            <td>{r.priced ? unitRate(l.unitPrice, docCurrency) : ''}</td>
+            <td><strong>{r.priced ? money(l.total, docCurrency) : ''}</strong></td>
+          </tr>))}
         </tbody>
       </table>
 

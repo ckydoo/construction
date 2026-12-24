@@ -49,13 +49,10 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
   const qc = useQueryClient();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const [awardOpen,setAwardOpen]=useState(false);
   const [partialHref,setPartialHref]=useState('');
   const [actionError,setActionError]=useState('');const actionErrorRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{setActionError('');setPartialHref('');},[open,row?.id]);
   useEffect(()=>{if(actionError)actionErrorRef.current?.focus();},[actionError]);
-  const [acceptance,setAcceptance]=useState({method:'',acceptedBy:'',confirmed:false});
-  useEffect(()=>{setAwardOpen(false);setAcceptance({method:'',acceptedBy:'',confirmed:false});},[open,row?.id]);
   const url = orgApi(org, `records/${resource}/${row?.id}/convert`);
   const { data, isLoading, error, refetch } = useQuery<FlowData>({
     queryKey: ['convert', org, resource, row?.id],
@@ -64,7 +61,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
     staleTime: 0,
   });
   const convert = useMutation({
-    mutationFn: (to: string) => {setActionError('');return apiSend(url, 'POST', { to, ...(to==='quote-to-job'?{acceptance}:{}) });},
+    mutationFn: (to: string) => {setActionError('');return apiSend(url, 'POST', { to });},
     onSuccess: (r: any) => {
       qc.invalidateQueries();
       if(r.sourceUpdateFailed){setBusy(null);setPartialHref(r.href||'');setActionError('The new record was created, but the source status could not be updated. Do not repeat the conversion. Open the created record and review the source status.');return;}
@@ -168,7 +165,8 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
                   ? <Link href={o.existing.href} className="btn-outline btn-sm whitespace-nowrap"><Lucide.ExternalLink size={13} />Open {o.existing.number || 'created'}</Link>
                   : o.blockedReason ? <p className="text-xs text-amber-800 dark:text-amber-200">{o.blockedReason}</p>
                   : o.awardIssues?.length ? <Link href={`/${org}/quotes/${encodeURIComponent(row?.id||'')}/edit?step=review`} className="btn-primary btn-sm whitespace-nowrap"><Lucide.Pencil size={13} />Finish quotation</Link>
-                  : <Button size="sm" variant="primary" icon="ArrowRightLeft" loading={busy === o.id} disabled={!!busy||!!partialHref} onClick={() => o.id==='quote-to-job'?setAwardOpen(true):submit(o.id)}>{o.label}</Button>}
+                  : o.id==='quote-to-job' ? <Link href={`/${org}/quotes/${encodeURIComponent(row?.id||'')}/edit?next=accept`} className="btn-primary btn-sm whitespace-nowrap"><Lucide.Check size={13} />{o.label}</Link>
+                  : <Button size="sm" variant="primary" icon="ArrowRightLeft" loading={busy === o.id} disabled={!!busy||!!partialHref} onClick={() => submit(o.id)}>{o.label}</Button>}
               </div>
               {!o.existing&&!o.blockedReason&&!!o.awardIssues?.length&&<div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"><p className="font-semibold">Finish these on the quotation first</p><ul className="mt-1 list-disc pl-4">{o.awardIssues.map(x=><li key={x}>{x}</li>)}</ul></div>}
               <div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
@@ -184,15 +182,6 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
               </div>
             </Card>)}</div>}
       </section>
-
-      {awardOpen&&<section className="space-y-3 rounded-md border divider p-4" aria-label="Confirm quotation award">
-        <h3 className="font-semibold">Confirm client acceptance</h3>
-        <p className="text-sm muted">Record who accepted the quotation and how. These acceptance details will be saved in the job scope.</p>
-        <label className="block text-sm">Acceptance method<select className="select mt-1" value={acceptance.method} onChange={e=>setAcceptance(v=>({...v,method:e.target.value}))}><option value="">Choose method…</option><option value="VERBAL">Verbal acceptance</option><option value="WRITTEN">Written acceptance</option></select></label>
-        <label className="block text-sm">Client representative who accepted<input className="input mt-1" maxLength={160} value={acceptance.acceptedBy} onChange={e=>setAcceptance(v=>({...v,acceptedBy:e.target.value}))}/></label>
-        <label className="flex gap-2 text-sm"><input type="checkbox" checked={acceptance.confirmed} onChange={e=>setAcceptance(v=>({...v,confirmed:e.target.checked}))}/>I confirm the client accepted this quotation’s scope and amount.</label>
-        <div className="flex gap-2"><Button disabled={!!busy||!!partialHref} onClick={()=>setAwardOpen(false)}>Cancel award</Button><Button variant="primary" loading={busy==='quote-to-job'} disabled={!!busy||!!partialHref||!acceptance.method||!acceptance.acceptedBy.trim()||!acceptance.confirmed} onClick={()=>submit('quote-to-job')}>Confirm acceptance and create job</Button></div>
-      </section>}
 
       <p className="caption border-t divider pt-3">Choose an available next step to reuse these details in a new record. Disabled modules are not included.</p>
     </div>

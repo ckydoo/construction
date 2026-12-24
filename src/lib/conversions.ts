@@ -1,3 +1,4 @@
+import { clientQuoteLines } from './client-pricing';
 import { taxVisibleFields } from './tax-settings';
 import { statusLabel } from './labels';
 /* Server-side rules for "Convert to…".
@@ -62,6 +63,36 @@ function pricedLines(items: any, markupPct: any, fallback: any, label: string) {
   if (lines.length) return lines;
   const v = amount(fallback);
   return v ? [{ description: label, detail: '', qty: 1, unitPrice: v, total: v }] : [];
+}
+
+/** A quotation's lines at the prices the client accepted, adding up to its total. */
+export function acceptedLines(s: any) {
+  const total = Number(s.total) || 0;
+  const lines = clientQuoteLines(s, normaliseLines(s.items), total).map(({ source: _place, ...l }) => l);
+  if (!lines.length) return pricedLines([], 0, total, `As per quotation ${s.number || ''}`);
+  // An older quotation may have been totalled another way. Each line then carries
+  // its own amount, because a rounded rate would no longer multiply out to it.
+  return lines.every(l => Math.abs(round2(l.qty * l.unitPrice) - l.total) < 0.005) ? lines
+    : lines.map(l => ({ ...l, detail: [`${l.qty} ${l.unit || ''}`.trim(), l.detail].filter(Boolean).join(' · '), qty: 1, unit: 'sum', unitPrice: l.total }));
+}
+
+/** The job's first budget: the quotation's own cost lines, in the same sections. */
+export function acceptedBudget(s: any, project: any): Record<string, any> | null {
+  const items = normaliseLines(s.items).map(({ source: _place, ...l }) => ({ ...l, total: round2(l.qty * l.unitPrice) }));
+  const cost = round2(items.reduce((t, l) => t + l.total, 0));
+  return cost > 0 ? {
+    name: `Budget – ${titleOf(s)}`, projectId: ref(project.id), costCode: 'INITIAL', originalBudget: cost,
+    approvedVariations: 0, committed: 0, actualToDate: 0, items, status: 'APPROVED',
+  } : null;
+}
+
+export function depositInvoice(s: any, project: any, contract: any, depositPct: number, c: BuildCtx): Record<string, any> | null {
+  const value = round2((Number(s.total) || 0) * depositPct / 100);
+  return value > 0 ? {
+    name: `Deposit – ${titleOf(s)}`, kind: 'DEPOSIT', projectId: ref(project.id), clientId: ref(s.clientId), invoiceDate: c.today, dueDate: c.addDays(7), vatPct: c.taxRate,
+    currency: text(s.currency) || 'USD', amountPaid: 0, status: 'DRAFT',
+    items: [{ description: `Deposit, ${depositPct}% of the contract`, detail: text(contract?.number) || '', qty: 1, unit: 'sum', unitPrice: value, total: value }],
+  } : null;
 }
 
 /** Quote lines are pre-markup costs. If there are no itemised lines, use the
@@ -130,14 +161,14 @@ export const CONVERSION_RULES: ConversionRule[] = [
       bidValue: amount(s.total),
       closingDate: text(s.submittedDate),
       notes: text(s.scope),
-      items: pricedLines(s.items, s.markup, s.total, `As per quotation ${s.number || ''}`),
+      items: acceptedLines(s),
       outcome: 'PENDING',
     }),
   },
   {
     id: 'quote-to-job', from: 'estimates', to: 'projects',
-    label: 'Award as job + contract', icon: 'HardHat',
-    hint: 'Award the quote without a formal tender. Creates the job AND its prime contract in one step.',
+    label: 'Client accepted', icon: 'HardHat',
+    hint: 'Sets up the job, contract, budget and deposit invoice from this quotation.',
     build: (s) => ({
       name: titleOf(s),
       code: text(s.number),
@@ -157,7 +188,9 @@ export const CONVERSION_RULES: ConversionRule[] = [
         clientId: ref(s.clientId),
         kind: 'Prime contract',
         value: amount(s.total),
-        items: pricedLines(s.items, s.markup, s.total, `As per quotation ${s.number || ''}`),
+        items: acceptedLines(s),
+        retentionPct: Number(s.retentionPct) || null,
+        depositPct: Number(s.depositPct) || null,
         status: 'DRAFT',
       }),
     }],

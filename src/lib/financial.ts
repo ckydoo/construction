@@ -3,6 +3,7 @@ import { isTaxField } from './tax-settings';
  * fallback rows for older records and totals calculated from entered items. */
 import { RESOURCE_MAP, type ResourceDef } from './resources';
 import type { CompanyProfile } from './company';
+import { quotePrice, round2 } from './quote-pricing';
 
 export type LineCategory = 'labour' | 'materials' | 'plant' | 'subcontract' | 'overheads';
 export const LINE_CATEGORIES: {
@@ -27,7 +28,19 @@ export type DocLine = {
   category?: LineCategory;
   /** Delivery notes only: the stock item this line is added to. */
   stockItemId?: string;
+  /** The part of the job this line belongs to, such as Foundations. The same
+   *  name carries through the quotation, contract, budget, claims and costs. */
+  section?: string;
+  /** The item reference in a client's BOQ, such as A or 2.1.3. */
+  itemNo?: string;
+  /** A sum set by the client. It carries no markup. */
+  provisional?: boolean;
+  /** How the unit cost is made up. The builder's own working, never shown to a client. */
+  buildUp?: BuildUp;
+  /** Where the line sits in the imported Excel file, as "sheet number:row". */
+  source?: string;
 };
+export type BuildUp = { materials?: number; labour?: number; plant?: number; subcontract?: number };
 
 type FinancialDocConfig = {
   title: string;
@@ -101,7 +114,12 @@ const normaliseLine = (raw: any): DocLine | null => {
   const category = LINE_CATEGORIES.some(c => c.id === rawCategory) ? rawCategory as LineCategory : undefined;
   const unit = raw && typeof raw === 'object' && raw.unit != null ? s(raw.unit, 20) : '';
   const stockItemId = s(raw.stockItemId, 100);
-  return { description: description || 'Item', detail, qty, ...(unit ? { unit } : {}), unitPrice, total, ...(category ? { category } : {}), ...(stockItemId ? { stockItemId } : {}) };
+  const section = s(raw.section, 120), itemNo = s(raw.itemNo, 30), source = s(raw.source, 20);
+  const parts = raw.buildUp && typeof raw.buildUp === 'object' ? (['materials', 'labour', 'plant', 'subcontract'] as const)
+    .map(k => [k, Math.max(0, n(raw.buildUp[k]))] as const).filter(([, v]) => v > 0) : [];
+  return { description: description || 'Item', detail, qty, ...(unit ? { unit } : {}), unitPrice, total, ...(category ? { category } : {}), ...(stockItemId ? { stockItemId } : {}),
+    ...(section ? { section } : {}), ...(itemNo ? { itemNo } : {}), ...(raw.provisional === true ? { provisional: true } : {}),
+    ...(parts.length ? { buildUp: Object.fromEntries(parts) } : {}), ...(/^\d+:\d+$/.test(source) ? { source } : {}) };
 };
 
 /** The most lines one record can hold. Saving more is refused with a message
@@ -175,6 +193,7 @@ export type FinancialTotals = {
   paid: number;
   balance: number;
   deposit: number;
+  depositPct: number;
   depositBalance: number;
   explicitItems: boolean;
 };
@@ -188,18 +207,20 @@ export function financialTotals(row: any, def: ResourceDef, lines: DocLine[], co
   const tax = cfg.vatKey ? n(row?.[cfg.vatKey]) : 0;
   const paid = cfg.paidKey ? n(row?.[cfg.paidKey]) : 0;
   const total = n(row?.[cfg.amountKey || def.amountKey || '']) || subtotal + tax;
-  const deposit = cfg.showDeposit && company.depositPct > 0 ? total * company.depositPct / 100 : 0;
+  // A quotation can agree its own deposit; older ones use the company's.
+  const agreed = def.id === 'estimates' && row?.depositPct != null && row.depositPct !== '';
+  const depositPct = cfg.showDeposit ? Math.max(0, agreed ? n(row.depositPct) : company.depositPct) : 0;
+  const deposit = round2(total * depositPct / 100);
   return {
     currency: s(row?.currency || 'USD', 8).toUpperCase() || 'USD',
     subtotal, tax, total, paid,
     balance: Math.max(0, total - paid),
-    deposit,
+    deposit, depositPct,
     depositBalance: Math.max(0, total - deposit),
     explicitItems,
   };
 }
 
-const round2 = (v: number) => Math.round(v * 100) / 100;
 /** Patch record fields when the user edits itemised lines. Existing records
  *  without lines keep their stored totals until their lines are edited. */
 export function financialTotalsPatch(resourceId: string, current: Record<string, any>, lines: DocLine[]): Record<string, any> {
@@ -209,8 +230,7 @@ export function financialTotalsPatch(resourceId: string, current: Record<string,
   const patch: Record<string, any> = {};
   if (cfg.netKey) patch[cfg.netKey] = subtotal;
   if (resourceId === 'estimates') {
-    const markup = n(current.markup);
-    patch.total = round2(subtotal * (1 + markup / 100));
+    patch.total = quotePrice(lines, current.markup, current.contingencyPct).total;
   } else if (resourceId === 'purchaseOrders') {
     // An order keeps one figure, "Order value". Lines without prices leave a typed value alone.
     if (subtotal) patch.amount = round2(subtotal * (1 + n(current.vatPct ?? 0) / 100));
