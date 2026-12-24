@@ -1,5 +1,5 @@
 'use client';
-/* Home: what needs you today, money in and out, and your jobs. Nothing else. */
+/* Home: Myla Assistant, what needs you today, money in and out, and your jobs. Nothing else. */
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import { resourceFullyEnabled, moduleEnabled, hrefVisible } from '@/lib/module-v
 import { Button, Card, Icon, Badge, Skeleton, EmptyState } from '@/components/ui';
 import EmailVerificationReminder from '@/components/EmailVerificationReminder';
 import QuickstartCard from '@/components/QuickstartCard';
+import HomeAssistant from '@/components/HomeAssistant';
 import { useDisplayCurrency, useDisplayMoney } from '@/components/DisplayCurrencyProvider';
 import { usePlatformPublic } from '@/lib/use-platform-public';
 import { homeTasks, type HomeTask } from '@/lib/my-work';
@@ -82,6 +83,7 @@ export default function DashboardPage(){
     {meta?.user?.temporaryPassword&&<Card className="p-4"><p className="text-sm font-semibold">Change your temporary password</p><p className="mt-1 text-xs muted">Choose a private password when you can.</p><Link className="mt-2 inline-block text-sm text-brand-700 underline" href={`/accept-invite/password?next=${encodeURIComponent(`/${org}/dashboard`)}`}>Change password</Link></Card>}
     <div><h1 className="page-title">{greeting(String(meta.user?.name||'').split(' ')[0])}</h1>
       <p className="mt-1 text-[15px] muted">{outside?`Your work with ${meta?.org?.name}`:today}{many&&!outside?` · ${num(jobs.length)} jobs running`:''}</p></div>
+    <HomeAssistant org={org} meta={meta}/>
     <QuickstartCard org={org} counts={data?.counts||null} config={config} role={role}/>
     {empty&&(demo||!canWrite(role,'clients'))&&<Card><EmptyState icon="Database" title="Nothing here yet" description={demo?'Load demo data to look around, or start by adding your first client and job.':canWrite(role,'clients')?'Start by adding your first client and job.':'Jobs and records shared with you will appear here.'} action={demo?<Link href={`/${org}/settings?tab=data`}><Button variant="primary" icon="Database">Load demo data</Button></Link>:on('clients')&&canWrite(role,'clients')?<Link href={`/${org}/m/clients?new=1`}><Button variant="primary" icon="Plus">Add your first client</Button></Link>:undefined}/></Card>}
     {!empty&&<>

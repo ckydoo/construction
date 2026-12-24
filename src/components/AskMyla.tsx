@@ -16,16 +16,9 @@ import {chooseDocs,readFiles} from '@/lib/doc-client';
 import {DOC_ACCEPT,type DocRead} from '@/lib/doc-read';
 import DocumentAnswer from './DocumentAnswer';
 import {isExternalFileDrag} from './FileDropZone';
+import {SEARCHES,takeMylaStart} from '@/lib/myla-start';
 import {mylaFollowUps,MYLA_LABELS,type MylaAnswer,type MylaChatSummary,type MylaOutcome,type MylaRecord,type MylaResource,type MylaTurn} from '@/lib/ask-myla';
 
-/** Built-in searches. They never use the AI service, so they run at once. */
-const SEARCHES:{resource:MylaResource;icon:string;text:string}[]=[
-  {resource:'estimates',icon:'FileText',text:'Which quotations are awaiting a decision?'},
-  {resource:'arInvoices',icon:'Wallet',text:'Which invoices are overdue?'},
-  {resource:'tasks',icon:'ListChecks',text:'Show overdue tasks'},
-  {resource:'clients',icon:'Users',text:'How many clients do we have?'},
-  {resource:'projects',icon:'HardHat',text:'Show my recent jobs'},
-];
 const CHANGE='Update the phone number of ';
 type Turn={key:string;id?:string;question:string;state:'busy'|'done'|'stopped'|'failed';steps:string[];reply?:MylaAnswer;problem?:Problem;outcome?:MylaOutcome;live?:boolean;unsaved?:boolean;
   /** Files sent with this question, where they were kept, and every line found in them. */
@@ -83,6 +76,12 @@ export default function AskMyla({org,chatId,onSaved,resources,canChangeClients,c
       else change(()=>({state:'failed',problem:problemFrom(e,'The request timed out. No records were changed. Please try again.')}));
     }finally{if(stop.current===control)stop.current=null;}
   },[org,shown,loading,onSaved,qc]);
+  // Arriving from Home: its question is asked at once. Files wait in the box, so a question can be added.
+  useEffect(()=>{
+    const start=chatId?null:takeMylaStart(org);if(!start)return;
+    if(start.files?.length&&canRead){attach(start.files);setQuestion(start.question||'');}
+    else if(start.question)void ask(start.question);
+  },[]); // eslint-disable-line react-hooks/exhaustive-deps
   function attach(more:File[]){if(!more.length||!canRead)return;const got=chooseDocs(files,more);setFiles(got.files);setRefused(got.problem);box.current?.focus();}
   function submit(){if(stop.current||loading||!(question.trim()||files.length))return;const chosen=files;setFiles([]);setRefused('');void ask(question,undefined,chosen.length?{files:chosen}:undefined);}
   const again=(t:Turn)=>ask(t.question,t.key,t.files||t.kept?{files:t.files,kept:t.kept}:undefined);

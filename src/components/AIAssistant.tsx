@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {apiGet,orgApi} from '@/lib/client';
@@ -21,6 +21,9 @@ export default function AIAssistant({org}:{org:string}){
   const chatId=useSearchParams().get('chat'),[history,setHistory]=useState(false),[fresh,setFresh]=useState(0);
   // Each chat has its own address, so Back, refresh and bookmarks work.
   const address=useCallback((id:string|null,replace=false)=>{const url=`${window.location.pathname}${id?`?chat=${encodeURIComponent(id)}`:''}`;window.history[replace?'replaceState':'pushState'](null,'',url);},[]);
+  // Home's "Past chats" opens the list on a phone. Wider screens always show it.
+  const listChats=useSearchParams().get('chats')==='1';
+  useEffect(()=>{if(listChats){if(!matchMedia('(min-width: 1024px)').matches)setHistory(true);address(null,true);}},[listChats,address]);
   const saved=useCallback((id:string)=>address(id,true),[address]);
   if(error)return <p role="alert">Workspace permissions could not load. Refresh and try again.</p>;
   if(!meta)return <p className="muted">Loading workspace…</p>;

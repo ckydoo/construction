@@ -473,6 +473,7 @@ export default function DocumentationPage() {
             [7, 'My work', 'Approvals, late invoices, unanswered questions and open safety or quality actions in one list. Every approval is recorded under your name.'],
             [8, 'Job profitability', 'See each job’s revised contract, actual cost, forecast final cost, margin, billing position and cash gap in one read-only cockpit.'],
             [9, 'Three-way match', 'Compare purchase orders, delivery notes and supplier bills. Duplicate invoices, missing links and price variances are held before payment.'],
+            [10, 'Myla Assistant', 'On a paid plan, the box at the top answers questions about your jobs and money, and reads a BOQ, quotation or bill you add.'],
           ].map(([n, t, d]) => <div key={n} className="flex items-start gap-2.5">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-500 text-xs font-bold text-white">{n}</span>
             <div><p className="text-[12px] font-semibold text-ink-900 dark:text-white">{t}</p><p className="caption">{d}</p></div>

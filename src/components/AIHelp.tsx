@@ -1,7 +1,7 @@
 'use client';
 /** The notice stays in view; the detail behind it is one tap away. */
-export default function AIHelp({ask=false}:{ask?:boolean}){
-  return <details className={ask?'text-center text-xs muted open:max-h-[45vh] open:overflow-y-auto':'text-sm muted'}>
+export default function AIHelp({ask=false,left=false}:{ask?:boolean;left?:boolean}){
+  return <details className={ask?`${left?'text-left':'text-center'} text-xs muted open:max-h-[45vh] open:overflow-y-auto`:'text-sm muted'}>
     <summary className="cursor-pointer list-none leading-relaxed [&::-webkit-details-marker]:hidden">By using Myla, you agree that your {ask?'question, the files you add, and the records needed to answer it go to an external AI service.':'description goes to an external AI service. Do not include confidential details.'} <span className="font-semibold text-brand-800 underline-offset-2 hover:underline dark:text-brand-300">About AI and privacy</span></summary>
     <ul className="mt-3 list-disc text-left space-y-1.5 pl-5">
       {ask?<>
