@@ -1,6 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+/** True while the extra history entry is being removed, so that step is not taken for the person's own. */
+let letting = false;
+
 /**
  * Stops typed work being lost. While `dirty`, closing asks first, the browser's
  * Back button asks instead of leaving, and closing the tab shows the browser's
@@ -21,14 +24,14 @@ export function useUnsavedGuard(dirty: boolean, close: () => void) {
     // One extra history entry for the same page gives Back something to undo.
     const hold = () => window.history.pushState({ ...window.history.state, mylaUnsaved: true }, '', window.location.href);
     hold();
-    const onBack = () => { hold(); setAsking(true); };
+    const onBack = () => { hold(); if (!letting) setAsking(true); };
     const onLeave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('popstate', onBack);
     window.addEventListener('beforeunload', onLeave);
     return () => {
       window.removeEventListener('popstate', onBack);
       window.removeEventListener('beforeunload', onLeave);
-      if (window.history.state?.mylaUnsaved) window.history.back();
+      if (window.history.state?.mylaUnsaved) { letting = true; window.addEventListener('popstate', () => setTimeout(() => { letting = false; }), { once: true }); window.history.back(); }
     };
   }, [dirty]);
 

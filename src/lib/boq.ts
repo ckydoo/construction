@@ -19,7 +19,7 @@ export const BOQ_ROLE_LABELS: Record<BoqRole, string> = {
 export type BoqColumns = { header: number } & Partial<Record<BoqRole, number>>;
 export type BoqLayout = Record<number, BoqColumns>;
 /** Kept with the quotation so the priced file can go back in the same layout. */
-export type BoqSource = { name: string; fileId?: string; layout: BoqLayout };
+export type BoqSource = { name: string; fileId?: string; /** Every file, when the work came from several photos. */ fileIds?: string[]; layout: BoqLayout };
 
 export type BoqResult = {
   lines: QuoteLine[];

@@ -1,5 +1,6 @@
 import {RESOURCES} from './resources';
 import {canRead,ROLE_RULES} from './catalog';
+import type {DocSummary} from './doc-read';
 import {resourceFullyEnabled,type ConfigLike} from './module-visibility';
 export const MYLA_RESOURCES=RESOURCES.map(r=>r.id);
 export type MylaResource=typeof MYLA_RESOURCES[number];
@@ -59,6 +60,8 @@ export function mylaServiceFailure(status:number,body?:unknown){
   if(typeof providerCode==='string'&&Object.hasOwn(providerMessages,providerCode)){code=providerCode;message=providerMessages[providerCode];}
   return {code,error:`${message} Support code: ${code}. Nothing was saved or sent.`};
 }
+/** The AI service failed; `body` is safe to show. */
+export class MylaServiceError extends Error{constructor(public body:{error:string;code:string},public status:number){super(body.error);}}
 export function parseMylaPlan(raw:unknown):MylaPlan{
   if(!raw||typeof raw!=='object')throw new Error('Please name a register you can access and the record or count you need.');
   const p=raw as Record<string,unknown>;
@@ -97,7 +100,9 @@ export type MylaBasis={registers:string[];role:string;entity:string|null;project
  * build on it. `steps` are the checks that really happened, in order. */
 export type MylaAnswer={actionIntent?:MylaIntent;answer:string;note?:string;checkedAt:string;records:MylaRecord[];register?:{label:string;href:string};resource?:string;filter?:string;query?:string;steps?:string[];missing?:number;
   /** A written reply: `answer` is simple Markdown and `links` are the records it names. */
-  chat?:true;links?:{text:string;href:string}[];basis?:MylaBasis};
+  chat?:true;links?:{text:string;href:string}[];basis?:MylaBasis;
+  /** What was found in files the person sent. */
+  doc?:DocSummary};
 export type MylaChatSummary={id:string;title:string;updatedAt:string};
 export type MylaOutcome={state:'none'|'pending'|'executing'|'succeeded'|'failed'|'unknown'|'cancelled';title:string;href:string};
 export type MylaTurn={id:string;question:string;reply:MylaAnswer;outcome?:MylaOutcome};

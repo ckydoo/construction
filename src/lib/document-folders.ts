@@ -9,6 +9,8 @@ export const AUTO_BUCKETS = [
   { key: 'handover', label: 'Handover', icon: 'PackageCheck', types: ['O&M manual', 'Report', 'Method statement', 'Other'] },
 ] as const;
 
+/** Files that came in before there was a job for them. */
+export const UNFILED = 'unfiled';
 export const projectKey = (projectId: string) => `p:${projectId}`;
 export const bucketKey = (projectId: string, bucket: string) => `p:${projectId}:${bucket}`;
 export const customKey = (id: string) => `f:${id}`;
@@ -51,7 +53,7 @@ export type LibraryFile = {
 /** Build the folder tree for a workspace. Derived folders are always present. */
 export function buildFolderTree(projects: { id: string; name: string }[], custom: {
   id: string; name: string; parent_key: string | null; project_id: string | null;
-}[]): { folders: LibraryFolder[]; byKey: Map<string, LibraryFolder> } {
+}[], unfiled = false): { folders: LibraryFolder[]; byKey: Map<string, LibraryFolder> } {
   const folders: LibraryFolder[] = [];
   for (const p of projects) {
     folders.push({ key: projectKey(p.id), name: p.name, parentKey: '', projectId: p.id, custom: false, icon: 'HardHat' });
@@ -62,6 +64,7 @@ export function buildFolderTree(projects: { id: string; name: string }[], custom
   for (const f of custom) {
     folders.push({ key: customKey(f.id), name: f.name, parentKey: f.parent_key || '', projectId: f.project_id, custom: true, icon: 'Folder' });
   }
+  if (unfiled) folders.unshift({ key: UNFILED, name: 'Not in a job yet', parentKey: '', projectId: null, custom: false, icon: 'Inbox' });
   const byKey = new Map(folders.map(f => [f.key, f]));
   return { folders, byKey };
 }

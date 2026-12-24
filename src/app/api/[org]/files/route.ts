@@ -7,6 +7,7 @@ import { writeGuard, readGuard, capabilityGuard, billingGuard } from '@/lib/guar
 import { buildScope, visibleResources, allowedRecordIds } from '@/lib/access';
 import { getRecord, createRecord, logActivity } from '@/lib/records';
 import { resolveFolderKey } from '@/lib/folders';
+import { UNFILED } from '@/lib/document-folders';
 import { fetchAll } from '@/lib/fetch';
 import { attachmentView } from '@/lib/views';
 import { MAX_FILE_BYTES, safeFileName, storageBucket, storagePath, revisionLabel } from '@/lib/files';
@@ -32,7 +33,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ org: st
   // job, then attach the file to that record. This keeps Storage RLS, revision
   // chains and record-level permissions identical to record attachments.
   if (folderKey && !recordId) {
-    const resolved = await resolveFolderKey(a, scope, folderKey);
+    // Staff who see only their own jobs could not open a file that is in no job.
+    const resolved = folderKey === UNFILED && !scope.kind ? { projectId: undefined, documentType: 'Other' } : await resolveFolderKey(a, scope, folderKey);
     if (!resolved) return NextResponse.json({ error: 'Choose a folder you can access' }, { status: 403 });
     resource = 'documents';
     const def = getResource(resource);

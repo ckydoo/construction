@@ -1,5 +1,15 @@
 # Ask Myla
 
+> Documents, December 2026. Myla reads PDFs, photos, Word and Excel files in the chat and on the quotation page.
+> - **Path:** the device sends each file straight to Storage (`ai/documents`, signed upload), because a Vercel function accepts about 4.5 MB. `ai/read` then opens it, `src/lib/doc-parts.ts` cuts it into parts (2 pages, one photo or about 7,000 characters), and `src/lib/doc-reader.ts` reads six parts at a time through the `ai-quotation` function (`task: "read"`).
+> - **Exact Excel:** a sheet with clear headings is read by `boq.ts`. The AI service only sees the document for its title, names and any question.
+> - **Checks:** `src/lib/doc-read.ts` compares quantity, price and amount, and the lines with the printed total. A part that failed, a line left out or a line that is hard to read is always named. Nothing is corrected quietly.
+> - **Kept files:** each file becomes a draft in the document register, in the folder "Not in a job yet". Clients and subcontractors never see drafts. When the client accepts a quotation, its files move to the job. Staff limited to their own jobs cannot open such files, so theirs are read without being kept, and attached to the quotation on saving.
+> - **Results:** a BOQ or quotation opens in the quotation editor, a supplier's price as an order, an invoice as a bill. The person saves it there. A saved chat keeps the summary, not the lines.
+> - **Limits:** 10 files, 40 pages and 12 MB at a time. One document counts once against the daily allowance.
+> - **Privacy:** the same two models and `zdr` providers. The model reads PDFs itself (`engine: native`), so no other parser receives them.
+> - **Rollout order:** the `ai-quotation` function first, then the web app. There is no migration. Reading real documents has not been tried with the live models yet; the tests use scripted answers (`scripts/doc-read-qa.ts`).
+
 > Conversation over the company's records, December 2026. This replaces the single-lookup design described further down, which now applies only to the suggested searches.
 > - **How it works:** `src/lib/myla-agent.ts` holds the loop. The AI model asks for lookups, `src/lib/myla-tools.ts` runs them, and the results go back until the model answers (7 steps and 100 seconds at most). The `ai-quotation` function only forwards each step (`task: "chat"`).
 > - **What leaves Myla:** the question, up to six earlier turns of the same chat, and the records each lookup returned. National ID numbers, emergency contacts and bank account numbers are never read by a tool. Requests go only to endpoints with `data_collection: deny` and `zdr: true` (no training, no retention).

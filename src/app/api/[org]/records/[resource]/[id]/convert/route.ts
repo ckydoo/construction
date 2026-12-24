@@ -1,3 +1,5 @@
+import { parseSource } from '@/lib/boq';
+import { fileDocs } from '@/lib/doc-store';
 import { quoteAwardErrors, quoteAwardScope, quoteAwardSourceIssues } from '@/lib/quote-award';
 /* "Convert to…" — the continuous commercial flow.
  *
@@ -288,6 +290,12 @@ export async function POST(req: Request, { params }: Ctx) {
     await extra('budget', 'budgets', canReviewJobBudget(a.role, a.config), budgetsOn ? acceptedBudget(sourceRow, created.row) : null, initialBudgetId(a.orgId, created.row.id));
     await extra('deposit invoice', 'arInvoices', visibleConversionResource(a.config, a.role, 'arInvoices') && !writeGuard(a.config, a.role, 'arInvoices'),
       depositInvoice(sourceRow, created.row, rows[1], deal.depositPct, ctx));
+  }
+
+  // The document this price came from belongs with the job from now on.
+  if (deal) {
+    const from = parseSource((sourceRow as Record<string, unknown>).boqSource), ids = [...new Set([from?.fileId, ...(from?.fileIds || [])])].filter((x): x is string => typeof x === 'string').slice(0, 10);
+    await fileDocs(a, ids, created.row.id).catch(() => 0);
   }
 
   let sourceUpdated = false;

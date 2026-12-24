@@ -42,9 +42,11 @@ Deno.serve(async (req: Request) => {
   const RETRY = [404,408,429,500,502,503,504];
   try {
     const raw = await req.text();
-    if (raw.length > 320000) return respond({error:'Request too large'},413);
+    // Only a document may be large. Twelve megabytes of files is sixteen as text.
+    if (raw.length > 18000000) return respond({error:'Request too large'},413);
     const b = JSON.parse(raw);
     const task=b.task??'quotation';
+    if (task!=='read'&&raw.length > 320000) return respond({error:'Request too large'},413);
     const uuid=/^[0-9a-f-]{36}$/i;
     if (task==='chat') {
       // One step of a conversation. The app holds the loop, runs every lookup
@@ -67,6 +69,27 @@ Deno.serve(async (req: Request) => {
       const choice=(await response.json()).choices?.[0],said=choice?.message;
       if (!said||!['stop','tool_calls'].includes(choice.finish_reason)||(typeof said.content!=='string'&&!said.tool_calls?.length)) return respond({error:'AI returned an incomplete response. Please try again.'},502);
       return respond({backup,message:{content:said.content??'',...(said.tool_calls?.length?{tool_calls:said.tool_calls}:{}),...(said.reasoning_details?{reasoning_details:said.reasoning_details}:{})}});
+    }
+    if (task==='read') {
+      // One part of a document the person chose. The app splits the document,
+      // counts it against the daily allowance and checks everything returned.
+      const part=(p:any)=>p&&(p.type==='text'?typeof p.text==='string':p.type==='image_url'?/^data:image\/(jpeg|png|webp|gif);base64,/.test(p.image_url?.url||''):p.type==='file'&&/^data:application\/pdf;base64,/.test(p.file?.file_data||''));
+      if (!Array.isArray(b.messages)||b.messages.length!==2||b.messages[0]?.role!=='system'||typeof b.messages[0].content!=='string'||b.messages[1]?.role!=='user'||!Array.isArray(b.messages[1].content)||!b.messages[1].content.length||!b.messages[1].content.every(part)||(b.schema!==undefined&&(!b.schema||typeof b.schema!=='object'))) return respond({error:'Invalid document request'},400);
+      if (!uuid.test(b.orgId)||!uuid.test(b.userId)) return respond({error:'Invalid workspace'},400);
+      const pdf=b.messages[1].content.some((p:any)=>p.type==='file');
+      const read=(selected:string,timeout:number)=>send({model:selected,messages:b.messages,max_tokens:32000,reasoning:{effort:'low'},provider,
+        ...(b.schema?{response_format:{type:'json_schema',json_schema:{name:'document',strict:true,schema:b.schema}}}:{}),
+        // The model reads the PDF itself, so no separate parsing service sees it.
+        ...(pdf?{plugins:[{id:'file-parser',pdf:{engine:'native'}}]}:{})},timeout);
+      let response:Response|null=null;
+      try { response=await read(model,90000); } catch { response=null; }
+      if (!response||RETRY.includes(response.status)) { await response?.body?.cancel(); response=await read(fallbackModel,50000); }
+      if (!response.ok) return denied(response.status);
+      const choice=(await response.json()).choices?.[0],said=choice?.message?.content;
+      // The app sends a shorter part when one answer cannot hold every line.
+      if (choice?.finish_reason==='length') return respond({error:'This part is too long.',code:'MYLA_PART_TOO_LONG'},422);
+      if (choice?.finish_reason!=='stop'||typeof said!=='string'||!said.trim()) return respond({error:'AI returned an incomplete response. Please try again.'},502);
+      return respond({text:said});
     }
     if (raw.length > 24000) return respond({error:'Request too large'},413);
     if (typeof b.prompt!=='string' || b.prompt.length<(['ask','action-draft'].includes(task)?3:20) || b.prompt.length>6000 || !Array.isArray(b.rates) || b.rates.length>40 || !/^[A-Z]{3}$/.test(b.currency)) return respond({error:'Invalid quotation request'},400);
