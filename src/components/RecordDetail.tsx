@@ -192,7 +192,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const previewButton = canPreview&&<Button size="sm" variant="outline" icon="Eye" onClick={()=>document.getElementById('document-preview')?.scrollIntoView({behavior:'smooth',block:'start'})}>Preview</Button>;
   const canSend = canPreview&&canEdit&&emailState(def.id,displayRow?.status)!=='no';
   const sendButton = canSend&&<Button size="sm" variant="primary" icon="Send" onClick={()=>setSendOpen(true)}>Email to client</Button>;
-  const sendFlow = canSend&&<SendDocument org={org} resource={def.id as 'estimates'|'arInvoices'} row={displayRow} open={sendOpen} onClose={()=>setSendOpen(false)} onEdit={onEdit}/>;
+  const sendFlow = canSend&&<SendDocument org={org} resource={def.id as 'estimates'|'changeOrders'|'arInvoices'} row={displayRow} open={sendOpen} onClose={()=>setSendOpen(false)} onEdit={onEdit}/>;
   const downloadLink = <a href={pdfHref} download><Button size="sm" icon="FileDown">Download PDF</Button></a>;
   const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-xs muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
   const inlineActions = <div className="flex flex-wrap gap-2">

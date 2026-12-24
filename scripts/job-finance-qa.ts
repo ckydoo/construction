@@ -5,6 +5,8 @@ import { computeJobProfitability } from '../src/lib/profitability';
 import { validateFields } from '../src/lib/field-validation';
 import { RESOURCE_MAP } from '../src/lib/resources';
 import { financialTotalsPatch, normaliseLines } from '../src/lib/financial';
+import { documentRows } from '../src/lib/quote-pricing';
+import { retentionNotice } from '../src/lib/retention-reminders';
 import { CONVERSION_RULES } from '../src/lib/conversions';
 
 const cfg: any = { base: 'USD', rates: { USD: 1 } }, today = '2026-12-24';
@@ -106,4 +108,15 @@ assert.equal(at('Foundations').remaining, -350); assert.deepEqual([at('Veranda')
 assert.equal(at(NO_SECTION).cost, 90);
 const totalCost = cost.reduce((t, r) => t + r.cost, 0);
 assert.equal(totalCost, 600 + 9150 + 1300 + 90, 'no cost is lost');
+
+// An unsent deposit is not taken off, and the claim says so.
+f = run({ contracts: [contract], changeOrders: [], arInvoices: [{ ...deposit, number: 'INV-1', status: 'DRAFT' }], paymentApps: [] });
+assert.equal(workOutClaim(f.claim, { 'work:Walls': 50 }).deposit, 0); assert.deepEqual(f.claim.unsent, ['INV-1']);
+// A claim prints as a flat list, without a heading over retention.
+assert.deepEqual(documentRows(c1.lines).filter(r => r.kind === 'heading'), []);
+// Retention notices: none while work goes on, half at completion, the rest after the defects period.
+const kept = { contracts: [contract], arInvoices: [asInvoice('i1', c1, 1)], paymentApps: [] }, tell = (p: any) => retentionNotice('o', { ...project, ...p }, kept, today, (v, c) => `${c} ${v}`);
+assert.equal(tell({}), null);
+assert.match(tell({ status: 'COMPLETED', endDate: '2026-12-01' })!.body, /^USD 715 is due/);
+assert.match(tell({ status: 'CLOSED', closedOn: '2026-05-01' })!.body, /^USD 1430 is due.*defects period/);
 console.log('PASS job finance: claims, retention, variations and cost by section');

@@ -273,7 +273,7 @@ export default async function DocumentPreviewPage({ params }: Ctx) {
 
       <p className="fp-intro">Dear {partyName}, {documentIntro(resource,row.status,company.quoteIntro,showTax)}</p>
 
-      {isFinancial && <div className="fp-notice">
+      {isFinancial && resource !== 'changeOrders' && <div className="fp-notice">
         <div className="fp-notice-label">Payment notice</div>
         <div className="fp-notice-text">{paymentNoticeParts.join(' ')}</div>
       </div>}

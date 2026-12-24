@@ -5,6 +5,8 @@
 import { supabaseAdmin } from './supabase';
 import { toRow } from './records';
 import { WORKFLOW_RULES } from './workflow';
+import { finishedJobs, retentionNotice } from './retention-reminders';
+import { money } from './format';
 import { deliverPendingEmails } from './email';
 import { inAppAllowed, type NotificationPreferencesRow } from './notification-preferences';
 import {
@@ -100,6 +102,27 @@ async function collectState(now: Date) {
   return { orgs, orgMap, items, support, nowMs };
 }
 
+/** Retention that can be invoiced now, for companies that use invoices. */
+async function retentionNotices(orgMap: Map<string, OrgRow>, now: Date) {
+  const cols = 'id,organization_id,project_id,resource,status,title,number,data,created_at,updated_at';
+  const held = await fetchAllAdmin('records', q => q.in('resource', ['arInvoices', 'paymentApps']).is('deleted_at', null).like('data->>items', '%"retention"%'), cols);
+  const jobIds = Array.from(new Set(held.map(r => String(toRow(r).projectId || '')).filter(Boolean)));
+  const out: NonNullable<ReturnType<typeof retentionNotice>>[] = [], today = dayKey(now);
+  for (let i = 0; i < jobIds.length; i += 100) {
+    const ids = jobIds.slice(i, i + 100);
+    const projects = await fetchAllAdmin('records', q => q.eq('resource', 'projects').in('id', ids).is('deleted_at', null), cols);
+    const jobs = projects.map(p => ({ org: String(p.organization_id), row: toRow(p) })).filter(p => finishedJobs([p.row]).length && orgMap.has(p.org) && orgResources(orgMap.get(p.org)!).has('arInvoices'));
+    if (!jobs.length) continue;
+    const linked = await fetchAllAdmin('records', q => q.in('resource', ['contracts', 'arInvoices', 'paymentApps']).in('project_id', jobs.map(j => String(j.row.id))).is('deleted_at', null), cols);
+    for (const j of jobs) {
+      const of = (resource: string) => linked.filter(r => r.resource === resource && String(r.organization_id) === j.org).map(toRow).filter(r => r.projectId === j.row.id);
+      const n = retentionNotice(j.org, j.row, { contracts: of('contracts'), arInvoices: of('arInvoices'), paymentApps: of('paymentApps') }, today, money);
+      if (n) out.push(n);
+    }
+  }
+  return out;
+}
+
 export async function runReminderSweep(now = new Date()): Promise<{ created: number; candidates: number }> {
   const { orgMap, items, support, nowMs } = await collectState(now);
   let created = 0;
@@ -130,6 +153,11 @@ export async function runReminderSweep(now = new Date()): Promise<{ created: num
     const eventKey = `reminder:${state}:${item.resource}:${item.id}:${dueKey}`;
     if (await notifyUsersByCategory(item.orgId, await rolesFor(item.orgId, item.resource, item.roles), category,
       title, body, kind, item.href, eventKey, { respectQuietHours: true, now })) created++;
+  }
+
+  for (const n of await retentionNotices(orgMap, now)) {
+    const people = await rolesFor(n.orgId, 'retention', ['OWNER', 'ADMIN', 'FINANCE_MANAGER', 'ACCOUNTANT']);
+    if (await notifyUsersByCategory(n.orgId, people, 'tasks', n.title, n.body, 'INFO', n.href, n.eventKey, { respectQuietHours: true, now })) created++;
   }
 
   for (const ticket of support) {

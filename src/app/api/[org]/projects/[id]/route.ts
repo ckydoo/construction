@@ -108,6 +108,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       forecast: totals.forecast, committed: grouped.purchaseOrders ? orderedNotBilled(grouped.purchaseOrders, grouped.apBills || [], cfg, own) : 0,
       lines: budgetRows(grouped.budgets || [], cfg, own, job.costSource === 'budget lines', grouped.changeOrders || []),
     },
+    markup: outside ? undefined : Number(source?.markup) || 0,
     finance: outside ? null : jobFinance({ project, source: sourceResource === 'estimates' ? source : null, grouped, cfg, today, showCost: ['none', 'transactions'].includes(job.costSource), taxRate: taxDefault(a.config.tax) }),
     supplierPayables:isExternal(a.role)?null:payableSummary(grouped.apBills||[],cfg),
     sourceDocument: source ? {title:source.name||source.title||source.number,number:source.number,resource:sourceResource,href:`/${encodeURIComponent(org)}/m/${sourceResource}?open=${encodeURIComponent(source.id)}`,items:normaliseLines(source.items).slice(0,100).map(line=>({description:line.description,unit:line.unit,qty:line.qty,unitPrice:line.unitPrice,total:line.total}))} : null,

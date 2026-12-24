@@ -9,6 +9,7 @@ import { useUnsavedGuard } from './useUnsavedGuard';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { date } from '@/lib/format';
+import { DOCUMENT_WORDS } from '@/lib/document-email';
 
 type Sent = { to: string; at: string; by: string };
 type Defaults = {
@@ -27,9 +28,9 @@ export function SentHistory({ org, resource, id }: { org: string; resource: stri
 }
 
 export default function SendDocument({ org, resource, row, open, onClose, onEdit }: {
-  org: string; resource: 'estimates' | 'arInvoices'; row: any; open: boolean; onClose: () => void; onEdit?: () => void;
+  org: string; resource: 'estimates' | 'changeOrders' | 'arInvoices'; row: any; open: boolean; onClose: () => void; onEdit?: () => void;
 }) {
-  const kind = resource === 'estimates' ? 'quotation' : 'invoice';
+  const { kind, sent } = DOCUMENT_WORDS[resource];
   const qc = useQueryClient(); const toast = useToast();
   const url = orgApi(org, `records/${resource}/${row?.id}/send`);
   const { data, error, refetch } = useQuery<Defaults>({ queryKey: ['send', org, resource, row?.id], queryFn: () => apiGet(url), enabled: open && !!row?.id, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
@@ -52,7 +53,7 @@ export default function SendDocument({ org, resource, row, open, onClose, onEdit
     setSending(true); setProblem(''); setMissing([]);
     try {
       const r: any = await apiSend(url, 'POST', { ...form, copy, reviewed, requestId: requestId.current });
-      toast.push({ tone: 'success', title: `${resource === 'estimates' ? 'Quotation' : 'Invoice'} emailed`, description: `Sent to ${r.to}` });
+      toast.push({ tone: 'success', title: `${kind[0].toUpperCase()}${kind.slice(1)} emailed`, description: `Sent to ${r.to}` });
       qc.invalidateQueries(); onClose();
     } catch (e: any) {
       requestId.current = newId();
@@ -83,7 +84,7 @@ export default function SendDocument({ org, resource, row, open, onClose, onEdit
         <p className="flex items-center gap-2 rounded-lg border divider px-3 py-2 text-xs"><Icon name="Paperclip" size={14} className="shrink-0 text-slate-400"/><span className="min-w-0 break-all">{data.filename}</span></p>
         <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" className="mt-0.5" checked={copy} onChange={e => setCopy(e.target.checked)}/><span>Send me a copy at {data.copyTo}</span></label>
         {data.draft && <label className="flex items-start gap-2.5 rounded-lg border divider bg-slate-50 p-3 text-sm dark:bg-ink-950/40"><input type="checkbox" className="mt-0.5" checked={reviewed} onChange={e => setReviewed(e.target.checked)}/>
-          <span>I have checked the details and the amount. This {kind} is still a draft, so sending it also marks it as {resource === 'estimates' ? 'submitted' : 'issued'}.</span></label>}
+          <span>I have checked the details and the amount. This {kind} is still a draft, so sending it also marks it as {sent}.</span></label>}
         {data.replyTo && <p className="text-xs muted">If your client replies, it goes to {data.replyTo}.</p>}
       </div>}
   </Drawer><ConfirmDialog {...dialog}/></>;

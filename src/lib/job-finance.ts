@@ -64,6 +64,7 @@ export type ClaimBasis = {
   number: number; rows: ClaimRow[]; contract: number; retentionPct: number;
   /** Money already invoiced ahead of the work, and how much of it earlier claims have given back. */
   depositPct: number; depositLeft: number; earlierLeft: number; vatPct: number; otherCurrency: boolean;
+  /** Deposit or stage invoices not sent yet, so not taken off. */ unsent: string[];
 };
 export function claimBasis(input: { project: Row; work: WorkRow[]; contracts: Row[]; quotation?: Row | null; invoices: Row[]; certificates: Row[]; currency: string; taxRate: number; editing?: string }): ClaimBasis {
   const same = (r: Row) => up(r.currency || input.currency) === up(input.currency);
@@ -78,9 +79,11 @@ export function claimBasis(input: { project: Row; work: WorkRow[]; contracts: Ro
     })) };
   });
   const net = (i: Row) => num(i.amount ?? i.total);
-  const deposits = sum(live.filter(i => same(i) && i.kind === 'DEPOSIT'), net);
+  // A deposit the client has not been asked for yet cannot be taken off what they owe.
+  const sent = (i: Row) => up(i.status) !== 'DRAFT';
+  const deposits = sum(live.filter(i => same(i) && i.kind === 'DEPOSIT' && sent(i)), net);
   // Stage invoices made before claims were used carry no sections, so the next claim gives them back in full.
-  const plain = live.filter(i => same(i) && i.id !== input.editing && !['DEPOSIT', 'CLAIM', 'RETENTION'].includes(i.kind));
+  const plain = live.filter(i => same(i) && i.id !== input.editing && sent(i) && !['DEPOSIT', 'CLAIM', 'RETENTION'].includes(i.kind));
   const given = (tag: string) => round2(-lineTotal(claims, l => l.source === tag));
   const prime = input.contracts.find(c => c.kind === 'Prime contract' && !['DRAFT', 'TERMINATED'].includes(up(c.status)));
   const base = input.work.filter(r => r.key === 'work').reduce((t, r) => t + r.price, 0);
@@ -93,6 +96,7 @@ export function claimBasis(input: { project: Row; work: WorkRow[]; contracts: Ro
     depositLeft: Math.max(0, round2(deposits - given('deposit'))), earlierLeft: Math.max(0, round2(sum(plain, net) - given('earlier'))),
     vatPct: last?.vatPct != null && last.vatPct !== '' ? num(last.vatPct) : input.taxRate,
     otherCurrency: live.some(i => !same(i)),
+    unsent: live.filter(i => same(i) && !sent(i) && !['CLAIM', 'RETENTION'].includes(i.kind)).map(i => String(i.number || i.name || 'An invoice')),
   };
 }
 
@@ -223,7 +227,9 @@ export function costBySection(input: { project: Row; work: WorkRow[]; budgets: R
 }
 
 /* ---------- The job page ---------- */
-export type ClaimSummary = { id: string; resource: string; title: string; number: string; date: string | null; dueDate: string | null; work: number | null; amount: number; status: string; kind: string; paid: number; replaced: boolean };
+export type ClaimSummary = { id: string; resource: string; title: string; number: string; date: string | null; dueDate: string | null; work: number | null; amount: number; status: string; kind: string; paid: number; replaced: boolean; editable: boolean };
+/** A draft claim is changed on the claim screen. An invoice made from a certificate repeats a claim that is already agreed. */
+export const opensAsClaim = (resource: string, r: Row) => up(r.status) === 'DRAFT' && !!r.projectId && r.sourceResource !== 'paymentApps' && ['arInvoices', 'paymentApps'].includes(resource) && normaliseLines(r.items).some(isClaimLine);
 export type JobFinance = {
   currency: string; work: WorkRow[]; claim: ClaimBasis; claimed: number; retention: Retention; costs: SectionCost[] | null; claims: ClaimSummary[];
   variations: { approved: number; count: number; waiting: number };
@@ -237,7 +243,7 @@ export function claimSummaries(invoices: Row[], certificates: Row[]): ClaimSumma
       id: String(r.id), resource, number: String(r.number || ''), kind: String(r.kind || ''),
       title: resource === 'paymentApps' ? `${claim ? 'Claim' : 'Payment certificate'} ${no || ''}`.trim() : TITLES[r.kind] || (claim ? `Claim ${no || ''}`.trim() : String(r.name || r.title || 'Invoice')),
       date: r.invoiceDate || r.periodEnd || null, dueDate: r.dueDate || null, work: claim ? workClaimed(r) : null,
-      amount: num(resource === 'paymentApps' ? r.netCertified : r.total ?? r.amount), status: up(r.status), paid: num(r.amountPaid), replaced: resource === 'paymentApps' && billed.has(String(r.id)),
+      amount: num(resource === 'paymentApps' ? r.netCertified : r.total ?? r.amount), status: up(r.status), paid: num(r.amountPaid), replaced: resource === 'paymentApps' && billed.has(String(r.id)), editable: opensAsClaim(resource, r),
     };
   };
   return [...invoices.map(r => of(r, 'arInvoices')), ...certificates.map(r => of(r, 'paymentApps')).filter(c => !c.replaced)]

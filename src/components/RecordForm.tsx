@@ -101,7 +101,11 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     if(initial&&!reviewOnly){ const opened=initialValues(def,initial); for(const k of UPDATED_BY_OTHERS[def.id]||[]) if(payload[k]===opened[k]) delete payload[k]; }
     onSubmit(payload);
   };
-  const grouped=useMemo(()=>splitFormFields(def.id,fields,{direction:values.direction}),[def.id,fields,values.direction]);
+  // The parts of the chosen job, so a cost can be put against the right one. Jobs with a single part have nothing to choose.
+  const jobId=String(values.projectId||'');
+  const {data:parts}=useQuery<{sections:string[]}>({queryKey:['jobSections',org,jobId],queryFn:()=>apiGet(orgApi(org,`projects/${encodeURIComponent(jobId)}/sections`)),enabled:open&&!!jobId&&def.fields.some(f=>f.key==='section'),staleTime:60_000,retry:false});
+  const sections=jobId?parts?.sections||[]:[];
+  const grouped=useMemo(()=>splitFormFields(def.id,fields.filter(f=>f.key!=='section'||sections.length||values.section),{direction:values.direction}),[def.id,fields,values.direction,values.section,sections.length]);
   const moreHasErrors=grouped.more.some(f=>!!errors[f.key]);
   useEffect(()=>{ if(moreHasErrors) setMoreOpen(true); },[moreHasErrors,errors]);
   useEffect(()=>{
@@ -147,6 +151,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   function choose(f:Field,x:string){
     set(f.key,x);
     if(f.key==='clientId') setFilledClient('');
+    if(f.key==='projectId'&&def.fields.some(x=>x.key==='section')) set('section','');
     if(f.key==='projectId'&&isNew){ if(x) void fillFromJob(x); else setFilledClient(''); }
     if(!x||initial||reviewOnly) return;
     if(def.id==='goodsReceipts'&&f.key==='purchaseOrderId') void fillFrom('purchaseOrders',x);
@@ -163,6 +168,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     const v=values[f.key];
     const money=['','USD'].includes(String(values.currency||''))?'$':String(values.currency);
     const common=`input ${errors[f.key]?'border-red-400 focus:ring-red-400/30':''}`;
+    if(f.key==='section') return <select className="select" value={v??''} onChange={e=>set(f.key,e.target.value)}><option value="">Not given</option>{Array.from(new Set([...sections,...(v?[String(v)]:[])])).map(o=><option key={o} value={o}>{o}</option>)}</select>;
     switch(f.type){
       case 'textarea': return <textarea className={`${common} min-h-[76px] resize-y py-2`} value={v??''} onChange={e=>set(f.key,e.target.value)} placeholder={f.placeholder||`Enter ${f.label.toLowerCase()}`}/>;
       case 'select': { const options = f.key==='status' ? allowedStatusOptions(def.id, String((def.id==='payments'&&initial?.status)||(v??'')), f.options||[], initial?.direction) : (f.options||[]); return <select className={`select ${errors[f.key]?'border-red-400':''}`} value={v??''} onChange={e=>set(f.key,e.target.value)}><option value="">Select…</option>{options.map(o=><option key={o} value={o}>{f.key==='direction'?(o==='RECEIPT'?'Money in':'Money out'):statusLabel(o)}</option>)}</select>; }
