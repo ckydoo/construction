@@ -33,6 +33,10 @@ async function main(){
   const pdf=await PDFDocument.load(bytes);assert.ok(pdf.getPageCount()>=1);
   row=saved;
  }
+ const pages=async(count:number)=>{row={...row,total:count*100,items:Array.from({length:count},(_,i)=>({description:`Work ${i+1}`,qty:1,unitPrice:100,total:100}))};
+  const res=await call();assert.equal(res.status,200);return (await PDFDocument.load(new Uint8Array(await res.arrayBuffer()))).getPageCount();};
+ // Each A4 page holds a few dozen lines, so a cut list would show as too few pages.
+ const p80=await pages(80),p214=await pages(214);assert.ok(p214>=p80+3,`214 lines on ${p214} pages, 80 on ${p80}`);
  console.log('PASS: real PDF route produces parseable PDF bytes for complete dated/no-expiry quotes and incomplete drafts; blocks incomplete submitted quotes. Auth, scope and record reads mocked, not live access testing.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

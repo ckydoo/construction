@@ -1,5 +1,5 @@
 import type { Field, ResourceDef } from './resources';
-import { normaliseLines } from './financial';
+import { MAX_ITEM_LINES, normaliseLines } from './financial';
 
 /** Generic validation uses the existing field contract, not invented business
  * requirements. Workflow-specific requirements belong in record invariants. */
@@ -37,8 +37,8 @@ export function validateFields(def: Pick<ResourceDef, 'fields'>, input: Record<s
       if (!Array.isArray(raw) && typeof raw !== 'string') { clean[f.key] = []; errors[f.key] = 'Enter valid item lines'; }
       else {
         clean[f.key] = normaliseLines(raw);
-        if (Array.isArray(raw)) {
-          if (raw.length > 80) errors[f.key] = 'Use no more than 80 item lines.';
+        if ((Array.isArray(raw) ? raw.length : clean[f.key].length) > MAX_ITEM_LINES) errors[f.key] = `Use no more than ${MAX_ITEM_LINES.toLocaleString('en-US')} item lines.`;
+        else if (Array.isArray(raw)) {
           for (const [index, line] of raw.entries()) {
             if (!line || typeof line !== 'object' || Array.isArray(line)) { errors[f.key] = `Line ${index + 1}: enter a valid item.`; break; }
             const item = line as Record<string,unknown>;

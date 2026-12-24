@@ -182,8 +182,7 @@ export function quoteTotals(draft: QuoteDraft) {
 export function validQuoteLines(draft: QuoteDraft): QuoteLine[] {
   return (draft.items || [])
     .map(l => quoteLine(l))
-    .filter(l => !!text(l.description) && n(l.qty) > 0 && n(l.unitPrice) >= 0)
-    .slice(0, 80);
+    .filter(l => !!text(l.description) && n(l.qty) > 0 && n(l.unitPrice) >= 0);
 }
 
 /** Older quotes may have only the five cost buckets or a single total. Turn
@@ -230,11 +229,10 @@ export function quoteDraftFromRow(row: any): QuoteDraft {
 export function sanitiseTemplatePayload(raw: any): QuoteTemplatePayload {
   const source = raw && typeof raw === 'object' ? raw : {};
   const markup = clamp(n(source.markup), 0, 1000);
-  const rawItems = Array.isArray(source.items) ? source.items.slice(0, 80) : [];
+  const rawItems = Array.isArray(source.items) ? source.items : [];
   const items = rawItems
     .map((x: any) => quoteLine(x))
-    .filter((x: QuoteLine) => !!text(x.description) || x.unitPrice > 0)
-    .slice(0, 60);
+    .filter((x: QuoteLine) => !!text(x.description) || x.unitPrice > 0);
   return {
     name: text(source.name, 140) || 'Untitled quotation',
     workType: PROJECT_TYPES.includes(text(source.workType)) ? text(source.workType) : PROJECT_TYPES[0],
