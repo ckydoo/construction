@@ -263,7 +263,13 @@ async function deriveInvoiceClient(orgId: string, def: ResourceDef, input: Recor
   return clientId ? { ...input, clientId } : input;
 }
 
+/** Only the client's own signed link writes their answer to a variation. Staff can clear it, never fill it in. */
+const CLIENT_ANSWER = ['clientDecision', 'clientDecisionBy', 'clientDecisionAt', 'clientNote'];
+const withoutClientAnswer = (def:ResourceDef, input:Record<string,any>) => def.id !== 'changeOrders' ? input
+  : Object.fromEntries(Object.entries(input).filter(([k, v]) => !CLIENT_ANSWER.includes(k) || v === '' || v === null));
+
 export async function createRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, input:Record<string,any>, limits?:{users?:number;projects?:number;storageMb?:number}, tax?:unknown, creationId?:string) {
+  input = withoutClientAnswer(def, input);
   // Apply workspace defaults on the server too, including API and CSV imports.
   // Explicit transaction rates remain attached to that transaction.
   if (['arInvoices','purchaseOrders'].includes(def.id) && (input.vatPct === undefined || input.vatPct === null || input.vatPct === '')) {
@@ -299,6 +305,7 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
 }
 
 export async function updateRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, input:Record<string,any>, opts?:{ expectedStatus?:string; expectedUpdatedAt?:string }) {
+  input = withoutClientAnswer(def, input);
   const sb = await supabase();
   const { data: existing } = await sb.from('records').select('*')
     .eq('id', id).eq('organization_id', orgId).eq('resource', def.id)

@@ -2,7 +2,7 @@
 -- about approvals stays as it was in 20261116000000_approval_authority.sql.
 create or replace function public.guard_timesheet_variation_approval()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
-declare old_status text := ''; s text := upper(coalesce(new.status,'')); actor_id uuid; actor_role text; hours_normal numeric; hours_overtime numeric; d1 date; d2 date;
+declare old_status text := ''; s text := upper(coalesce(new.status,'')); actor_id uuid; actor_role text; hours_normal numeric; hours_overtime numeric; d1 date; d2 date; k text;
 begin
  if new.resource not in ('timesheets','changeOrders') then return new; end if;
  if upper(coalesce(new.data->>'status',s))<>s then raise exception 'Status must match record data'; end if;
@@ -12,6 +12,14 @@ begin
    new.data:=jsonb_set(jsonb_set(new.data,'{approvalActorId}',coalesce(old.data->'approvalActorId','null'::jsonb),true),'{approvedAt}',coalesce(old.data->'approvedAt','null'::jsonb),true);
  else
    new.data:=new.data-'approvalActorId'-'approvedAt';
+ end if;
+ -- The client's own answer is only written by their signed link. Staff can clear it, never fill it in.
+ if new.resource='changeOrders' and coalesce(auth.role(),'')='authenticated' then
+   foreach k in array array['clientDecision','clientDecisionBy','clientDecisionAt','clientNote'] loop
+     if coalesce(new.data->>k,'')<>'' and (tg_op='INSERT' or new.data->>k is distinct from old.data->>k) then
+       new.data:=case when tg_op='INSERT' then new.data-k else jsonb_set(new.data,array[k],coalesce(old.data->k,'null'::jsonb),true) end;
+     end if;
+   end loop;
  end if;
  if new.resource='timesheets' then
    begin
