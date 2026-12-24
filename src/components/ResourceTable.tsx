@@ -1,4 +1,5 @@
 'use client';
+import { takeOver } from '@/lib/doc-client';
 import { opensAsClaim } from '@/lib/job-finance';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -157,7 +158,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     return out;
   },[refTargets,refs,rowRefs]);
 
-  useEffect(()=>{ if(initialNew){ if(resource==='estimates') router.replace(`/${org}/quotes/new`); else { setEditing(null); setServerErrors(undefined); setFormOpen(true); } } },[initialNew,resource,org,router]);
+  useEffect(()=>{ if(initialNew){ if(resource==='estimates') router.replace(`/${org}/quotes/new`); else { const read=takeOver<Record<string,unknown>>(resource); setStartWith(read?.value); setEditing(null); setServerErrors(undefined); setFormOpen(true); } } },[initialNew,resource,org,router]);
   useEffect(()=>{
     if(!initialOpenId) return;
     // Every project opens its full 360° page; the side drawer is for registers.

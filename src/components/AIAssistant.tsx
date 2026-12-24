@@ -4,7 +4,7 @@ import {useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {apiGet,orgApi} from '@/lib/client';
 import {AI_MODES,visibleAIModes,type AIMode,type WritingMode,type WritingDraft} from '@/lib/ai-assistant';
-import {canCapability,canWrite} from '@/lib/catalog';
+import {canCapability,canWrite,isExternal} from '@/lib/catalog';
 import {Button,Card,Drawer,Icon} from './ui';
 import MylaChatHistory from './MylaChatHistory';
 import QuotationAssistant from './QuotationAssistant';
@@ -47,7 +47,7 @@ export default function AIAssistant({org}:{org:string}){
         {chatting&&<button type="button" aria-label="New chat" onClick={()=>openChat(null)} className="btn-ghost btn-icon -mr-2 lg:hidden"><Icon name="SquarePen" size={20}/></button>}
       </div>
       <div className="mt-4">{kept.map(m=><div key={m} hidden={m!==mode}>
-        {m==='ask'?<AskMyla key={fresh} org={org} chatId={chatId} onSaved={saved} resources={readable} canChangeClients={canChangeClients}/>:m==='quotation'?<QuotationAssistant org={org}/>:<WritingAssistant org={org} mode={m}/>}
+        {m==='ask'?<AskMyla key={fresh} org={org} chatId={chatId} onSaved={saved} resources={readable} canChangeClients={canChangeClients} canRead={writable&&!isExternal(meta.role)}/>:m==='quotation'?<QuotationAssistant org={org}/>:<WritingAssistant org={org} mode={m}/>}
       </div>)}</div>
     </div>
     <Drawer open={history} onClose={()=>setHistory(false)} title="Chats" width="max-w-sm"><div className="h-full px-2 pt-3">{chats}</div></Drawer>

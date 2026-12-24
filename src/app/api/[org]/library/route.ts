@@ -7,9 +7,10 @@ import { supabase } from '@/lib/supabase';
 import { readGuard, writeGuard, capabilityGuard } from '@/lib/guard';
 import { buildScope, rowsForScoped, visibleResources, allowedRecordIds } from '@/lib/access';
 import { resolveFolderKey } from '@/lib/folders';
+import { followJob } from '@/lib/doc-store';
 import { fetchAll } from '@/lib/fetch';
 import { attachmentView } from '@/lib/views';
-import { AUTO_BUCKETS, bucketKey, customKey, projectKey, safeFolderName } from '@/lib/document-folders';
+import { AUTO_BUCKETS, UNFILED, bucketKey, customKey, projectKey, safeFolderName } from '@/lib/document-folders';
 
 type Ctx = { params: Promise<{ org: string }> };
 const err = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
@@ -33,7 +34,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   }));
   // Folder keys and owning records are both scoped. This mirrors record RLS so
   // a file cannot appear in the library just because its metadata row is visible.
-  const allowedKeys = new Set<string>();
+  const allowedKeys = new Set<string>([UNFILED]);
   for (const project of projectRows) {
     const id = String(project.id);
     allowedKeys.add(projectKey(id));
@@ -131,6 +132,7 @@ export async function POST(req: Request, { params }: Ctx) {
     q = att.document_key ? q.eq('document_key', att.document_key) : q.eq('id', fileId);
     const { error } = await q;
     if (error) return err(error.message, 403);
+    if (att.folder_key === UNFILED) await followJob(a, String(att.record_id), resolved.projectId);
     return NextResponse.json({ ok: true });
   }
 

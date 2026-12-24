@@ -11,7 +11,7 @@ import { useToast } from '@/components/Providers';
 import FileDropZone, { isExternalFileDrag } from '@/components/FileDropZone';
 import { date } from '@/lib/format';
 import {
-  buildFolderTree, childrenOf, breadcrumbs, customKey,
+  buildFolderTree, UNFILED, childrenOf, breadcrumbs, customKey,
   type LibraryFolder, type LibraryFile,
 } from '@/lib/document-folders';
 
@@ -58,6 +58,7 @@ export default function LibraryPage() {
   const tree = useMemo(() => buildFolderTree(
     data?.projects || [],
     (data?.folders || []).map(f => ({ id: f.id, name: f.name, parent_key: f.parentKey, project_id: f.projectId })),
+    (data?.files || []).some(f => f.folderKey === UNFILED),
   ), [data]);
   useEffect(()=>{if(!requestedProject||!data||appliedProject.current===requestedProject)return;appliedProject.current=requestedProject;const key=`p:${requestedProject}`;if(tree.byKey.has(key)){setCurrentKey(key);setQ('');}},[requestedProject,data,tree]);
   const children = childrenOf(tree.folders, currentKey);

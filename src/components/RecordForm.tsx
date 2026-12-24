@@ -71,7 +71,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
       }
       setValues(start); setFilledClient('');
       if(isNew&&start.projectId&&!prefill?.clientId) void fillFromJob(String(start.projectId));
-      setMoreOpen(!!initial);
+      setMoreOpen(!!initial||!!prefill?.items);
       setErrors({});
     } else if(formSession.current.waitingForTax && meta?.config?.tax!==undefined){
       formSession.current.waitingForTax=false;

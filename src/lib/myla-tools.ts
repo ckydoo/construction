@@ -12,7 +12,11 @@ import {visibleFields,moduleEnabled,resourceFullyEnabled} from './module-visibil
 import {actionGuard,MylaActionError} from './myla-actions';
 import {conversationalFields} from './myla-conversation';
 import {MYLA_LABELS,mylaRecordLink,type MylaIntent,type MylaRecord,type MylaResource} from './ask-myla';
+import {askDocs} from './doc-reader';
+import {DocError} from './doc-parts';
+import {storageBucket} from './files';
 import {portalDef} from './portal';
+import {supabase} from './supabase';
 import {RESOURCES,type Field,type ResourceDef} from './resources';
 
 /** Personal and banking identifiers never leave Myla, whoever asks. */
@@ -167,6 +171,20 @@ export async function mylaToolbox(a:AuthCtx,org:string,allowed:MylaResource[],to
       ...(hidden.length?{limited:`This person cannot open ${hidden.map(r=>MYLA_LABELS[r].toLowerCase()).join(', ')}, so the figures that need them are left out.`}:{}),
       ...(data.currency.missingRates.length?{warning:`No exchange rate is set for ${data.currency.missingRates.join(', ')}, so those amounts are not converted.`}:{})};
   }
+  /** Opens a kept file and asks what it says. The newest one wins when names repeat. */
+  async function readDocument(x:any){
+    const {def}=register('documents'),key=String(x.document||'').trim().toLowerCase(),question=String(x.question||'').trim().slice(0,1000);
+    if(!key||!question)bad('Give the document and the question.');
+    const all=(await rows('documents')).sort((p,q)=>String(q.createdAt||'').localeCompare(String(p.createdAt||'')));
+    const r=all.find(d=>[d.number,title(def,d),d.fileName].some(v=>String(v||'').toLowerCase()===key));
+    if(!r)return {matching:0,message:'No document has exactly this name or number. Look in the documents register with find_records.'};
+    note(def,r);
+    const sb=await supabase(),{data:files}=await sb.from('attachments').select('file_name,stored_name,mime').eq('organization_id',a.orgId).eq('record_id',r.id).eq('is_latest',true).limit(1);
+    const {data}=files?.length?await sb.storage.from(storageBucket()).download(files[0].stored_name):{data:null};
+    if(!data)return {document:title(def,r),message:'This document has no file that can be opened.'};
+    try{return {document:title(def,r),number:r.number,says:await askDocs(a,[{name:files![0].file_name,mime:files![0].mime,bytes:new Uint8Array(await data.arrayBuffer())}],question,AbortSignal.timeout(60000))};}
+    catch(e){return bad(e instanceof DocError?e.message:'The document could not be read just now.');}
+  }
   /** Opens a review for the person. `said` is everything they typed in this chat:
    * a value that did not come from them is refused, wherever it was read. */
   async function change(x:any,said:string):Promise<MylaIntent>{
@@ -193,8 +211,8 @@ export async function mylaToolbox(a:AuthCtx,org:string,allowed:MylaResource[],to
   return {
     scope,used,seen,withJobCosts,base:money.base,
     guide:()=>RESOURCES.filter(r=>allowed.includes(r.id)).map(r=>`${r.id} (${MYLA_LABELS[r.id]}): ${fieldsOf(r).filter(f=>!COMMON.includes(f)).map(f=>f.key+(f.type==='ref'?`>${f.ref}`:f.options&&f.options.length<=14?`=${f.options.join('|')}`:f.type==='text'||f.type==='textarea'?'':`:${f.type}`)).join(', ')}`).join('\n'),
-    step:(name:string,x:any)=>name==='find_records'?`Searching ${label(x?.register)}`:name==='open_record'?`Opening ${label(x?.register)==='records'?'the record':`a record in ${label(x?.register)}`}`:name==='total_records'?`Calculating from ${label(x?.register)}`:name==='job_costs'?'Working out job costs':'Preparing the change',
-    run:(name:string,x:any):Promise<unknown>=>name==='find_records'?find(x):name==='open_record'?detail(x):name==='total_records'?totals(x):name==='job_costs'?jobCosts(x):bad('There is no such tool.'),
+    step:(name:string,x:any)=>name==='find_records'?`Searching ${label(x?.register)}`:name==='open_record'?`Opening ${label(x?.register)==='records'?'the record':`a record in ${label(x?.register)}`}`:name==='total_records'?`Calculating from ${label(x?.register)}`:name==='job_costs'?'Working out job costs':name==='read_document'?'Reading the document':'Preparing the change',
+    run:(name:string,x:any):Promise<unknown>=>name==='find_records'?find(x):name==='open_record'?detail(x):name==='total_records'?totals(x):name==='job_costs'?jobCosts(x):name==='read_document'?readDocument(x):bad('There is no such tool.'),
     change,
   };
 }
@@ -202,10 +220,11 @@ export async function mylaToolbox(a:AuthCtx,org:string,allowed:MylaResource[],to
 const filters={type:'array',maxItems:8,description:'All of these must be true.',items:{type:'object',properties:{field:{type:'string'},op:{type:'string',enum:OPS},value:{description:'Text, number, true/false, YYYY-MM-DD, or a list for is / is_not. For a linked record give its name.'}},required:['field','op']}};
 const reg={type:'string',description:'Register id from the list.'},text={type:'string',description:'Words that must all appear in the record.'};
 const tool=(name:string,description:string,properties:Record<string,unknown>,required:string[])=>({type:'function',function:{name,description,parameters:{type:'object',properties,required}}});
-export const mylaToolDefinitions=(jobCosts:boolean)=>[
+export const mylaToolDefinitions=(jobCosts:boolean,documents=false)=>[
   tool('find_records','List records that match. Returns how many match in total and the first few.',{register:reg,text,filters,fields:{type:'array',items:{type:'string'},description:'Fields to return. Leave out for the usual ones.'},sort_by:{type:'string'},descending:{type:'boolean'},limit:{type:'integer',description:'Up to 25. Default 10.'}},['register']),
   tool('open_record','Read every field and line of one record.',{register:reg,record:{type:'string',description:'Reference number, or the exact name.'}},['register','record']),
   tool('total_records','Count, add up, average or compare records exactly. Always use this for any total or count; never add up figures yourself.',{register:reg,text,filters,group_by:{type:'string',description:'Optional field to split the result by.'},period:{type:'string',enum:['month','quarter','year'],description:'Needed when group_by is a date.'},measures:{type:'array',maxItems:5,items:{type:'object',properties:{field:{type:'string'},calculate:{type:'string',enum:['sum','average','smallest','largest']}},required:['field','calculate']},description:'Leave out to count only.'}},['register']),
   ...(jobCosts?[tool('job_costs','Contract value, cost, invoiced, received, still owed and margin of each job. Use for profit, margin, cost or money owed by job.',{job:{type:'string',description:'Name or number of one job. Leave out for all.'}},[])]:[]),
+  ...(documents?[tool('read_document','Read a file kept in the documents register and answer a question about what it says, such as a contract, BOQ or supplier quotation. Slow, so use it only when the answer is inside the file.',{document:{type:'string',description:'Its reference number or exact file name.'},question:{type:'string'}},['document','question'])]:[]),
   tool('request_change','Open a review so the person can approve adding, changing or deleting one record. It changes nothing by itself. Only use it when the person asks for a change.',{operation:{type:'string',enum:['create','update','delete']},register:reg,record:{type:'string',description:'Reference number. Needed for update and delete.'},values:{type:'object',description:'Field ids and the new values, exactly as the person stated them.'}},['operation','register']),
 ];

@@ -1,8 +1,9 @@
 import type {MylaAnswer} from './ask-myla';
 export type AskResult=MylaAnswer&{saved?:{chatId:string;turnId:string;title:string}|false};
 /** Asks Myla and reports each check as the server starts it. */
-export async function askMyla(url:string,body:unknown,ms:number,stop:AbortSignal,onStep:(text:string)=>void):Promise<AskResult>{
-  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/x-ndjson'},body:JSON.stringify(body),signal:AbortSignal.any([stop,AbortSignal.timeout(ms)])});
+export async function askMyla<T=AskResult>(url:string,body:unknown,ms:number,stop:AbortSignal,onStep:(text:string)=>void):Promise<T>{
+  const form=typeof FormData!=='undefined'&&body instanceof FormData;
+  const response=await fetch(url,{method:'POST',headers:{...(form?{}:{'Content-Type':'application/json'}),Accept:'application/x-ndjson'},body:form?body as FormData:JSON.stringify(body),signal:AbortSignal.any([stop,AbortSignal.timeout(ms)])});
   const fail=(e:any)=>Object.assign(new Error(e?.error||'Myla is unavailable. Try again shortly.'),{code:e?.code});
   if(!response.ok||!response.body||!response.headers.get('content-type')?.includes('ndjson'))throw fail(await response.json().catch(()=>null));
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();

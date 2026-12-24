@@ -3,6 +3,7 @@
 export {
   Activity, AlertCircle, AlertTriangle, AlignLeft, ArrowDownRight, ArrowLeft, ArrowRight,
   ArrowRightLeft, CornerDownRight, Workflow,
+  FileUp, FolderCheck, ScanText,
   ArrowUpDown, ArrowUpRight, BadgeCheck, Banknote, BarChart3, Bell, BookOpen, Briefcase,
   Building, Building2, Calculator, Calendar, CalendarRange, Camera, Check, CheckCircle2, CheckSquare,
   ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleDot, CircleSlash,

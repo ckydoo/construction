@@ -3,16 +3,16 @@
  * can read and can ask for a change to be reviewed. It cannot write anything. */
 import type {AuthCtx} from './auth';
 import type {Scope} from './access';
-import {mylaServiceFailure,type MylaAnswer,type MylaBasis,type MylaRecord,type MylaResource} from './ask-myla';
+import {isExternal} from './catalog';
+import {MylaServiceError,mylaServiceFailure,type MylaAnswer,type MylaBasis,type MylaRecord,type MylaResource} from './ask-myla';
 import {MylaActionError} from './myla-actions';
 import {mylaToolbox,mylaToolDefinitions,type Toolbox} from './myla-tools';
 import {supabaseEnv} from './supabase';
 
+export {MylaServiceError};
 export type Past={question:string;answer:string};
 type Call={id:string;type:'function';function:{name:string;arguments:string}};
 type Message={role:string;content:unknown;tool_calls?:Call[];tool_call_id?:string;reasoning_details?:unknown};
-/** The AI service failed; `body` is safe to show. */
-export class MylaServiceError extends Error{constructor(public body:{error:string;code:string},public status:number){super(body.error);}}
 
 const ROUNDS=7,CALLS=6,RESULT=24000,TOTAL=180000,ANSWER=8000;
 export const MYLA_CHAT_MS=100000;
@@ -37,6 +37,9 @@ Facts
 - "not available" means the person may not open that linked record. Do not speculate about what it is. The tools show only what this person may see, so say "the records you can access" when a total could be partial for that reason.
 - Money owed by clients is arInvoices.outstanding. Leave out DRAFT and VOID invoices when totalling what was invoiced, unless asked. Bills to suppliers are apBills. In payments, direction says whether money came in or went out.
 - You may explain or compare what the records show. General questions outside the company's work: answer in a sentence if simple, otherwise say you are here for the company's records. Do not give engineering, safety, tax or legal sign-off.
+
+Files
+- People can attach a PDF, photo, Word or Excel file with the + button beside the question box. Myla then reads it and offers to open a BOQ or quotation in the quotation editor, a supplier's price as an order, or a supplier's invoice as a bill. If they ask how to bring in a document, tell them this.
 
 Changes
 - To add, change or delete a record, call request_change once you know which record is meant. It opens a review on screen; the person approves it there. Never say that a change has been made. One change at a time.
@@ -93,7 +96,7 @@ export async function converse({a,org,question,allowed,past,stop,step}:{a:AuthCt
   const {url,serviceKey}=supabaseEnv();if(!url||!serviceKey)throw new MylaServiceError(mylaServiceFailure(503),503);
   const ends=Date.now()+MYLA_CHAT_MS,today=new Date().toISOString().slice(0,10);
   step('Reading your question');
-  const box=await mylaToolbox(a,org,allowed,today),tools=mylaToolDefinitions(box.withJobCosts);
+  const box=await mylaToolbox(a,org,allowed,today),tools=mylaToolDefinitions(box.withJobCosts,allowed.includes('documents')&&!isExternal(a.role));
   const said=[...past.map(p=>p.question),question].join('\n');
   const messages:Message[]=[
     // The long, unchanging part is cached by the provider between questions.

@@ -1,29 +1,10 @@
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { readGuard, deleteGuard, capabilityGuard } from '@/lib/guard';
-import { buildScope, visibleResources, allowedRecordIds } from '@/lib/access';
+import { deleteGuard, capabilityGuard } from '@/lib/guard';
+import { visibleAttachment } from '@/lib/file-access';
 import { logActivity } from '@/lib/records';
-import { resolveFolderKey } from '@/lib/folders';
 import { storageBucket } from '@/lib/files';
-
-async function visibleAttachment(a: any, id: string) {
-  const sb = await supabase();
-  const { data: att } = await sb.from('attachments').select('*')
-    .eq('id', id).eq('organization_id', a.orgId).maybeSingle();
-  if (!att) return { error: NextResponse.json({ error: 'File not found' }, { status: 404 }) };
-  const g = readGuard(a.config, a.role, att.resource);
-  if (g) return { error: g };
-  const scope = await buildScope(a);
-  if (scope.kind) {
-    const ids = await allowedRecordIds(scope, a.orgId, visibleResources(a));
-    if (!ids.has(att.record_id)) return { error: NextResponse.json({ error: 'File not found' }, { status: 404 }) };
-    if (att.folder_key && !(await resolveFolderKey(a, scope, String(att.folder_key)))) {
-      return { error: NextResponse.json({ error: 'File not found' }, { status: 404 }) };
-    }
-  }
-  return { att };
-}
 
 export async function GET(_req: Request, { params }: { params: Promise<{ org: string; id: string }> }) {
   const { org, id } = await params;

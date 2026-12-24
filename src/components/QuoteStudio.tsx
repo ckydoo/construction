@@ -26,6 +26,7 @@ import SendDocument from './SendDocument';
 import QuoteSections, { textLink } from './QuoteSections';
 import QuotePreview from './QuotePreview';
 import QuoteStart, { useQuoteTemplates } from './QuoteStart';
+import { keepFile, takeOver } from '@/lib/doc-client';
 import BoqImport, { type ImportedBoq } from './BoqImport';
 import ClientAccepted from './ClientAccepted';
 import { useToast } from './Providers';
@@ -42,8 +43,13 @@ const STARTING_TERMS = `${TERMS[0].text}\n${TERMS[1].text}`;
 export type QuoteNext = 'send' | 'accept' | 'check';
 const OPEN = ['DRAFT', 'INTERNAL_REVIEW'];
 
-export default function QuoteStudio({ org, mode, recordId, initialRow, initialDraft, next }: {
-  org: string; mode: 'create' | 'edit'; recordId?: string; initialRow?: any; initialDraft?: QuoteDraft; next?: QuoteNext;
+/** A new quotation. Work that Myla read from a file starts here already filled in. */
+export default function QuoteStudio(props: Parameters<typeof QuoteEditor>[0]) {
+  const [from] = useState(() => !props.initialRow && !props.initialDraft ? takeOver<QuoteDraft>('quote') : null);
+  return <QuoteEditor {...props} {...(from ? { initialDraft: from.value, initialFile: from.file } : {})}/>;
+}
+function QuoteEditor({ org, mode, recordId, initialRow, initialDraft, initialFile, next }: {
+  org: string; mode: 'create' | 'edit'; recordId?: string; initialRow?: any; initialDraft?: QuoteDraft; initialFile?: File; next?: QuoteNext;
 }) {
   const router = useRouter(); const qc = useQueryClient(); const toast = useToast();
   const [row, setRow] = useState<any>(initialRow);
@@ -58,7 +64,7 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
   const [confirming, setConfirming] = useState<'' | 'save' | 'sent'>('');
   const [details, setDetails] = useState(false), [terms, setTerms] = useState(false);
   const [templateName, setTemplateName] = useState(''), [busy, setBusy] = useState(false);
-  const boqFile = useRef<File | null>(null);
+  const boqFile = useRef<File | null>(initialFile || null);
   const [boq] = useState(() => !!draft.boqSource || draft.items.length > 60);
   const [boqNow, setBoqNow] = useState(boq);
 
@@ -86,11 +92,12 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
   const attachBoq = useCallback(async (id: string, d: QuoteDraft): Promise<QuoteDraft> => {
     const file = boqFile.current, source = parseSource(d.boqSource);
     if (!file || !source) return d;
-    const form = new FormData(); form.set('file', file); form.set('resource', 'estimates'); form.set('recordId', id); form.set('note', 'BOQ from the client');
+    const form = new FormData(); form.set('file', file); form.set('resource', 'estimates'); form.set('recordId', id); form.set('note', 'The document this quotation was made from');
     const res = await fetch(orgApi(org, 'files'), { method: 'POST', body: form });
-    if (!res.ok) { toast.push({ tone: 'error', title: 'The client’s Excel file was not kept', description: 'Your lines are saved. Keep the original file, because exporting in the same layout needs it.' }); boqFile.current = null; return d; }
+    if (!res.ok) { toast.push({ tone: 'error', title: 'The original file was not kept', description: 'Your lines are saved. Keep the file yourself, or attach it to the quotation later.' }); boqFile.current = null; return d; }
     boqFile.current = null;
-    return { ...d, boqSource: JSON.stringify({ ...source, fileId: (await res.json()).attachment.id }) };
+    const fileId = (await res.json()).attachment.id, kept = await keepFile(org, file);
+    return { ...d, boqSource: JSON.stringify({ ...source, fileId, ...(kept ? { fileIds: [fileId, kept] } : {}) }) };
   }, [org, toast]);
 
   /** Saves what is on the page. Returns the saved record, or null when it could not be saved. */
@@ -172,26 +179,29 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
       const { fillBoqFile, newBoqFile } = await import('@/lib/boq-excel');
       const source = parseSource(draft.boqSource);
       let bytes: ArrayBuffer | null = null, note = '';
-      const original = boqFile.current ? await boqFile.current.arrayBuffer() : source?.fileId ? await fetch(orgApi(org, `files/${source.fileId}`)).then(r => r.ok ? r.arrayBuffer() : null) : null;
+      // Only an Excel BOQ has a layout to fill in. Work read from a PDF or photo gets a new file.
+      const inLayout = !!source && Object.keys(source.layout).length > 0;
+      const original = !inLayout ? null : boqFile.current ? await boqFile.current.arrayBuffer() : source?.fileId ? await fetch(orgApi(org, `files/${source.fileId}`)).then(r => r.ok ? r.arrayBuffer() : null) : null;
       if (source && original) {
         const out = await fillBoqFile(original, source, quote); bytes = out.bytes;
         note = `Your prices are in the client’s file, with a summary sheet added${out.extra ? `. ${out.extra} ${out.extra === 1 ? 'line' : 'lines'} of yours that their file does not have ${out.extra === 1 ? 'is' : 'are'} listed there` : ''}. Open it in Excel to check their totals.`;
-      } else { bytes = await newBoqFile(quote); if (source) note = 'The client’s file could not be found, so this is a new file in Myla’s layout.'; }
+      } else { bytes = await newBoqFile(quote); if (inLayout) note = 'The client’s file could not be found, so this is a new file in Myla’s layout.'; }
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-      const a = document.createElement('a'); a.href = url; a.download = `${(source?.name.replace(/\.xlsx$/i, '') || draft.name || 'Quotation').replace(/[\\/:*?"<>|]+/g, ' ').trim()} priced.xlsx`; a.click();
+      const a = document.createElement('a'); a.href = url; a.download = `${(source?.name.replace(/\.[a-z0-9]{3,4}$/i, '') || draft.name || 'Quotation').replace(/[\\/:*?"<>|]+/g, ' ').trim()} priced.xlsx`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       toast.push({ tone: 'success', title: 'Excel file ready', description: note || undefined });
     } catch { toast.push({ tone: 'error', title: 'Could not make the Excel file', description: 'Please try again.' }); }
     finally { setBusy(false); }
   }
   function imported(b: ImportedBoq) {
-    boqFile.current = b.file;
-    setDraft(d => ({ ...d, items: b.lines, boqSource: JSON.stringify(b.source), submissionReviewed: false, name: d.name || b.file.name.replace(/\.xlsx$/i, '').replace(/[_-]+/g, ' ').slice(0, 160) }));
+    boqFile.current = b.source.fileId ? null : b.file;
+    setDraft(d => ({ ...d, items: b.lines, boqSource: JSON.stringify(b.source), submissionReviewed: false, name: d.name || b.title || b.file.name.replace(/\.[a-z0-9]{3,4}$/i, '').replace(/[_-]+/g, ' ').slice(0, 160),
+      ...(b.clientId && !d.clientId ? { clientId: b.clientId } : {}), ...(b.currency ? { currency: b.currency } : {}), ...(b.markup !== undefined ? { markup: b.markup } : {}) }));
     setErrors({}); setBoqNow(true); setView('quote'); window.scrollTo({ top: 0 });
-    toast.push({ tone: 'success', title: `${b.lines.length} lines imported`, description: 'Add your unit costs, then set the markup.' });
+    toast.push({ tone: 'success', title: `${b.lines.length} lines imported`, description: b.markup === 0 ? 'The prices are the ones in the document, with no markup added.' : 'Check the unit costs, then set the markup.' });
   }
 
-  if (view === 'import') return <BoqImport replaces={hasWork ? draft.items.length : 0} onCancel={() => setView('quote')} onImport={imported}/>;
+  if (view === 'import') return <BoqImport org={org} canRead={!!meta && canUseQuotationAI(meta.role, meta.config) && aiSubscriptionAllowed(meta.billing?.status)} replaces={hasWork ? draft.items.length : 0} onCancel={() => setView('quote')} onImport={imported}/>;
 
   const state = saving ? 'Saving…' : failed ? 'Not saved' : !recordId ? 'Not saved yet' : dirty ? (auto ? 'Saving…' : 'Changes not saved') : 'Saved';
   const canAccept = !!recordId && !awarded && ['DRAFT', 'INTERNAL_REVIEW', 'SUBMITTED'].includes(draft.status);
@@ -260,7 +270,7 @@ export default function QuoteStudio({ org, mode, recordId, initialRow, initialDr
         </Card>
 
         <QuoteSections org={org} lines={draft.items} onChange={items => set('items', items)} markup={draft.markup} currency={draft.currency} boq={boqNow} recordId={recordId} disabled={awarded} key={boqNow ? 'boq' : 'list'} aside={boqNow ? aside : undefined}
-          extra={<><button type="button" className={textLink} onClick={() => setView('import')}><Icon name="FileSpreadsheet" size={16}/>Import from Excel</button>
+          extra={<><button type="button" className={textLink} onClick={() => setView('import')}><Icon name="FileUp" size={16}/>Import a BOQ or quotation</button>
             <button type="button" className={textLink} onClick={() => setPanel('start')}><Icon name="Copy" size={16}/>Start from an earlier quotation</button>
             {!recordId && !hasWork && meta && canUseQuotationAI(meta.role, meta.config) && aiSubscriptionAllowed(meta.billing?.status) && <Link className={textLink} href={`/${org}/ai-assistant`}><Icon name="Sparkles" size={16}/>Draft it with Myla</Link>}</>}/>
         {errors.items && <p className="text-[13px] text-red-700 dark:text-red-300">{errors.items}</p>}

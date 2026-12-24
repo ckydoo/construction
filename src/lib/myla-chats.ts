@@ -40,7 +40,7 @@ export async function earlierTurns(a:AuthCtx,id:string,allowed:MylaResource[]):P
 }
 function remembered(reply:Saved,stands:boolean):string{
   if(reply?.actionIntent)return `(Opened a review to ${reply.actionIntent.operation} a record in ${MYLA_LABELS[reply.actionIntent.resource]||'a register'}. Whether it was approved is not known here.)`;
-  if(reply?.chat)return stands?String(reply.answer).slice(0,3000):'(This earlier answer is no longer available to the person.)';
+  if(reply?.chat)return stands?`${String(reply.answer).slice(0,3000)}${reply.doc?`\n(The person sent these files: ${reply.doc.files.map(f=>`"${f.name}"`).join(', ')}. ${reply.doc.files.some(f=>f.id)?'Use read_document with the file name to answer more about them.':'They were not kept, so they must be sent again to be read.'})`:''}`:'(This earlier answer is no longer available to the person.)';
   // A suggested search: say what ran, so the same records can be looked up again.
   return `${String(reply?.answer||'')} (Myla ran a built-in search: register ${reply?.resource||'none'}, ${reply?.filter||'none'}. The records were listed on screen.)`;
 }

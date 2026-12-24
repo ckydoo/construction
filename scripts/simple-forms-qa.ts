@@ -26,7 +26,8 @@ assert.deepEqual(invoice.main.map(f=>f.key),['projectId','name','items','dueDate
 for(const key of ['clientId','invoiceDate','amount','total']) assert.ok(invoice.more.some(f=>f.key===key));
 // The approved short forms, and the titles written for a person who leaves them blank.
 for(const [id,count] of Object.entries({projects:6,clients:4,arInvoices:4,apBills:5,purchaseOrders:5,employees:5,timesheets:5,tasks:4,dailyLogs:5})) {
-  assert.equal(splitFormFields(id,visibleFields(RESOURCE_MAP[id],config)).main.length,count,id);
+  // The form asks which part of the job only once the job has parts (RecordForm.tsx).
+  assert.equal(splitFormFields(id,visibleFields(RESOURCE_MAP[id],config).filter(f=>f.key!=='section')).main.length,count,id);
   for(const key of FORM_LAYOUTS[id].first) assert.ok(RESOURCE_MAP[id].fields.some(f=>f.key===key),`${id}.${key}`);
 }
 const paid=(direction:string)=>splitFormFields('payments',RESOURCE_MAP.payments.fields,{direction}).main.map(f=>f.key);
