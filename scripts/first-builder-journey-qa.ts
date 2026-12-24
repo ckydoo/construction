@@ -5,7 +5,7 @@ import { clientPricedLines, unitRate } from '../src/lib/client-pricing';
 import { activityText, withoutIds } from '../src/lib/activity-text';
 import { jobInvoiceDraft } from '../src/lib/job-invoice';
 import { quoteAwardSourceIssues, quoteAwardScope } from '../src/lib/quote-award';
-import { BUILT_IN_QUOTE_TEMPLATES, blankQuoteDraft, localDay, quoteDraftFromTemplate, quoteReadiness, quoteStepFor, quoteTotals, withDefaultDates } from '../src/lib/quote-studio';
+import { BUILT_IN_QUOTE_TEMPLATES, blankQuoteDraft, localDay, quoteDraftFromTemplate, quoteReadiness, quoteTotals, withDefaultDates } from '../src/lib/quote-studio';
 
 const id = '883e16ef-3bdb-47fd-a13e-4cce8fbddca7';
 
@@ -37,7 +37,6 @@ assert.equal(quoteDraftFromTemplate(maintenance, { ...blank, validUntil: localDa
 const ready = { ...quoteDraftFromTemplate(BUILT_IN_QUOTE_TEMPLATES[0]), clientId: 'c1' };
 assert.deepEqual(Object.keys(quoteReadiness(ready)), ['submissionReviewed']);
 assert.deepEqual(quoteReadiness({ ...ready, submissionReviewed: true }), {});
-assert.deepEqual(['name', 'submittedDate', 'items', 'scope', 'submissionReviewed'].map(quoteStepFor), [1, 1, 2, 3, 4]);
 
 // Awarding says what is missing before asking for acceptance details.
 const quote = { status: 'DRAFT', submittedDate: '2026-12-21', submissionReviewed: true, clientId: 'c1', number: 'EST-1', scope: 'Roof' };

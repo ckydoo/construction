@@ -40,7 +40,7 @@ function inline(text:string,links:Links):ReactNode[]{
   const known=[...links].filter(l=>/^\/(?!\/)/.test(l.href)).sort((a,b)=>b.text.length-a.text.length);
   const find=known.length?new RegExp(`(?<![\\p{L}\\p{N}-])(${known.map(l=>l.text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')})(?![\\p{L}\\p{N}]|-[\\p{L}\\p{N}])`,'u'):null;
   const linked=(part:string,key:string):ReactNode[]=>find?part.split(find).map((x,i)=>i%2?<Link key={`${key}.${i}`} href={known.find(l=>l.text===x)!.href} className="font-medium text-brand-800 underline decoration-brand-500/40 underline-offset-2 hover:decoration-current dark:text-brand-300">{x}</Link>:x):[part];
-  return text.split(/\*\*(.+?)\*\*/).flatMap((part,i)=>i%2?[<strong key={i} className="font-semibold text-ink-900 dark:text-white"><>{linked(part,String(i))}</></strong>]:linked(part,String(i)));
+  return text.split(/\*\*(.+?)\*\*/).flatMap<ReactNode>((part,i)=>i%2?[<strong key={i} className="font-semibold text-ink-900 dark:text-white"><>{linked(part,String(i))}</></strong>]:linked(part,String(i)));
 }
 const amount=(v:string)=>/^[-+(]?(?:[A-Z]{3} ?|[A-Z]{0,3}\$ ?)?-?\d[\d.,]*\)?\s?%?$/.test(v.replace(/\*\*/g,''));
 

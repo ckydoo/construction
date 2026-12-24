@@ -20,8 +20,11 @@ import { fetchAll } from '@/lib/fetch';
 import { CHAIN_STAGES, CHAIN_RESOURCE_IDS } from '@/lib/conversion-chain';
 import {
   CONVERSION_RULES, buildContext, buildPreview, describePatch, provenance,
-  type ConversionRule,
+  acceptedBudget, depositInvoice, proposedEstimateCost, type ConversionRule,
 } from '@/lib/conversions';
+import { resourceFullyEnabled } from '@/lib/module-visibility';
+import { canReviewJobBudget } from '@/lib/job-budget';
+import { initialBudgetId } from '@/lib/initial-budget';
 import { allocatedReceiptsForInvoices } from '@/lib/receipt-attribution';
 
 type Ctx = { params: Promise<{ org: string; resource: string; id: string }> };
@@ -215,8 +218,16 @@ export async function POST(req: Request, { params }: Ctx) {
   const scope = await buildScope(a);
   const src = await getRecord(a.orgId, resource, id, scope);
   if (!src) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const deal = rule.id === 'quote-to-job' && body.deal && typeof body.deal === 'object' ? {
+    depositPct: Number(body.deal.depositPct) || 0, retentionPct: Number(body.deal.retentionPct) || 0, startDate: String(body.deal.startDate || ''),
+  } : null;
   if(rule.id==='quote-to-job'){
     const errors=quoteAwardErrors(src,body.acceptance);
+    if(deal){
+      if(deal.depositPct<0||deal.depositPct>100)errors.depositPct='Enter a deposit from 0% to 100%.';
+      if(deal.retentionPct<0||deal.retentionPct>100)errors.retentionPct='Enter a retention from 0% to 100%.';
+      if(deal.startDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(deal.startDate)||Number.isNaN(Date.parse(deal.startDate))))errors.startDate='Enter a valid start date.';
+    }
     if(Object.keys(errors).length)return NextResponse.json({error:Object.values(errors).join(' '),code:'QUOTE_AWARD_INVALID',errors},{status:422});
   }
 
@@ -232,10 +243,15 @@ export async function POST(req: Request, { params }: Ctx) {
   }, { status: 409 });
 
   const ctx = buildContext(a.config.tax);
-  const sourceRow = { ...src, id, resource, title: src.title || src.name || src.subject };
+  const sourceRow = { ...src, ...(deal ? { depositPct: deal.depositPct, retentionPct: deal.retentionPct } : {}), id, resource, title: src.title || src.name || src.subject };
   const targetDef = getResource(rule.to)!;
   const payload = { ...rule.build(sourceRow, ctx), ...provenance(resource, sourceRow) };
   if(rule.id==='quote-to-job')payload.scope=quoteAwardScope(sourceRow,body.acceptance,a.name,a.userId,new Date().toISOString());
+  if (deal?.startDate) Object.assign(payload, { startDate: deal.startDate, ...(deal.startDate <= ctx.today ? { status: 'ACTIVE' } : {}) });
+  // Without the budgets register, the job itself holds the budget. Its sections
+  // are still read from the quotation it came from.
+  const budgetsOn = resourceFullyEnabled(a.config, 'budgets');
+  if (deal && !budgetsOn && !writeGuard(a.config, a.role, 'projects')) payload.budget = proposedEstimateCost(sourceRow);
   const created = await createRecord(a.orgId, a.userId, a.name, targetDef, payload, a.config.limits, a.config.tax);
   if (!created.ok) return NextResponse.json({ error: 'Could not create the next record', errors: created.errors }, { status: created.status || 400 });
 
@@ -245,6 +261,7 @@ export async function POST(req: Request, { params }: Ctx) {
     const stepPayload = {
       ...step.build(sourceRow, created.row, ctx),
       ...provenance(rule.to, { ...created.row, title: created.row.title || created.row.name }),
+      ...(deal && step.resource === 'contracts' ? { status: 'ACTIVE', signedDate: ctx.today } : {}),
     };
     const made = await createRecord(a.orgId, a.userId, a.name, stepDef, stepPayload, a.config.limits, a.config.tax);
     if (!made.ok) {
@@ -253,6 +270,24 @@ export async function POST(req: Request, { params }: Ctx) {
       return NextResponse.json({ error: `Could not create the ${step.label}`, errors: made.errors }, { status: 400 });
     }
     rows.push(made.row);
+  }
+
+  // The job and contract stand on their own. A budget or deposit invoice that
+  // cannot be made is reported, so the person can add it from the job.
+  const missed: string[] = [];
+  if (deal) {
+    const from = provenance(rule.to, { ...created.row, title: created.row.title || created.row.name });
+    const extra = async (name: string, res: string, allowed: boolean, data: Record<string, any> | null, recordId?: string) => {
+      if (!data) return;
+      if (!allowed) { missed.push(name); return; }
+      try {
+        const made = await createRecord(a.orgId, a.userId, a.name, getResource(res)!, { ...data, ...from }, a.config.limits, a.config.tax, recordId);
+        if (made.ok) rows.push(made.row); else missed.push(name);
+      } catch { missed.push(name); }
+    };
+    await extra('budget', 'budgets', canReviewJobBudget(a.role, a.config), budgetsOn ? acceptedBudget(sourceRow, created.row) : null, initialBudgetId(a.orgId, created.row.id));
+    await extra('deposit invoice', 'arInvoices', visibleConversionResource(a.config, a.role, 'arInvoices') && !writeGuard(a.config, a.role, 'arInvoices'),
+      depositInvoice(sourceRow, created.row, rows[1], deal.depositPct, ctx));
   }
 
   let sourceUpdated = false;
@@ -265,7 +300,7 @@ export async function POST(req: Request, { params }: Ctx) {
 
   return NextResponse.json({
     ok: true,
-    rows,
+    rows, missed,
     primary: created.row,
     href: hrefFor(org, { id: created.row.id, resource: rule.to }),
     sourceUpdated,

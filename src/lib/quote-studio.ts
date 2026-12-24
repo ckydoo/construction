@@ -1,4 +1,5 @@
 import { recordInvariantErrors } from './record-invariants';
+import { quotePrice, round4, type ClientPriceView } from './quote-pricing';
 /* Quote Studio: one plain-language draft object shared by the full-page
  * builder, reusable templates and the quote-template API. The final payload is
  * still a normal `estimates` record, so PDFs, conversions, RBAC, reporting and
@@ -22,6 +23,12 @@ export type QuoteDraft = {
   submissionReviewed?: boolean;
   status: string;
   markup: number;
+  contingencyPct?: number;
+  depositPct?: number;
+  retentionPct?: number;
+  clientPrices?: ClientPriceView;
+  /** Which file and columns an imported BOQ came from (see boq.ts). */
+  boqSource?: string;
   revision: number;
   scope: string;
   items: QuoteLine[];
@@ -32,6 +39,8 @@ export type QuoteTemplatePayload = {
   workType: string;
   currency: string;
   markup: number;
+  contingencyPct?: number;
+  retentionPct?: number;
   scope: string;
   items: QuoteLine[];
 };
@@ -48,14 +57,6 @@ export type QuoteTemplate = {
   updatedAt?: string;
 };
 
-export const QUOTE_STEPS = [
-  { id:'start', label:'Start', hint:'Begin fresh or use a ready-made package' },
-  { id:'client', label:'Client & job', hint:'Who it is for and what it is called' },
-  { id:'price', label:'Build the price', hint:'Add work lines and choose your markup' },
-  { id:'scope', label:'Scope & terms', hint:'Say exactly what is included' },
-  { id:'review', label:'Review & save', hint:'Check the quotation before it goes out' },
-] as const;
-
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const text = (v: unknown, max = 3000) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
@@ -70,9 +71,9 @@ function quoteLine(raw: any, fallback: LineCategory = 'materials'): QuoteLine {
   if (!line) return emptyQuoteLine(fallback);
   return {
     ...line,
-    qty: Math.max(0, n(line.qty) || 1),
+    qty: Math.max(0, n(line.qty)),
     unitPrice: Math.max(0, n(line.unitPrice)),
-    total: round2(Math.max(0, n(line.qty) || 1) * Math.max(0, n(line.unitPrice))),
+    total: round2(Math.max(0, n(line.qty)) * Math.max(0, n(line.unitPrice))),
     category: line.category || fallback,
   };
 }
@@ -170,19 +171,25 @@ export const BUILT_IN_QUOTE_TEMPLATES: QuoteTemplate[] = [
 
 export function quoteTotals(draft: QuoteDraft) {
   const lines = validQuoteLines(draft);
-  const subtotal = round2(lines.reduce((sum, l) => sum + round2(l.qty * l.unitPrice), 0));
   const markupPct = clamp(n(draft.markup), 0, 1000);
-  const markupAmount = round2(subtotal * markupPct / 100);
-  const total = round2(subtotal + markupAmount);
+  const price = quotePrice(lines, markupPct, draft.contingencyPct);
+  const subtotal = price.cost, markupAmount = price.profit, total = price.total;
   const byCategory = Object.fromEntries(LINE_CATEGORIES.map(c => [c.id, 0])) as Record<LineCategory, number>;
-  for (const l of lines) byCategory[l.category] = round2(byCategory[l.category] + round2(l.qty * l.unitPrice));
-  return { lines, subtotal, markupPct, markupAmount, total, byCategory };
+  for (const l of lines) {
+    const cost = round2(l.qty * l.unitPrice), parts = Object.entries(l.buildUp || {}) as [LineCategory, number][];
+    const built = parts.reduce((t, [, v]) => t + v, 0);
+    let left = cost;
+    // A rate made up of materials, labour and plant is counted under each of them.
+    if (built > 0) for (const [part, v] of parts) { const share = round2(cost * v / built); byCategory[part] = round2(byCategory[part] + share); left = round2(left - share); }
+    if (left) byCategory[built > 0 ? parts[0][0] : l.category] = round2(byCategory[built > 0 ? parts[0][0] : l.category] + left);
+  }
+  return { lines, subtotal, markupPct, markupAmount, total, byCategory, price };
 }
 
 export function validQuoteLines(draft: QuoteDraft): QuoteLine[] {
   return (draft.items || [])
     .map(l => quoteLine(l))
-    .filter(l => !!text(l.description) && n(l.qty) > 0 && n(l.unitPrice) >= 0);
+    .filter(l => !!text(l.description));
 }
 
 /** Older quotes may have only the five cost buckets or a single total. Turn
@@ -220,6 +227,12 @@ export function quoteDraftFromRow(row: any): QuoteDraft {
     submissionReviewed: row?.submissionReviewed === true,
     status: text(row?.status, 40) || 'DRAFT',
     markup,
+    contingencyPct: clamp(n(row?.contingencyPct), 0, 100),
+    // Not set means the quotation follows the company's deposit.
+    depositPct: row?.depositPct == null || row.depositPct === '' ? undefined : clamp(n(row.depositPct), 0, 100),
+    retentionPct: clamp(n(row?.retentionPct), 0, 100),
+    clientPrices: ['SECTION', 'TOTAL'].includes(row?.clientPrices) ? row.clientPrices : 'LINES',
+    boqSource: text(row?.boqSource, 12000),
     revision: Math.max(0, Math.round(n(row?.revision))),
     scope: text(row?.scope),
     items: items.length ? items : [emptyQuoteLine('labour')],
@@ -231,13 +244,16 @@ export function sanitiseTemplatePayload(raw: any): QuoteTemplatePayload {
   const markup = clamp(n(source.markup), 0, 1000);
   const rawItems = Array.isArray(source.items) ? source.items : [];
   const items = rawItems
-    .map((x: any) => quoteLine(x))
+    // A place in one client's Excel file means nothing in the next quotation.
+    .map((x: any) => { const { source: _place, ...l } = quoteLine(x); return l; })
     .filter((x: QuoteLine) => !!text(x.description) || x.unitPrice > 0);
   return {
     name: text(source.name, 140) || 'Untitled quotation',
     workType: PROJECT_TYPES.includes(text(source.workType)) ? text(source.workType) : PROJECT_TYPES[0],
     currency: CURRENCIES.includes(text(source.currency)) ? text(source.currency) : 'USD',
     markup,
+    contingencyPct: clamp(n(source.contingencyPct), 0, 100),
+    retentionPct: clamp(n(source.retentionPct), 0, 100),
     scope: text(source.scope),
     items: items.length ? items : [emptyQuoteLine('labour')],
   };
@@ -258,6 +274,9 @@ export function quoteDraftFromTemplate(template: QuoteTemplate, base?: QuoteDraf
     workType: payload.workType,
     currency: payload.currency,
     markup: payload.markup,
+    contingencyPct: payload.contingencyPct,
+    retentionPct: payload.retentionPct,
+    boqSource: '',
     scope: payload.scope,
     items: payload.items.map(x => ({ ...x })),
   };
@@ -266,17 +285,19 @@ export function quoteDraftFromTemplate(template: QuoteTemplate, base?: QuoteDraf
 export function templatePayloadFromDraft(draft: QuoteDraft): QuoteTemplatePayload {
   return sanitiseTemplatePayload({
     name: draft.name, workType: draft.workType, currency: draft.currency,
-    markup: draft.markup, scope: draft.scope, items: draft.items,
+    markup: draft.markup, contingencyPct: draft.contingencyPct, retentionPct: draft.retentionPct, scope: draft.scope, items: draft.items,
   });
 }
 
 export function toRecordPayload(draft: QuoteDraft, status?: string): Record<string, any> {
   const totals = quoteTotals(draft);
   const items = totals.lines.map(l => ({
-    description: text(l.description, 300), detail: text(l.detail, 500),
-    qty: round2(l.qty), unit: text(l.unit, 20) || null,
-    unitPrice: round2(l.unitPrice),
-    total: round2(l.qty * l.unitPrice), category: l.category,
+    description: text(l.description, 500), detail: text(l.detail, 500),
+    qty: round4(l.qty), unit: text(l.unit, 20) || null,
+    unitPrice: round4(l.unitPrice),
+    total: round2(round4(l.qty) * round4(l.unitPrice)), category: l.category,
+    ...(l.section ? { section: l.section } : {}), ...(l.itemNo ? { itemNo: l.itemNo } : {}),
+    ...(l.provisional ? { provisional: true } : {}), ...(l.buildUp ? { buildUp: l.buildUp } : {}), ...(l.source ? { source: l.source } : {}),
   }));
   return {
     name: text(draft.name, 160),
@@ -289,6 +310,11 @@ export function toRecordPayload(draft: QuoteDraft, status?: string): Record<stri
     subcontractCost: totals.byCategory.subcontract,
     overheads: totals.byCategory.overheads,
     markup: totals.markupPct,
+    contingencyPct: clamp(n(draft.contingencyPct), 0, 100),
+    depositPct: draft.depositPct === undefined ? null : clamp(n(draft.depositPct), 0, 100),
+    retentionPct: clamp(n(draft.retentionPct), 0, 100),
+    clientPrices: draft.clientPrices || 'LINES',
+    boqSource: text(draft.boqSource, 12000) || null,
     total: totals.total,
     revision: Math.max(0, Math.round(n(draft.revision))),
     submittedDate: text(draft.submittedDate, 20) || null,
@@ -307,6 +333,7 @@ export function validateQuoteDraft(draft: QuoteDraft, requireClient = false): Re
   Object.assign(errors, recordInvariantErrors('estimates', toRecordPayload(draft)));
   if (!text(draft.name)) errors.name = 'Give the quotation a short, recognisable title';
   if (requireClient && !text(draft.clientId)) errors.clientId = 'Choose a client before marking this quote ready to send';
+  if ((draft.items || []).some(l => !text(l.description) && n(l.unitPrice) > 0)) errors.items = 'One line has a price but no description. Say what the work is, or remove the line.';
   if (!validQuoteLines(draft).length) errors.items = 'Add at least one priced line with a description, quantity and rate';
   return errors;
 }
@@ -314,11 +341,6 @@ export function validateQuoteDraft(draft: QuoteDraft, requireClient = false): Re
 /** What is still missing before a quotation can be sent or awarded as a job. */
 export function quoteReadiness(draft: QuoteDraft): Record<string, string> {
   return validateQuoteDraft({ ...draft, status: 'SUBMITTED' }, true);
-}
-
-/** The step where each problem is fixed. */
-export function quoteStepFor(key: string): number {
-  return key === 'items' || key === 'total' ? 2 : key === 'scope' ? 3 : key === 'submissionReviewed' || key === 'status' ? 4 : 1;
 }
 
 export function quoteStudioHref(org: string, mode: 'new'|'edit', id?: string) {

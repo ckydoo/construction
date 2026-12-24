@@ -50,7 +50,12 @@ body {
   .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-500; }
 
   .input { @apply h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-[13px] text-ink-900 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-ink-700 dark:bg-ink-950 dark:text-slate-100 dark:placeholder:text-slate-500; }
-  .select { @apply input appearance-none pr-8; }
+  .input:disabled { @apply cursor-not-allowed border-transparent bg-slate-50 text-ink-700 opacity-100 dark:bg-ink-900 dark:text-slate-300; }
+  .select {
+    @apply input appearance-none pr-8;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center;
+  }
   .label { @apply mb-1.5 block text-xs font-medium text-ink-600 dark:text-slate-400; }
 
   .badge { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium leading-tight; }

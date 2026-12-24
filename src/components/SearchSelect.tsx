@@ -46,14 +46,14 @@ export default function SearchSelect({
     enabled:mounted&&open,
     staleTime:30_000,
   });
-  const {data:valueData}=useQuery<{options:Opt[]}>({
+  const {data:valueData,isError:valueFailed}=useQuery<{options:Opt[]}>({
     queryKey:['refValue',org,resource,value],
     queryFn:()=>apiGet(orgApi(org,`records/${resource}?mode=refs&ids=${encodeURIComponent(String(value))}`)),
     enabled:mounted&&!!value,
     staleTime:60_000,
   });
   const resolved=valueData?.options?.find(o=>o.value===value)?.label;
-  const selectedLabel=(chosen&&chosen.value===value?chosen.label:null)||initialLabel||resolved||(value?String(value).slice(-8):'');
+  const selectedLabel=(chosen&&chosen.value===value?chosen.label:null)||initialLabel||resolved||(value&&(valueData||valueFailed)?String(value).slice(-8):value?'Loading…':'');
 
   const options:Opt[]=useMemo(()=>{
     const list=searchData?.options||[];

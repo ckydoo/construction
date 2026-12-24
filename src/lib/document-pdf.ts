@@ -1,7 +1,8 @@
 import { recordInvariantErrors } from '@/lib/record-invariants';
 import { statusLabel } from '@/lib/labels';
 import {documentIntro,documentPaymentTerms} from '@/lib/document-wording';
-import { clientPricedLines, unitRate, QUOTE_INTERNAL_FIELDS } from '@/lib/client-pricing';
+import { clientQuoteLines, unitRate, QUOTE_INTERNAL_FIELDS } from '@/lib/client-pricing';
+import { clientPriceView, documentRows } from '@/lib/quote-pricing';
 import { taxEnabled } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
@@ -63,7 +64,7 @@ export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string)
   const costLines = documentLines(row, defn, showTax);
   const quoted = financialTotals(row, defn, costLines, company);
   // Clients see selling prices, never the builder's cost and markup.
-  const lines = resource === 'estimates' ? clientPricedLines(costLines, quoted.total - quoted.tax) : costLines;
+  const lines = resource === 'estimates' ? clientQuoteLines(row, costLines, quoted.total - quoted.tax) : costLines;
   const totals = resource === 'estimates' ? financialTotals(row, defn, lines, company) : quoted;
   const docCurrency = totals.currency;
   const status = statusLabel(row.status || 'DRAFT');
@@ -275,7 +276,8 @@ export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string)
   function drawPaymentNotice() {
     if (!isFinancial) return;
     const parts: string[] = [];
-    if (docCfg.showDeposit && totals.deposit > 0) parts.push(`A ${company.depositPct}% deposit of ${money(totals.deposit, docCurrency)} is required before commencement. The balance after deposit is ${money(totals.depositBalance, docCurrency)}.`);
+    if (docCfg.showDeposit && totals.deposit > 0) parts.push(`A ${totals.depositPct}% deposit of ${money(totals.deposit, docCurrency)} is required before commencement. The balance after deposit is ${money(totals.depositBalance, docCurrency)}.`);
+    if (resource === 'estimates' && Number(row.retentionPct) > 0) parts.push(`${Number(row.retentionPct)}% retention is held from each payment until it is due for release.`);
     if (company.paymentTerms) parts.push(company.paymentTerms);
     else if (docCfg.showPaid) parts.push(`Please settle by ${dueDate || 'the due date'} and quote ${docNo} on all remittances.`);
     else parts.push(`Please quote ${docNo} on all correspondence and remittances.`);
@@ -292,8 +294,19 @@ export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string)
   function drawItemsTable() {
     inTable = true;
     drawTableHeader();
-    lines.forEach((l, i) => {
-      const descLines = wrap(l.description + (l.detail ? `\n${l.detail}` : ''), cols[1] - 8, 8.5, font).slice(0, 6);
+    const view = resource === 'estimates' ? clientPriceView(row, lines) : 'LINES';
+    documentRows(lines, view).forEach(r => {
+      if (r.kind === 'heading') {
+        const text = wrap(r.text, TABLE_W - 130, 9, bold).slice(0, 3), h = text.length * 12 + 12;
+        ensureSpace(h + 30); // keep a heading with its first line
+        let hy = y - 16;
+        for (const t of text) { drawAt(t, M + 4, hy, 9, bold, NAVY); hy -= 12; }
+        if (r.amount !== null) drawRight(money(r.amount, docCurrency), colX[5] + cols[5] - 4, y - 16, 9, bold, NAVY);
+        page.drawLine({ start: { x: M, y: y - h }, end: { x: A4W - M, y: y - h }, thickness: 0.6, color: LINE });
+        y -= h; return;
+      }
+      const l = r.line, i = r.no - 1;
+      const descLines = wrap(l.description + (l.detail ? `\n${l.detail}` : ''), cols[1] - 8, 8.5, font).slice(0, 24);
       const rowH = Math.max(24, descLines.length * 11 + 10);
       ensureSpace(rowH + 2);
       if (i % 2) page.drawRectangle({ x: M, y: y - rowH, width: TABLE_W, height: rowH, color: LIGHT });
@@ -302,8 +315,8 @@ export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string)
       for (const dl of descLines) { drawAt(dl, colX[1] + 4, ly, 8.5, font, INK); ly -= 11; }
       drawRight(String(Math.round(l.qty * 100) / 100), colX[2] + cols[2] - 4, y - 14, 8.5, font, INK);
       drawAt(String(l.unit || '—').slice(0, 12), colX[3] + 4, y - 14, 8, font, INK);
-      drawRight(unitRate(l.unitPrice, docCurrency), colX[4] + cols[4] - 4, y - 14, 8.5, font, INK);
-      drawRight(money(l.total, docCurrency), colX[5] + cols[5] - 4, y - 14, 8.5, bold, INK);
+      if (r.priced) drawRight(unitRate(l.unitPrice, docCurrency), colX[4] + cols[4] - 4, y - 14, 8.5, font, INK);
+      if (r.priced) drawRight(money(l.total, docCurrency), colX[5] + cols[5] - 4, y - 14, 8.5, bold, INK);
       page.drawLine({ start: { x: M, y: y - rowH }, end: { x: A4W - M, y: y - rowH }, thickness: 0.4, color: LINE });
       y -= rowH;
     });
@@ -315,7 +328,7 @@ export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string)
     if (resource === 'estimates' && Math.abs(totals.total - totals.subtotal - totals.tax) >= 0.005) rows.push(['Adjustment', money(totals.total - totals.subtotal - totals.tax, docCurrency)]);
     if (showTax && totals.tax) rows.push(['VAT', money(totals.tax, docCurrency)]);
     if (docCfg.showDeposit && totals.deposit > 0) {
-      rows.push([`Deposit (${company.depositPct}%)`, money(totals.deposit, docCurrency)]);
+      rows.push([`Deposit (${totals.depositPct}%)`, money(totals.deposit, docCurrency)]);
       rows.push(['Balance after deposit', money(totals.depositBalance, docCurrency)]);
     }
     if (docCfg.showPaid && totals.paid > 0) {
@@ -343,11 +356,11 @@ export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string)
   }
   function drawSection(title: string, text: string) {
     if (!text) return;
-    const ls = wrap(String(text), TABLE_W, 9, font).slice(0, 12);
-    const h = 18 + ls.length * 13;
-    ensureSpace(h + 8);
+    const ls = wrap(String(text), TABLE_W, 9, font);
+    ensureSpace(Math.min(ls.length, 3) * 13 + 26);
     drawText(title.toUpperCase(), 8, bold, MUTED); y -= 16;
-    for (const l of ls) { drawAt(l, M, y, 9, font, INK); y -= 13; }
+    // Long terms run on to the next page; they are never cut short.
+    for (const l of ls) { ensureSpace(13); drawAt(l, M, y, 9, font, INK); y -= 13; }
     y -= 10;
   }
   function drawAdditionalDetails() {
