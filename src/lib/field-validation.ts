@@ -1,5 +1,5 @@
 import type { Field, ResourceDef } from './resources';
-import { MAX_ITEM_LINES, normaliseLines } from './financial';
+import { MAX_ITEM_LINES, mayBeNegative, normaliseLines } from './financial';
 
 /** Generic validation uses the existing field contract, not invented business
  * requirements. Workflow-specific requirements belong in record invariants. */
@@ -47,7 +47,7 @@ export function validateFields(def: Pick<ResourceDef, 'fields'>, input: Record<s
             const price = item.unitPrice ?? item.rate ?? item.price ?? 0;
             const numeric = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v));
             if (typeof description !== 'string' || !description.trim()) { errors[f.key] = `Line ${index + 1}: enter a description.`; break; }
-            if (!numeric(qty) || Number(qty) < 0 || !numeric(price) || Number(price) < 0) { errors[f.key] = `Line ${index + 1}: enter a non-negative quantity and unit price.`; break; }
+            if (!numeric(qty) || Number(qty) < 0 || !numeric(price) || (Number(price) < 0 && !mayBeNegative(item.source))) { errors[f.key] = `Line ${index + 1}: enter a non-negative quantity and unit price.`; break; }
             const calculated = Math.round(Number(qty) * Number(price) * 100) / 100;
             const total = item.total ?? item.amount;
             if (!Number.isFinite(calculated) || (total != null && (!numeric(total) || Math.abs(Number(total) - calculated) > 0.005))) { errors[f.key] = `Line ${index + 1}: the amount must match quantity multiplied by unit price.`; break; }

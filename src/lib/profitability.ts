@@ -1,4 +1,5 @@
 import {recognisedBill} from './payables';
+import { countedBudgets } from './job-finance';
 /* Phase 2 job profitability cockpit — pure derivation helpers.
  *
  * Everything is calculated from records that already exist. No profitability
@@ -192,7 +193,9 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
     c.kind === 'Prime contract' && !['DRAFT', 'TERMINATED'].includes(str(c.status).toUpperCase()));
   const approvedCo = statusSet(changeOrders, ['APPROVED', 'INCLUDED_IN_CERT']);
   const pendingCo = statusSet(changeOrders, ['SUBMITTED', 'UNDER_REVIEW']);
-  const budgetLines = statusSet(budgets, ['APPROVED', 'REVISED', 'CLOSED']);
+  // The cost of a variation counts from the day the variation is approved.
+  const budgetLines = countedBudgets(budgets, changeOrders);
+  const variationBudget = sumRows(budgetLines.filter(b => b.changeOrderId), 'originalBudget');
   const committedPos = statusSet(purchaseOrders, ['APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED']);
   const postedBills = apBills.filter(recognisedBill);
   const postedExpenses = statusSet(expenses, ['APPROVED', 'REIMBURSED']);
@@ -217,7 +220,7 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
 
   const budgetFromProject = inBase(p.budget, p);
   const budgetFromLines = sumRows(budgetLines, r => num(r.originalBudget) + num(r.approvedVariations));
-  const budget = budgetFromProject || budgetFromLines;
+  const budget = budgetFromProject ? budgetFromProject + variationBudget : budgetFromLines;
 
   const committedFromLines = sumRows(budgetLines, 'committed');
   const committedFromPos = sumRows(committedPos, 'amount');

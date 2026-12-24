@@ -36,14 +36,14 @@ export const FORM_LAYOUTS: Record<string, FormLayout> = {
     note: 'Saved as a draft. You check it before it goes out.',
   },
   apBills: {
-    first: ['vendorId', 'projectId', 'vendorInvoiceNo', 'total', 'dueDate'],
+    first: ['vendorId', 'projectId', 'section', 'vendorInvoiceNo', 'total', 'dueDate'],
     peek: ['billDate', 'items', 'purchaseOrderId', 'currency'],
     labels: { vendorInvoiceNo: 'Bill number', items: 'Line items', supplierName: 'Supplier name' },
     hints: { supplierName: 'For a supplier you do not keep in your supplier list.' },
     note: 'Saved as a draft. Issue it when you have checked it.',
   },
   purchaseOrders: {
-    first: ['projectId', 'vendorId', 'name', 'items', 'deliveryDate'],
+    first: ['projectId', 'section', 'vendorId', 'name', 'items', 'deliveryDate'],
     peek: ['orderDate', 'requisitionId', 'currency'],
     labels: { items: 'Line items', deliveryDate: 'Delivery needed by' },
     note: 'Saved as a draft. Send it for approval when it is ready.',
@@ -64,7 +64,7 @@ export const FORM_LAYOUTS: Record<string, FormLayout> = {
     note: 'Only the name is required. Add the rest at any time.',
   },
   timesheets: {
-    first: ['employeeId', 'projectId', 'weekStart', 'regularHours', 'overtimeHours'],
+    first: ['employeeId', 'projectId', 'section', 'weekStart', 'regularHours', 'overtimeHours'],
     peek: ['labourCost', 'weekEnd', 'notes', 'status'],
     labels: { employeeId: 'Person' },
   },

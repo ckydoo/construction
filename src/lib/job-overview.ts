@@ -6,6 +6,7 @@ import { canWrite, isExternal } from './catalog';
 import { isLate, outstandingOf } from './list-views';
 import { daysLate, lateText, phraseFor } from './my-work';
 import { recognisedBill } from './payables';
+import { countedBudgets } from './job-finance';
 import { RESOURCE_MAP } from './resources';
 import { WORKFLOW_RULES, allowedWorkflowActions } from './workflow';
 
@@ -92,8 +93,8 @@ export function jobAttention({ grouped, role, currency, today, format, day }: {
 
 export type BudgetRow = { key: string; name: string; budget: number; cost: number | null };
 /** Budget lines that count, in the reporting currency. Cost per line is only known when it was entered on the line. */
-export function budgetRows(budgets: Row[], cfg: CurrencyConfig, currency: string, costOnLines: boolean): BudgetRow[] {
-  return budgets.filter(b => ['APPROVED', 'REVISED', 'CLOSED'].includes(up(b.status))).map(b => ({
+export function budgetRows(budgets: Row[], cfg: CurrencyConfig, currency: string, costOnLines: boolean, changeOrders: Row[] = []): BudgetRow[] {
+  return countedBudgets(budgets, changeOrders).map(b => ({
     key: b.id, name: b.name || b.title || b.number, budget: round2(toBase((Number(b.originalBudget) || 0) + (Number(b.approvedVariations) || 0), b.currency || currency, cfg)),
     cost: costOnLines ? round2(toBase(b.actualToDate, b.currency || currency, cfg)) : null,
   }));

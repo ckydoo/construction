@@ -2,6 +2,8 @@ import {computeJobProfitability} from '@/lib/profitability';
 import { budgetRows, orderedNotBilled, owedByClient, recordSummaries } from '@/lib/job-overview';
 import {payableSummary} from '@/lib/payables';
 import { normaliseLines } from '@/lib/financial';
+import { countedBudgets, jobFinance } from '@/lib/job-finance';
+import { taxDefault } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -38,7 +40,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       : await rowsForScoped(a, scope, r, id);
   }));
   for (const k of Object.keys(grouped)) if (k !== 'payments') grouped[k] = grouped[k].filter(x => x.projectId === id);
-  const budgets = (grouped.budgets || []).filter(b=>['APPROVED','REVISED','CLOSED'].includes(String(b.status||''))), apps = (grouped.paymentApps || []).filter(b=>['CERTIFIED','PARTIALLY_PAID','PAID'].includes(String(b.status||'')));
+  const budgets = countedBudgets(grouped.budgets || [], grouped.changeOrders || []), apps = (grouped.paymentApps || []).filter(b=>['CERTIFIED','PARTIALLY_PAID','PAID'].includes(String(b.status||'')));
   const allInvoices = grouped.arInvoices || [];
   // Match job profitability: money figures only count invoices issued to the
   // client. Drafts and voids stay in the register but are excluded here.
@@ -93,7 +95,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const originalCurrency = String(project.currency || cfg.base).toUpperCase();
   const contract = toBase(project.contractValue || project.budget || 0, originalCurrency, cfg);
   // Use the exact same approved-budget/transaction policy as Reports.
-  const job = computeJobProfitability({org,project,cfg,budgets:grouped.budgets||[],apBills:grouped.apBills||[],expenses:grouped.expenses||[],timesheets:grouped.timesheets||[],workOrders:grouped.workOrders||[]});
+  const job = computeJobProfitability({org,project,cfg,budgets:grouped.budgets||[],changeOrders:grouped.changeOrders||[],apBills:grouped.apBills||[],expenses:grouped.expenses||[],timesheets:grouped.timesheets||[],workOrders:grouped.workOrders||[]});
   const today = new Date().toISOString().slice(0, 10), own = project.currency || cfg.base;
   const outside = isExternal(a.role);
   const { payments: _receipts, ...onJob } = grouped;
@@ -104,8 +106,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     cost: outside ? null : {
       budget: job.budget, actual: job.actualCost, source: job.costSource, categories: job.categories,
       forecast: totals.forecast, committed: grouped.purchaseOrders ? orderedNotBilled(grouped.purchaseOrders, grouped.apBills || [], cfg, own) : 0,
-      lines: budgetRows(grouped.budgets || [], cfg, own, job.costSource === 'budget lines'),
+      lines: budgetRows(grouped.budgets || [], cfg, own, job.costSource === 'budget lines', grouped.changeOrders || []),
     },
+    finance: outside ? null : jobFinance({ project, source: sourceResource === 'estimates' ? source : null, grouped, cfg, today, showCost: ['none', 'transactions'].includes(job.costSource), taxRate: taxDefault(a.config.tax) }),
     supplierPayables:isExternal(a.role)?null:payableSummary(grouped.apBills||[],cfg),
     sourceDocument: source ? {title:source.name||source.title||source.number,number:source.number,resource:sourceResource,href:`/${encodeURIComponent(org)}/m/${sourceResource}?open=${encodeURIComponent(source.id)}`,items:normaliseLines(source.items).slice(0,100).map(line=>({description:line.description,unit:line.unit,qty:line.qty,unitPrice:line.unitPrice,total:line.total}))} : null,
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,
