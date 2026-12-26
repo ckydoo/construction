@@ -23,11 +23,16 @@ import { CONVERTIBLE_RESOURCE_IDS } from '@/lib/conversion-chain';
 import type { RefOptions } from './RecordForm';
 import { isPreviewableResource, documentPreviewHref } from '@/lib/document-preview';
 
-export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,refs,canEdit,canRemove,inline=false,initialSend=false}:{
+// Working fields that say nothing to a reader, or are shown elsewhere on the page.
+const HIDE_IN_PART=new Set(['submissionReviewed','boqSource','clientPrices']);
+const hasValue=(v:unknown)=>v!==null&&v!==undefined&&v!==''&&v!==false&&!(Array.isArray(v)&&!v.length);
+
+export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,refs,canEdit,canRemove,inline=false,initialSend=false,part}:{
   org:string; def:ResourceDef; row:any; open:boolean; onClose:()=>void; onEdit?:()=>void; onDelete?:()=>void;
   refs:RefOptions; canEdit:boolean; canRemove:boolean; inline?:boolean; initialSend?:boolean;
+  /** Shows one half of the record inside a page that has its own title and buttons. */ part?:'details'|'files';
 }){
-  const active=open||inline;
+  const active=open||inline||!!part;
   const formatMoney=useDisplayMoney();
   const qc=useQueryClient(); const toast=useToast(); const [comment,setComment]=useState(''); const [sending,setSending]=useState(false); const [uploading,setUploading]=useState(false); const [expanded,setExpanded]=useState<Record<string,boolean>>({}); const [revNotes,setRevNotes]=useState<Record<string,string>>({}); const [convertOpen,setConvertOpen]=useState(false); const [dropRevisionId,setDropRevisionId]=useState<string|null>(null);
   const [receiptOpen,setReceiptOpen]=useState(false);
@@ -102,7 +107,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     for(const g of out) g.items.sort((a:any,b:any)=>(b.revision||1)-(a.revision||1));
     return out;
   })();
-  const canPreview=!inline&&isPreviewableResource(def.id)&&!!row?.id;
+  const canPreview=!inline&&!part&&isPreviewableResource(def.id)&&!!row?.id;
   const pdfHref=orgApi(org,`pdf/${def.id}/${encodeURIComponent(row?.id||'')}`);
   const previewHref=documentPreviewHref(org,def.id,String(row?.id||''))+`?v=${dataUpdatedAt}`;
   const previewSection=canPreview&&<section id="document-preview" className="border-t divider px-4 py-4">
@@ -118,22 +123,20 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     </div>
     <p className="mt-2 text-xs muted">This preview uses the same document data as the PDF download. Scroll inside it to review the full document before downloading.</p>
   </section>;
-  const body = <>
-    {detailError&&<div role="alert" className="border-b border-red-300 p-4 text-sm">The latest record details could not be loaded. Displayed values may be out of date. <button className="underline" onClick={()=>reloadDetail()}>Retry record details</button></div>}
+  const stale = detailError&&<div role="alert" className="border-b border-red-300 p-4 text-sm">The latest record details could not be loaded. Displayed values may be out of date. <button className="underline" onClick={()=>reloadDetail()}>Retry record details</button></div>;
+  const top = <>
+    {stale}
     <div className="border-b divider px-4 py-3"><div className="flex flex-wrap items-center gap-2"><StatusPill status={displayRow?.status}/><Badge tone="slate">{displayRow?.number}</Badge>{row?.projectId&&<span className="text-xs muted">Linked to a project</span>}
       {row?.sourceResource&&row?.sourceId&&relatedGroups.some((g:any)=>g.resource===row.sourceResource&&g.items.some((it:any)=>it.id===row.sourceId))&&<Link href={row.sourceResource==='projects'?`/${org}/projects/${encodeURIComponent(row.sourceId)}`:`/${org}/m/${row.sourceResource}?open=${encodeURIComponent(row.sourceId)}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">Created from {row.sourceLabel||row.sourceNumber||row.sourceResource} →</Link>}
     </div></div>
     {canPreview&&canEdit&&<SentHistory org={org} resource={def.id} id={row.id}/>}
-    <div id="record-fields" className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
-      {fields.filter(f=>f.key!=='status').map(f=><div key={f.key} className={f.wide||f.type==='textarea'||f.type==='items'?'sm:col-span-2':''}>
+  </>;
+  const details = <div id="record-fields" className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
+      {fields.filter(f=>f.key!=='status'&&(!part||!HIDE_IN_PART.has(f.key)&&hasValue(displayRow?.[f.key]))).map(f=><div key={f.key} className={f.wide||f.type==='textarea'||f.type==='items'?'sm:col-span-2':''}>
         <p className="mb-1 text-xs font-semibold uppercase tracking-wide muted">{f.label}</p><div className="text-sm text-ink-800 dark:text-slate-200">{display(f,displayRow?.[f.key])}</div>
       </div>)}
-    </div>
-    {def.id==='payments' && String((data?.row||row)?.direction||'').toUpperCase()==='RECEIPT' && <ReceiptAllocations org={org} row={data?.row||row} canEdit={canEdit}/>}
-    {def.id==='arInvoices' && !detailError && canEdit && ['ISSUED','OVERDUE','PARTIALLY_PAID'].includes(String((data?.row||row)?.status||'')) && <div className="border-t divider px-4 py-4"><Button icon="Banknote" onClick={()=>setReceiptOpen(true)}>Record payment</Button></div>}
-    {!detailError && canEdit && <LinkedNext org={org} resource={def.id} row={displayRow} role={meta?.role} config={config} refs={refs}/>}
-    {previewSection}
-    <div className="border-t divider px-4 py-4">
+    </div>;
+  const links = <div className="border-t divider px-4 py-4">
       <div className="mb-3 flex items-center gap-2"><Icon name="Link2" size={16} className="text-slate-400"/><h3 className="text-sm font-semibold">Linked records</h3>
         <Badge tone="slate">{relatedError||metaError?'Unavailable':!related||!meta?'Loading…':`${relatedGroups.reduce((n:number,g:any)=>n+g.items.length,0)} shown across modules`}</Badge></div>
       {showWallet&&<div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border divider bg-slate-50 p-3 dark:bg-ink-950/50">
@@ -144,7 +147,8 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
         <div className="space-y-2.5">{relatedGroups.map((g:any)=><div key={g.resource} className="rounded-lg border divider p-3">
           <div className="mb-2 flex items-center gap-2"><Icon name={g.icon||'FileText'} size={14} className="muted"/><p className="text-xs font-semibold">{g.label}</p><Badge tone="slate">{g.items.length}</Badge></div>
           <div className="flex flex-wrap gap-1.5">{g.items.map((it:any)=><Link key={it.id} href={`/${org}${it.href}`} className="max-w-[220px] truncate rounded border divider px-2 py-1 text-xs text-ink-700 hover:bg-brand-50 hover:text-brand-700 dark:bg-ink-800 dark:text-slate-300">{it.title||it.number}</Link>)}</div></div>)}</div>}
-    </div>
+    </div>;
+  const talk = <>
     <div className="border-t divider px-4 py-4">
       <div className="mb-3 flex items-center gap-2"><Icon name="MessageSquare" size={16} className="text-slate-400"/><h3 className="text-sm font-semibold">Comments & activity</h3></div>
       {isLoading?<div className="space-y-2"><Skeleton className="h-12"/><Skeleton className="h-12"/></div>:
@@ -186,6 +190,14 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
         })}</div>}
     </div>
   </>;
+  const body = <>
+    {top}{details}
+    {def.id==='payments' && String((data?.row||row)?.direction||'').toUpperCase()==='RECEIPT' && <ReceiptAllocations org={org} row={data?.row||row} canEdit={canEdit}/>}
+    {def.id==='arInvoices' && !detailError && canEdit && ['ISSUED','OVERDUE','PARTIALLY_PAID'].includes(String((data?.row||row)?.status||'')) && <div className="border-t divider px-4 py-4"><Button icon="Banknote" onClick={()=>setReceiptOpen(true)}>Record payment</Button></div>}
+    {!detailError && canEdit && <LinkedNext org={org} resource={def.id} row={displayRow} role={meta?.role} config={config} refs={refs}/>}
+    {previewSection}
+    {links}{talk}
+  </>;
   const title=row?.title||def.singular;
   const subtitle=`${row?.number||''} · ${def.singular}`;
   const convertButton = canConvert&&<Button size="sm" variant="outline" icon="ArrowRightLeft" onClick={()=>setConvertOpen(true)}>Next step…</Button>;
@@ -204,6 +216,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   </div>;
   const receiptFlow = def.id==='arInvoices'&&<ReceiptAllocationForm org={org} open={receiptOpen} onClose={()=>setReceiptOpen(false)} initialInvoice={data?.row||row}/>;
   const flow = canConvert&&<ConvertFlow org={org} resource={def.id} row={row} open={convertOpen} onClose={()=>setConvertOpen(false)} onRecordReceipt={()=>{setConvertOpen(false);setReceiptOpen(true);}}/>;
+  if(part) return <Card className="overflow-hidden">{stale}{part==='details'?<>{details}{links}</>:talk}</Card>;
   if(inline) return <Card className="overflow-hidden">
     <CardHead title={`${title} · record & files`} subtitle="Full project record, linked modules, comments and document revisions" action={inlineActions}/>
     {body}

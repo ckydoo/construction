@@ -57,16 +57,17 @@
     "audit:test-fixes": "tsx scripts/test-fix-audit.ts"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "2.109.0",
     "@tanstack/react-query": "^5.62.7",
     "@vercel/analytics": "^2.0.1",
     "dotenv": "^16.4.7",
     "exceljs": "^4.4.0",
+    "jszip": "^3.10.1",
     "lucide-react": "^0.468.0",
     "next": "^15.1.3",
     "nodemailer": "10.5.0",
-    "jszip": "^3.10.1",
     "pdf-lib": "^1.17.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

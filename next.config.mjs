@@ -12,7 +12,9 @@ const securityHeaders = [
 const nextConfig = {
   reactStrictMode: true,
   allowedDevOrigins: ['**'],
-  serverExternalPackages: ['pdf-lib'],
+  serverExternalPackages: ['pdf-lib', '@pdf-lib/fontkit'],
+  // The fonts that documents are drawn with are read from disk, so they must ship with the server.
+  outputFileTracingIncludes: { '/**': ['./src/app/fonts/document-*.ttf'] },
   poweredByHeader: false,
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];

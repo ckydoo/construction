@@ -163,6 +163,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     if(!initialOpenId) return;
     // Every project opens its full 360° page; the side drawer is for registers.
     if(resource==='projects'){ router.replace(`/${org}/projects/${encodeURIComponent(initialOpenId)}`); return; }
+    if(quoteStudio){ router.replace(`/${org}/quotes/${encodeURIComponent(initialOpenId)}${initialSend?'?send=1':''}`); return; }
     const found=rows.find(r=>r.id===initialOpenId);
     if(found) setDetailRow(found);
     else apiGet(orgApi(org,`records/${resource}/${initialOpenId}`)).then(d=>setDetailRow(d.row)).catch(()=>toast.push({tone:'error',title:'Could not open the record',description:'Please refresh and try again.'}));
@@ -229,6 +230,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const projectOpts=mergedRefs.projects||[];
   const openRow=(r:any)=>{
     if(resource==='projects'){router.push(`/${org}/projects/${encodeURIComponent(r.id)}`);return;}
+    if(quoteStudio){router.push(`/${org}/quotes/${encodeURIComponent(r.id)}`);return;}
     setDetailRow(r);
   };
 
@@ -259,7 +261,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
       {label:'Open',icon:'ArrowRight',onSelect:()=>openRow(row)},
       ...(next?[{label:next.label,icon:next.icon,onSelect:()=>setNextRow(row)}]:[]),
       ...(canEdit&&resource==='arInvoices'&&['ISSUED','OVERDUE','PARTIALLY_PAID'].includes(current)?[{label:'Record payment',icon:'Banknote',onSelect:()=>setReceiptFor(row)}]:[]),
-      ...(canEdit&&['arInvoices','estimates'].includes(resource)&&emailState(resource,current)!=='no'?[{label:'Email to client',icon:'Send',onSelect:()=>{setSendId(row.id);setDetailRow(row);}}]:[]),
+      ...(canEdit&&['arInvoices','estimates'].includes(resource)&&emailState(resource,current)!=='no'?[{label:'Email to client',icon:'Send',onSelect:()=>{if(quoteStudio){router.push(`/${org}/quotes/${encodeURIComponent(row.id)}?send=1`);return;}setSendId(row.id);setDetailRow(row);}}]:[]),
       ...(canEdit?[{label:'Edit',icon:'Pencil',onSelect:()=>openEditRecord(row)}]:[]),
       ...(steps.length?[{label:waiting?'Decide':'Change status',icon:'CircleDot',items:steps}]:[]),
       ...(canEdit&&CONVERTIBLE_RESOURCE_IDS.has(resource)?[{label:'Convert to…',icon:'ArrowRightLeft',onSelect:()=>setConvertRow(row)}]:[]),
