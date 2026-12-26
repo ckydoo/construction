@@ -31,7 +31,7 @@ export default function AIAssistant({org}:{org:string}){
   const readable=mylaResources(meta.role,meta.config);
   const writable=meta.billing?.writable!==false&&!meta.billing?.readOnly;
   const modes:AssistantTab[]=[...(readable.length?['ask' as const]:[]),...(writable?visibleAIModes(meta.role,meta.config):[])];
-  if(!modes.length||meta.billing?.access===false||meta.user?.temporaryPassword)return <div className="mx-auto max-w-[1128px] space-y-4"><h1 className="page-title">Myla Assistant</h1><Card className="max-w-[820px] space-y-1.5 p-5"><h2 className="text-lg font-semibold">Myla Assistant is unavailable</h2><p className="text-[15px]">{meta.user?.temporaryPassword?'Change your temporary password to use AI.':!modes.length?'Ask your workspace administrator to enable access to quotations, invoices, jobs or tasks.':'Your workspace is read-only. Ask your administrator to check the subscription.'}</p></Card></div>;
+  if(!modes.length||meta.billing?.access===false||meta.user?.temporaryPassword)return <div className="space-y-4"><h1 className="page-title">Myla Assistant</h1><Card className="max-w-[820px] space-y-1.5 p-5"><h2 className="text-lg font-semibold">Myla Assistant is unavailable</h2><p className="text-[15px]">{meta.user?.temporaryPassword?'Change your temporary password to use AI.':!modes.length?'Ask your workspace administrator to enable access to quotations, invoices, jobs or tasks.':'Your workspace is read-only. Ask your administrator to check the subscription.'}</p></Card></div>;
   const mode=selected&&modes.includes(selected)?selected:modes[0];
   // A tab stays in place once opened, so switching never discards work.
   const kept=modes.filter(m=>m===mode||opened.includes(m));
@@ -40,7 +40,7 @@ export default function AIAssistant({org}:{org:string}){
   const openChat=(id:string|null)=>{show('ask');if(id!==chatId)address(id);else if(!id)setFresh(n=>n+1);window.scrollTo({top:0});};
   const chats=<MylaChatHistory org={org} current={mode==='ask'?chatId:null} onOpen={openChat} onNew={()=>openChat(null)} tools={modes.filter(m=>m!=='ask').map(m=>({label:TAB_LABELS[m],open:()=>show(m)}))} onDeleted={id=>{if(id===chatId)address(null,true);}}/>;
   const chatting=mode==='ask';
-  return <div className={chatting?'flex gap-8':'mx-auto max-w-[1128px]'} data-testid="assistant-page">
+  return <div className={chatting?'flex gap-8':undefined} data-testid="assistant-page">
     {chatting&&<aside className="sticky top-[84px] hidden h-[calc(100dvh-100px)] w-[248px] shrink-0 lg:block">{chats}</aside>}
     <div className="min-w-0 flex-1">
       <div className="flex items-center gap-1">
