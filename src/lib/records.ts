@@ -16,6 +16,8 @@ import { projectLimitMessage } from './billing-limits';
 import { recordInvariantErrors } from './record-invariants';
 import { taxDefault } from './tax-settings';
 import { listView, rowInView, viewFilter } from './list-views';
+import { duplicateBillWarning } from './duplicate-bill';
+import { jobManagerRule, linkOwnStaffRecord } from './own-staff';
 
 export type Row = Record<string, any> & { id:string; number?:string; title?:string; status?:string; projectId?:string; createdAt:string; updatedAt:string };
 
@@ -81,7 +83,7 @@ async function stockUnitErrors(orgId: string, items: unknown): Promise<Record<st
   return {};
 }
 
-export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<string,any>): Promise<Record<string,string>> {
+export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<string,any>, prior?:Record<string,any>): Promise<Record<string,string>> {
   const errors:Record<string,string> = {};
   const refs = def.fields.filter(f => f.type==='ref' && f.ref && clean[f.key] !== null && clean[f.key] !== undefined && clean[f.key] !== '');
   const sb = await supabase();
@@ -89,6 +91,8 @@ export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<s
     const { data } = await sb.from('records').select('id,project_id,data')
       .eq('organization_id', orgId).eq('resource', f.ref!)
       .eq('id', String(clean[f.key])).is('deleted_at', null).maybeSingle();
+    // Many roles cannot open staff records. A person already named on the record stays as they are.
+    if (!data && f.ref === 'employees' && prior && String(prior[f.key] ?? '') === String(clean[f.key])) return;
     if (!data) errors[f.key] = `${f.label} must link to an existing ${f.ref} record`;
     else if(def.id==='apBills'&&['purchaseOrderId','goodsReceiptId'].includes(f.key)){
       if(clean.projectId&&data.project_id&&clean.projectId!==data.project_id)errors[f.key]='The linked record belongs to another job.';
@@ -278,12 +282,24 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
   if (def.id === 'arInvoices' && input.amountPaid != null && input.amountPaid !== '' && (!Number.isFinite(Number(input.amountPaid)) || Number(input.amountPaid) !== 0)) return { ok:false as const, errors:{ amountPaid:'Paid amount cannot be set without payment reconciliation.' } };
   const limitMessage = await projectLimitMessage(orgId, def.id, limits);
   if (limitMessage) return { ok:false as const, errors:{ _: limitMessage }, status:402 as const };
+  // Staff may only add a job they will manage themselves; owners and admins may name anyone.
+  const manager = def.id === 'projects' ? await jobManagerRule(orgId) : null;
+  if (manager) {
+    if (!manager.allowed) return { ok:false as const, errors:{ _:'Your role cannot add a new job. Ask the owner or a job manager to add it.' }, status:403 as const };
+    if (input.manager && input.manager !== manager.employeeId) return { ok:false as const, errors:{ manager:'You can only add a job that you manage. Leave the job manager empty, or ask the owner to add it.' } };
+    input = { ...input, manager: null };
+  }
   const lifecyclePrepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, input));
   const prepared = lifecyclePrepared;
   const v = validate(def, withBillTotal(def.id, { ...prepared, ...financialTotalsPatch(def.id, prepared, normaliseLines(prepared.items)) }));
   const invariantErrors = recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null });
   const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean) : {};
   if (!v.ok || Object.keys(refErrors).length || Object.keys(invariantErrors).length) return { ok:false as const, errors:{ ...v.errors, ...refErrors, ...invariantErrors } };
+  if (manager) {
+    const employeeId = manager.employeeId || await linkOwnStaffRecord(orgId, userId, actor);
+    if (!employeeId) return { ok:false as const, errors:{ _:'Your login is not linked to a staff record yet. Ask the owner to link it under Users & roles.' }, status:403 as const };
+    v.clean.manager = employeeId;
+  }
   const number = await nextNumber(orgId, def);
   const status = v.clean.status || def.statusOptions?.[0] || null;
   const projectId = v.clean.projectId || null;
@@ -301,7 +317,8 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
   if (refused) return refused;
   if (error) dbError(error);
   await logActivity(orgId, userId, actor, 'CREATE', def.id, `Created ${def.singular.toLowerCase()} “${title}” (${number})`);
-  return { ok:true as const, row:toRow(rec) };
+  const row = toRow(rec);
+  return { ok:true as const, row, warning: await duplicateBillWarning(orgId, def.id, row) };
 }
 
 export async function updateRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, input:Record<string,any>, opts?:{ expectedStatus?:string; expectedUpdatedAt?:string }) {
@@ -333,7 +350,7 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   const prepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, { ...prior, ...input, ...derived }));
   const v = validate(def, withBillTotal(def.id, prepared));
   const invariantErrors = recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null }, existing.status);
-  const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean) : {};
+  const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean, prior) : {};
   // Moving a repair off a job while its bill stays there would count the cost on both.
   if (def.id === 'workOrders' && (v.clean.projectId || null) !== (existing.project_id || null)) {
     const { count, error } = await sb.from('records').select('id', { count:'exact', head:true }).eq('organization_id', orgId)
@@ -367,7 +384,8 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   }
   if (!rec) return { ok:false as const, errors:{ _:'This record changed while you were editing. Refresh and try again.' }, status:409 as const };
   await logActivity(orgId, userId, actor, 'UPDATE', def.id, `Updated ${def.singular.toLowerCase()} “${title}” (${existing.number})`);
-  return { ok:true as const, row:toRow(rec) };
+  const row = toRow(rec);
+  return { ok:true as const, row, warning: await duplicateBillWarning(orgId, def.id, row) };
 }
 
 /** The database refuses to delete invoices, receipts and approvals that others rely on. */

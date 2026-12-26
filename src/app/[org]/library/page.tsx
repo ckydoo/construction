@@ -10,6 +10,7 @@ import Overlay from '@/components/Overlay';
 import { useToast } from '@/components/Providers';
 import FileDropZone, { isExternalFileDrag } from '@/components/FileDropZone';
 import { date } from '@/lib/format';
+import { isShownImage } from '@/lib/files';
 import {
   buildFolderTree, UNFILED, childrenOf, breadcrumbs, customKey,
   type LibraryFolder, type LibraryFile,
@@ -262,7 +263,7 @@ export default function LibraryPage() {
               }}
               onDragEnd={() => { setDraggingFile(null); setHoverFolder(null); }}
               className="cursor-grab rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-ink-800"><Icon name="GripVertical" size={15}/></span>}
-            {cur.mime?.startsWith('image/') ? <img src={orgApi(org, `files/${cur.id}`)} alt={cur.fileName} className="h-10 w-10 shrink-0 rounded-md object-cover"/>
+            {isShownImage(cur.mime) ? <img src={orgApi(org, `files/${cur.id}`)} alt={cur.fileName} className="h-10 w-10 shrink-0 rounded-md object-cover"/>
               : <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-slate-100 text-ink-500 dark:bg-ink-800"><Icon name={cur.mime?.includes('pdf') ? 'FileText' : 'FileImage'} size={17}/></span>}
             <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="truncate text-xs font-semibold">{cur.fileName}</p><Badge tone="green">{cur.revisionLabel || 'Rev A'}</Badge>{older.length > 0 && <Badge tone="slate">{older.length} older</Badge>}{hoverRevision === cur.id && <Badge tone="blue">Drop for new revision</Badge>}</div>
               <p className="mt-0.5 truncate text-xs muted">{Math.max(1, Math.round(cur.size / 1024))} KB · {cur.uploadedByName} · {date(cur.createdAt)}{cur.note ? ` · ${cur.note}` : ''}{q.trim() && cur.folderKey ? ` · ${breadcrumbs(tree.byKey, cur.folderKey).map(c => c.name).join(' / ')}` : ''}</p></div>

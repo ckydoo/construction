@@ -12,6 +12,8 @@ import { Button, Card, CardHead, Drawer, StatusPill, Badge, Skeleton, Icon } fro
 import { num, date } from '@/lib/format';
 import { useDisplayMoney } from './DisplayCurrencyProvider';
 import { useToast } from './Providers';
+import VariationAnswer from './VariationAnswer';
+import { isShownImage } from '@/lib/files';
 import ConvertFlow from './ConvertFlow';
 import SendDocument, { SentHistory } from './SendDocument';
 import { emailState } from '@/lib/document-email';
@@ -129,6 +131,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     <div className="border-b divider px-4 py-3"><div className="flex flex-wrap items-center gap-2"><StatusPill status={displayRow?.status}/><Badge tone="slate">{displayRow?.number}</Badge>{row?.projectId&&<span className="text-xs muted">Linked to a project</span>}
       {row?.sourceResource&&row?.sourceId&&relatedGroups.some((g:any)=>g.resource===row.sourceResource&&g.items.some((it:any)=>it.id===row.sourceId))&&<Link href={row.sourceResource==='projects'?`/${org}/projects/${encodeURIComponent(row.sourceId)}`:`/${org}/m/${row.sourceResource}?open=${encodeURIComponent(row.sourceId)}`} className="rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:underline dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-200">Created from {row.sourceLabel||row.sourceNumber||row.sourceResource} →</Link>}
     </div></div>
+    {def.id==='changeOrders'&&meta?.role==='CLIENT_EXTERNAL'&&data?.row&&<VariationAnswer org={org} row={data.row}/>}
     {canPreview&&canEdit&&<SentHistory org={org} resource={def.id} id={row.id}/>}
   </>;
   const details = <div id="record-fields" className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
@@ -172,7 +175,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
             onDrop={e=>{ if(canEdit&&isExternalFileDrag(e)){ e.preventDefault(); e.stopPropagation(); setDropRevisionId(null); void handleRevisionFiles(Array.from(e.dataTransfer.files||[]),cur,g.key); } }}
           >
             <div className="flex items-center gap-3 p-2.5">
-              {cur.mime?.startsWith('image/')?<img src={orgApi(org,`files/${cur.id}`)} alt={cur.fileName} className="h-9 w-9 shrink-0 rounded object-cover"/>:<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-ink-500 dark:bg-ink-800"><Icon name={cur.mime?.includes('pdf')?'FileText':'FileImage'} size={16}/></span>}
+              {isShownImage(cur.mime)?<img src={orgApi(org,`files/${cur.id}`)} alt={cur.fileName} className="h-9 w-9 shrink-0 rounded object-cover"/>:<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-ink-500 dark:bg-ink-800"><Icon name={cur.mime?.includes('pdf')?'FileText':'FileImage'} size={16}/></span>}
               <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-xs font-medium">{cur.fileName}</p><Badge tone="green">{cur.revisionLabel||'Rev A'}</Badge></div><p className="truncate text-xs muted">{Math.max(1,Math.round(cur.size/1024))} KB · {cur.uploadedByName} · {date(cur.createdAt)}{cur.note?` · ${cur.note}`:''}</p></div>
               <a href={orgApi(org,`files/${cur.id}`)} target="_blank" rel="noreferrer"><Button size="sm" variant="ghost" icon="Download">Open</Button></a>
               {older.length>0&&<button onClick={()=>setExpanded(v=>({...v,[g.key]:!v[g.key]}))} className="btn-outline btn-sm"><Icon name="History" size={13}/>{g.items.length} rev<Icon name={expanded[g.key]?'ChevronUp':'ChevronDown'} size={12}/></button>}

@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
-import { canRead, canWrite, canCapability, isExternal, ROLES, navGroupsFor, resourceNavGroup } from '@/lib/catalog';
+import { canRead, canCreate, canWrite, canCapability, isExternal, ROLES, navGroupsFor, resourceNavGroup } from '@/lib/catalog';
 import { moduleEnabled, resourceFullyEnabled, hrefVisible } from '@/lib/module-visibility';
 import {mylaResources} from '@/lib/ask-myla';
 import { visibleAIModes } from '@/lib/ai-assistant';
@@ -118,7 +118,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
   const team=!!meta&&!isExternal(meta.role);
   const { data:work } = useQuery<any>({ queryKey:['work-items',orgSlug], queryFn:()=>apiGet(orgApi(orgSlug,'work-items')), staleTime:30_000, enabled:team&&meta?.billing?.access!==false&&menu.main.some(a=>a.id==='my-work') });
   const waiting=Number(work?.summary?.actionable||0)+Number(work?.summary?.lateInvoices||0);
-  const creatable=QUICK_CREATE.filter(id=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},id)&&canWrite(meta?.role||'VIEWER',id)&&new Set(navGroupsFor(meta?.role||'VIEWER')).has(resourceNavGroup(id)||'')).flatMap(id=>meta?.resources.find(x=>x.id===id)||[]);
+  const creatable=QUICK_CREATE.filter(id=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},id)&&canCreate(meta?.role||'VIEWER',id)&&new Set(navGroupsFor(meta?.role||'VIEWER')).has(resourceNavGroup(id)||'')).flatMap(id=>meta?.resources.find(x=>x.id===id)||[]);
   const { data:search } = useQuery<any>({ queryKey:['search',orgSlug,pq], queryFn:()=>apiGet(orgApi(orgSlug,`search?q=${encodeURIComponent(pq)}`)), enabled:palette&&pq.trim().length>=2 });
   const searchResults=((search?.results||[]) as any[]).filter(r=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},r.resource)&&hrefVisible(r.href,meta?.config||{modules:[],resources:[]}));
   const unread=(meta?.notifications||[]).filter(n=>!n.read&&hrefVisible(n.href,meta?.config||{modules:[],resources:[]})).length;

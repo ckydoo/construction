@@ -17,7 +17,7 @@ import { taxDefault, taxEnabled, taxVisibleFields } from '@/lib/tax-settings';
 import { splitFormFields, completeShortForm, formField, moreSummary, newRecordDefaults, FORM_LAYOUTS } from '@/lib/simple-forms';
 import { localDay } from '@/lib/quote-studio';
 import { allowedStatusOptions } from '@/lib/workflow';
-import { canRead, canWrite } from '@/lib/catalog';
+import { canRead, canWrite, isFullAccess } from '@/lib/catalog';
 
 /** Figures that deliveries and supplier payments also update. A form left open must not put an old one back. */
 const UPDATED_BY_OTHERS: Record<string,string[]> = { inventory:['quantityOnHand','stockValue','status'], apBills:['amountPaid','status'], purchaseOrders:['status'] };
@@ -56,7 +56,9 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   const config:ConfigLike|undefined=meta?.config;
   // Until workspace settings arrive, keep every non-hidden field visible. A
   // blank fallback config would hide required ref fields such as Job / project.
-  const fields=useMemo(()=>config?visibleFields(def,config):taxVisibleFields(def.fields, undefined).filter(f=>!f.hidden),[def,config]);
+  // Staff become the manager of a job they add, and most of them cannot open staff records to pick one.
+  const ownJob=def.id==='projects'&&!!meta?.role&&!isFullAccess(meta.role)&&(isNew||!canRead(meta.role,'employees'));
+  const fields=useMemo(()=>(config?visibleFields(def,config):taxVisibleFields(def.fields, undefined).filter(f=>!f.hidden)).filter(f=>!ownJob||f.key!=='manager'),[def,config,ownJob]);
   const formSession=useRef({open:false,waitingForTax:false,taxEdited:false});
   useEffect(()=>{
     if(!open){ formSession.current.open=false; setTouched(false); return; }

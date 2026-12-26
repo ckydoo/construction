@@ -100,6 +100,11 @@ export function claimBasis(input: { project: Row; work: WorkRow[]; contracts: Ro
   };
 }
 
+/** Contract value that no claim or other sent invoice covers yet. */
+export const unbilledWork = (c: Pick<ClaimBasis, 'contract' | 'depositLeft' | 'earlierLeft' | 'otherCurrency'>, claimed: number) =>
+  // Invoices in another currency cannot be compared with the contract, so nothing is said.
+  c.otherCurrency ? 0 : Math.max(0, round2(c.contract - claimed - c.depositLeft - c.earlierLeft));
+
 /** What the person entered: how much is done to date, by section key or by line. */
 export type ClaimEntry = Record<string, number>;
 export const rowKey = (r: { key: string; name: string }) => r.key === 'work' ? `work:${r.name}` : r.key;

@@ -12,7 +12,7 @@ import { emailState } from '@/lib/document-email';
 import ActionMenu, { type MenuAction } from './ActionMenu';
 import { AREA_ACTIONS } from './AreaTabs';
 import LinkedNext, { nextStep } from './LinkedNext';
-import { canRead, canWrite, canDelete, canCapability } from '@/lib/catalog';
+import { canRead, canCreate, canWrite, canDelete, canCapability } from '@/lib/catalog';
 import { resourceFullyEnabled, visibleRefTargets, visibleColumns, visibleFields } from '@/lib/module-visibility';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
@@ -106,7 +106,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const role=meta?.role||'ADMIN';
   const def=useMemo(()=>portalDef(RESOURCE_MAP[resource],role),[resource,role]);
   const config=meta?.config||{modules:[],resources:[]};
-  const canEdit=canWrite(role,resource), canRemove=canDelete(role);
+  const canEdit=canWrite(role,resource), canAdd=canCreate(role,resource), canRemove=canDelete(role);
   const enabled=!meta||resourceFullyEnabled(config,resource);
   const quoteStudio=resource==='estimates';
   const newLabel=quoteStudio?'Open Quote Studio':`New ${def?.singular.toLowerCase()}`;
@@ -180,7 +180,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
       return {prev};
     },
     onError:(e:any,_v,ctx:any)=>{ if(ctx?.prev)qc.setQueryData(listKey,ctx.prev); const fieldErrors=e.details && typeof e.details==='object' ? Object.values(e.details).filter((v):v is string=>typeof v==='string').join(' ') : ''; toast.push({tone:'error',title:'Could not create record',description:fieldErrors || userMessage(e, 'We couldn’t create that record. Please try again.')}); setServerErrors(e.details); },
-    onSuccess:(r:any)=>{ setFormOpen(false); setEditing(null); setServerErrors(undefined); toast.push({tone:'success',title:`${def.singular} created`,description:`${r.row.title} · ${r.row.number}`}); },
+    onSuccess:(r:any)=>{ setFormOpen(false); setEditing(null); setServerErrors(undefined); toast.push({tone:'success',title:`${def.singular} created`,description:`${r.row.title} · ${r.row.number}`}); if(r.warning) toast.push({tone:'warning',title:'Check this bill',description:r.warning}); },
     onSettled:invalidate });
   const updateMut=useMutation({ mutationFn:({id,values}:any)=>apiSend(orgApi(org,`records/${resource}/${id}`),'PATCH',values),
     onMutate:async({id,values}:any)=>{
@@ -200,7 +200,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
         setDetailRow((d:any)=>d?.id===r.row.id?r.row:d);
       }
       await qc.invalidateQueries({queryKey:['records',org,resource]});
-      if(!editing)toast.push({tone:'success',title:`${def.singular} updated`}); else {setFormOpen(false);setEditing(null);toast.push({tone:'success',title:'Changes saved'});} setServerErrors(undefined);
+      if(!editing)toast.push({tone:'success',title:`${def.singular} updated`}); else {setFormOpen(false);setEditing(null);toast.push({tone:'success',title:'Changes saved'});} if(r?.warning) toast.push({tone:'warning',title:'Check this bill',description:r.warning}); setServerErrors(undefined);
     },
     onSettled:invalidate });
   const deleteMut=useMutation({ mutationFn:(id:string)=>apiSend(orgApi(org,`records/${resource}/${id}`),'DELETE'),
@@ -271,9 +271,9 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const nameOf=(row:any)=>String(row[def.titleKey]||row.title||'Untitled');
   const cell=(row:any,key:string)=><Cell def={def} col={key} row={row} refs={mergedRefs} org={org} refsLoading={refsLoading}/>;
   const empty=<EmptyState compact icon={def.icon} title={filtered?'No matching records':`No ${def.label.toLowerCase()} yet`}
-    description={filtered?'Try a different search or clear your filters.':canEdit?`Create your first ${def.singular.toLowerCase()} to get started${demo?', or load demo data to look around':''}.`:'They appear here as soon as there are any.'}
-    action={filtered?<Button onClick={clearFilters}>Clear filters</Button>:canEdit?<div className="flex gap-2"><Button variant="primary" icon="Plus" onClick={()=>openNewRecord()}>{newLabel}</Button>{demo&&<Link href={`/${org}/settings?tab=data`}><Button icon="Database">Load demo data</Button></Link>}</div>:undefined}/>;
-  const main=!canEdit?null:resource==='payments'
+    description={filtered?'Try a different search or clear your filters.':canAdd?`Create your first ${def.singular.toLowerCase()} to get started${demo?', or load demo data to look around':''}.`:'They appear here as soon as there are any.'}
+    action={filtered?<Button onClick={clearFilters}>Clear filters</Button>:canAdd?<div className="flex gap-2"><Button variant="primary" icon="Plus" onClick={()=>openNewRecord()}>{newLabel}</Button>{demo&&<Link href={`/${org}/settings?tab=data`}><Button icon="Database">Load demo data</Button></Link>}</div>:undefined}/>;
+  const main=!canAdd?null:resource==='payments'
     ?<ActionMenu label="Record a payment" title="Record a payment" text="Record payment" icon="Plus" variant={embedded?'outline':'primary'} items={[
       {label:'Money in, from a client',icon:'ArrowDownRight',onSelect:()=>setReceiptOpen(true)},
       {label:'Money out, to a supplier',icon:'ArrowUpRight',onSelect:()=>openNewRecord({direction:'PAYMENT'})}]}/>

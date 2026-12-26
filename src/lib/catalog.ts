@@ -438,6 +438,13 @@ export function canWrite(role: string, resource: string): boolean {
   if (r.writeDeny?.includes(resource)) return false;
   return r.write === '*' || r.write.includes(resource);
 }
+/** People who run jobs may start one. Finance, buying, safety and other office
+ * roles can work on jobs they are given, but the access rules only let someone
+ * add a job that they will manage. */
+const JOB_CREATORS = [...FULL_ACCESS_ROLES, 'PROJECT_MANAGER', 'SITE_ENGINEER', 'ESTIMATOR'] as readonly string[];
+export function canCreate(role: string, resource: string): boolean {
+  return canWrite(role, resource) && (resource !== 'projects' || JOB_CREATORS.includes(role));
+}
 export function canDelete(role: string, resource?: string): boolean {
   const r = ruleFor(role);
   if (!r.delete) return false;
