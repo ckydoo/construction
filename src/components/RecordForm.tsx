@@ -10,9 +10,9 @@ import LineItemsEditor from './LineItemsEditor';
 import { visibleFields, resourceFullyEnabled, type ConfigLike } from '@/lib/module-visibility';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
-import { financialTotalsPatch, normaliseLines } from '@/lib/financial';
+import { financialTotalsPatch, withNetPay, normaliseLines } from '@/lib/financial';
 import { validateFields } from '@/lib/field-validation';
-import { recordInvariantErrors } from '@/lib/record-invariants';
+import { impossibleEntries, recordInvariantErrors } from '@/lib/record-invariants';
 import { taxDefault, taxEnabled, taxVisibleFields } from '@/lib/tax-settings';
 import { splitFormFields, completeShortForm, formField, moreSummary, newRecordDefaults, FORM_LAYOUTS } from '@/lib/simple-forms';
 import { localDay } from '@/lib/quote-studio';
@@ -87,6 +87,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     if(def.id==='tasks'&&(k==='plannedStart'||k==='plannedEnd')){ const a=String(next.plannedStart||''),b=String(next.plannedEnd||''); const ok=(x:string)=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(new Date(`${x}T00:00:00Z`).valueOf()); if(ok(a)&&ok(b)){ const days=Math.round((Date.parse(`${b}T00:00:00Z`)-Date.parse(`${a}T00:00:00Z`))/86400000)+1; if(days>=1) next.duration=days; } }
     // Show the same amounts the server works out from the lines when it saves.
     if(k==='items'||(k==='vatPct'&&Array.isArray(next.items))) Object.assign(next,financialTotalsPatch(def.id,next,normaliseLines(next.items)));
+    if(def.id==='payRuns'&&['grossPay','deductions','items'].includes(k)) return withNetPay(def.id,{...next,netPay:''});
     return next;
   }); setErrors(e=>{const n={...e};delete n[k];return n;}); };
   const submit=(e:React.FormEvent)=>{
@@ -95,7 +96,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     const err=validateFields({fields}, sent).errors;
     // Same guardrails the server applies, run before anything is inserted —
     // an invalid task is never optimistically added to the list.
-    const invariants=recordInvariantErrors(def.id, sent, initial?.status);
+    const invariants={...recordInvariantErrors(def.id, sent, initial?.status),...impossibleEntries(def.id, sent, initial||undefined)};
     for(const k of Object.keys(invariants)) if(!(k in err)) err[k]=invariants[k];
     if(def.id==='payments'&&isNew&&!sent.direction) err.direction='Choose money in or money out.';
     focusPending.current=true;setErrors(err); if(Object.keys(err).length) return;

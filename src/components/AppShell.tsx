@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
-import { canRead, canCreate, canWrite, canCapability, isExternal, ROLES, navGroupsFor, resourceNavGroup } from '@/lib/catalog';
+import { canRead, canCreate, canWrite, canCapability, isExternal, seesProfit, ROLES, navGroupsFor, resourceNavGroup } from '@/lib/catalog';
 import { moduleEnabled, resourceFullyEnabled, hrefVisible } from '@/lib/module-visibility';
 import {mylaResources} from '@/lib/ask-myla';
 import { visibleAIModes } from '@/lib/ai-assistant';
@@ -38,7 +38,7 @@ const SPECIAL = [
   { id:'three-way-match', label:'Three-way match', group:'Materials & suppliers', icon:'ClipboardCheck', href:'/three-way-match', module:'procurement', alsoModule:'finance', resource:'purchaseOrders', teamOnly:true },
   { id:'wallets', label:'Client wallets', group:'Money & invoices', icon:'CreditCard', href:'/wallets', module:'wallets', cap:'wallet.read' },
   { id:'reports', label:'Reports', group:'Reports & extras', icon:'BarChart3', href:'/reports', module:'reports' },
-  { id:'profitability', label:'Job profitability', group:'Reports & extras', icon:'Gauge', href:'/profitability', module:'reports', resource:'projects', teamOnly:true },
+  { id:'profitability', label:'Job profitability', group:'Reports & extras', icon:'Gauge', href:'/profitability', module:'reports', resource:'projects', profitOnly:true },
   { id:'users', label:'Users & roles', group:'Settings', icon:'Users', href:'/users', cap:'settings.view' },
   { id:'settings', label:'Settings', group:'Settings', icon:'Settings', href:'/settings', cap:'settings.view' },
   { id:'support', label:'Help & support', group:'Settings', icon:'HelpCircle', href:'/support' },
@@ -97,6 +97,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
       if((s as any).resource && (!resourceFullyEnabled(meta.config,(s as any).resource) || !canRead(role,(s as any).resource))) continue;
       if((s as any).cap && !canCapability(role,(s as any).cap)) continue;
       if((s as any).teamOnly && isExternal(role)) continue;
+      if((s as any).profitOnly && !seesProfit(role)) continue;
       if((s as any).adminOnly && !['OWNER','ADMIN'].includes(role)) continue;
       (groups[s.group] ||= []).push({...s});
     }

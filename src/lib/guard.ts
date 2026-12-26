@@ -1,5 +1,6 @@
 /* Shared API guards. Every route touching a module must honour BOTH the
    workspace module switch and the caller's role — not just the list endpoint. */
+import { refusalReason } from './save-refusal';
 import { NextResponse } from 'next/server';
 import { canRead, canWrite, canCreate, canDelete, canCapability, type Capability } from './catalog';
 import { moduleEnabled, resourceFullyEnabled } from './module-visibility';
@@ -40,7 +41,7 @@ export function createGuard(config: Config, role: string, resource: string) {
 /** The database refused a save: say so plainly instead of failing with an empty reply. */
 export function saveRefused(e: any) {
   if (e?.status === 403) return deny('You don’t have permission to save this. Ask the company owner for access.');
-  if (e?.status === 400 || e?.status === 409) return deny(String(e.message), e.status);
+  if (e?.status === 400 || e?.status === 409) return deny(refusalReason(e.message), e.status);
   throw e;
 }
 

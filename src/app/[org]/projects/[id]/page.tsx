@@ -115,7 +115,6 @@ function ProjectPage(){
     ['Location',p.location],['Type of job',p.type],['Contract form',p.contractFlavour],['Job reference',p.code],
     ['Start date',p.startDate&&date(p.startDate)],['Planned completion',p.endDate&&date(p.endDate)],['Currency',recordCur===cur?cur:`${recordCur}, shown in ${cur}`],
   ];
-  const margin=d?.margin ?? (Number(d?.contractValue||0)-Number(d?.costToDate||0));
   const canInvoice=on('arInvoices')&&canWrite(role,'arInvoices')&&!closed;
   const canStart=canEdit&&notStarted;
   // Costs typed as one figure cannot be shown by section.
@@ -134,7 +133,7 @@ function ProjectPage(){
     ...(canStart&&canClaim&&!money?[{label:'New claim',icon:'FileText',href:claimHref}]:[]),
     ...(canVary?[{label:'Add a variation',icon:'Plus',onSelect:()=>setVariation({})}]:[]),
     ...(canInvoice&&(canClaim||canStart&&!money)?[{label:'Create another invoice',icon:'Receipt',onSelect:()=>openForm('invoice')}]:[]),
-    ...(on('arInvoices')&&canWrite(role,'arInvoices')&&finance&&finance.retention.left>0?[{label:'Release retention',icon:'Wallet',onSelect:()=>setReleasing(true)}]:[]),
+    ...(on('arInvoices')&&canWrite(role,'arInvoices')&&finance&&finance.retention.left>finance.retention.drafted?[{label:'Release retention',icon:'Wallet',onSelect:()=>setReleasing(true)}]:[]),
     ...(on('tasks')&&canWrite(role,'tasks')&&!closed?[{label:'Add a task',icon:'CheckSquare',href:`/${org}/m/tasks?new=1&project=${encodeURIComponent(id)}`}]:[]),
     ...(on('rfis')&&canWrite(role,'rfis')&&!closed?[{label:'Raise a site query',icon:'MessageCircleQuestion',href:`/${org}/m/rfis?new=1&project=${encodeURIComponent(id)}`}]:[]),
     ...(canEdit&&!closed?[{label:'Edit job',icon:'Pencil',onSelect:()=>openForm('job')},{label:'Close job',icon:'Lock',onSelect:()=>setCloseOpen(true)}]:[]),
@@ -210,7 +209,7 @@ function ProjectPage(){
         {role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={formatMoney(d?.contractValue,cur)} sub={on('changeOrders')&&t?.variations?`plus ${formatMoney(t.variations,cur)} in approved variations`:undefined}/>}
         {on('arInvoices')&&<Figure label="Invoiced" value={formatMoney(t?.billed,cur)} sub={`${formatMoney(t?.receivedFromInvoices,cur)} paid`}/>}
         {owedFigure}
-        {!outside&&<Figure label="Contract less cost to date" value={formatMoney(margin,cur)} sub="Not profit: more cost may still come"/>}
+        {d?.margin!=null&&<Figure label="Contract less cost to date" value={formatMoney(d.margin,cur)} sub="Not profit: more cost may still come"/>}
       </div>{costNote}</div>}
       {bySection&&<CostBySection finance={finance!} action={on('budgets')&&<Button size="sm" onClick={()=>go('finances','budgets')}>{canWrite(role,'budgets')?'Change the budget':'Open the budget'}</Button>}/>}
       {!bySection&&!outside&&cost&&(cost.budget>0||cost.actual>0)&&<section><div className="mb-2.5 flex items-center justify-between gap-3"><h2 className="text-[17px] font-semibold text-ink-900 dark:text-white">Costs against budget</h2>{on('budgets')&&<Button size="sm" onClick={()=>go('finances','budgets')}>{canWrite(role,'budgets')?'Change the budget':'Open the budget'}</Button>}</div>

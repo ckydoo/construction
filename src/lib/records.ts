@@ -11,11 +11,12 @@ import { validateFields } from './field-validation';
 import { rowAllowed, scopePortal, type Scope } from './access';
 import { portalRow } from './portal';
 import { recordUsage, usageMessage } from './record-usage';
-import { normaliseLines, financialTotalsPatch, withBillTotal, withOrderValue } from './financial';
+import { normaliseLines, financialTotalsPatch, withBillTotal, withNetPay, withOrderValue } from './financial';
 import { projectLimitMessage } from './billing-limits';
-import { recordInvariantErrors } from './record-invariants';
+import { impossibleEntries, recordInvariantErrors } from './record-invariants';
 import { taxDefault } from './tax-settings';
 import { listView, rowInView, viewFilter } from './list-views';
+import { refusalReason } from './save-refusal';
 import { duplicateBillWarning } from './duplicate-bill';
 import { jobManagerRule, linkOwnStaffRecord } from './own-staff';
 
@@ -88,7 +89,7 @@ export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<s
   const refs = def.fields.filter(f => f.type==='ref' && f.ref && clean[f.key] !== null && clean[f.key] !== undefined && clean[f.key] !== '');
   const sb = await supabase();
   await Promise.all(refs.map(async f => {
-    const { data } = await sb.from('records').select('id,project_id,data')
+    const { data } = await sb.from('records').select('id,project_id,status,data')
       .eq('organization_id', orgId).eq('resource', f.ref!)
       .eq('id', String(clean[f.key])).is('deleted_at', null).maybeSingle();
     // Many roles cannot open staff records. A person already named on the record stays as they are.
@@ -99,6 +100,8 @@ export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<s
       if(clean.vendorId&&data.data?.vendorId&&clean.vendorId!==data.data.vendorId)errors[f.key]='The linked record uses another supplier.';
       if(f.key==='goodsReceiptId'&&clean.purchaseOrderId&&data.data?.purchaseOrderId&&clean.purchaseOrderId!==data.data.purchaseOrderId)errors[f.key]='The delivery note belongs to another purchase order.';
     }
+    // Claims already on the job can still be approved and paid after it closes.
+    else if(def.id==='expenses'&&f.key==='projectId'&&data.status==='CLOSED'&&prior?.projectId!==clean.projectId)errors.projectId='This job is closed. Reopen it first, or choose another job.';
     // The cost must land on one job only, or it would be counted on both.
     else if(f.key==='workOrderId'&&data.project_id&&clean.projectId!==data.project_id)errors[f.key]='This repair belongs to another job. Choose the same job for both.';
   }));
@@ -291,8 +294,8 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
   }
   const lifecyclePrepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, input));
   const prepared = lifecyclePrepared;
-  const v = validate(def, withBillTotal(def.id, { ...prepared, ...financialTotalsPatch(def.id, prepared, normaliseLines(prepared.items)) }));
-  const invariantErrors = recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null });
+  const v = validate(def, withNetPay(def.id, withBillTotal(def.id, { ...prepared, ...financialTotalsPatch(def.id, prepared, normaliseLines(prepared.items)) })));
+  const invariantErrors = { ...recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null }), ...impossibleEntries(def.id, v.clean) };
   const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean) : {};
   if (!v.ok || Object.keys(refErrors).length || Object.keys(invariantErrors).length) return { ok:false as const, errors:{ ...v.errors, ...refErrors, ...invariantErrors } };
   if (manager) {
@@ -348,8 +351,9 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   const suppliedLines = normaliseLines(input.items);
   const derived = suppliedLines.length ? financialTotalsPatch(def.id, { ...prior, ...input }, suppliedLines) : {};
   const prepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, { ...prior, ...input, ...derived }));
-  const v = validate(def, withBillTotal(def.id, prepared));
+  const v = validate(def, withNetPay(def.id, withBillTotal(def.id, prepared), input));
   const invariantErrors = recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null }, existing.status);
+  Object.assign(invariantErrors, impossibleEntries(def.id, v.clean, prior));
   const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean, prior) : {};
   // Moving a repair off a job while its bill stays there would count the cost on both.
   if (def.id === 'workOrders' && (v.clean.projectId || null) !== (existing.project_id || null)) {
@@ -377,7 +381,7 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
     if (error.code === '23514' && def.id === 'estimates')
       return { ok:false as const, errors:{ _: error.message }, status:422 as const };
     if (error.code === 'P0001' && ['timesheets','changeOrders'].includes(def.id))
-      return { ok:false as const, errors:{ _: error.message || 'This approval action is not allowed right now.' }, status:409 as const };
+      return { ok:false as const, errors:{ _: refusalReason(error.message) || 'This approval action is not allowed right now.' }, status:409 as const };
     const refused = linkedRefusal(def, error);
     if (refused) return refused;
     dbError(error);

@@ -166,7 +166,7 @@ try {
     const r = await patch(owner, `records/timesheets/${tsApi.id}`, { status: 'POSTED' });
     assert.equal(r.res.status, 400, JSON.stringify(r.body));
     assert.equal(r.body.workflowGuarded, true);
-    assert.match(r.body.error, /Use an action button in My work/);
+    assert.match(r.body.error, /Use My work to approve it/);
     const still = await get(owner, `records/timesheets/${tsApi.id}`);
     assert.equal(still.body.row.status, 'SUBMITTED');
     return '400 · status unchanged';

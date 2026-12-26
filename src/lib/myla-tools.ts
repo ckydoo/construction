@@ -4,7 +4,7 @@
  * model. Nothing in this file writes a record. */
 import type {AuthCtx} from './auth';
 import {buildScope,rowsForScoped,type Scope} from './access';
-import {canRead,isExternal} from './catalog';
+import {canRead,isExternal,seesProfit} from './catalog';
 import {hasRate,normaliseCurrencyConfig,toBase} from './currency';
 import {validateFields} from './field-validation';
 import {loadJobProfitability} from './job-profitability';
@@ -46,7 +46,7 @@ const DERIVED:Record<string,Derived[]>={
 const COMMON:Field[]=[{key:'number',label:'Reference number',type:'text'},{key:'createdAt',label:'Date added to Myla',type:'date'}];
 
 /** The same rule as the Job costs page. */
-export const jobCostsAllowed=(a:AuthCtx,allowed:string[])=>moduleEnabled(a.config,'reports')&&allowed.includes('projects')&&canRead(a.role,'projects')&&!isExternal(a.role);
+export const jobCostsAllowed=(a:AuthCtx,allowed:string[])=>moduleEnabled(a.config,'reports')&&allowed.includes('projects')&&canRead(a.role,'projects')&&seesProfit(a.role);
 
 export type Toolbox=Awaited<ReturnType<typeof mylaToolbox>>;
 export async function mylaToolbox(a:AuthCtx,org:string,allowed:MylaResource[],today:string){

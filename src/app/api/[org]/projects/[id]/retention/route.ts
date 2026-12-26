@@ -16,6 +16,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ org: st
   const body = await req.json().catch(() => ({})), job = await loadJobFinance(a, id); if (!job) return fail('Job not found', 404);
   const amount = Math.round(Number(body.amount) * 100) / 100, { retention, claim, currency } = job.finance;
   if (!(amount > 0)) return fail('Enter the amount to release.', 422);
+  if (retention.drafted > 0 && amount > Math.round((retention.left - retention.drafted) * 100) / 100) return fail('A release for part or all of this is already saved as a draft invoice. Send, change or delete that draft first.', 422);
   if (amount > retention.left) return fail('This is more than the retention still held.', 422);
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
   // Retention was taken off before VAT, so VAT is charged when it is released.

@@ -256,6 +256,15 @@ export function withOrderValue<T extends Record<string, any>>(resourceId: string
   return { ...row, ...financialTotalsPatch(resourceId, row, normaliseLines(row.items)) };
 }
 
+/** Net pay is what is left after deductions. `changed` is what this save sets: a net pay typed
+ * by hand is kept, unless the gross pay or the deductions change under it. */
+export function withNetPay<T extends Record<string, any>>(resourceId: string, row: T, changed: Record<string, any> = row): T {
+  const blank = (v: unknown) => v === null || v === undefined || v === '';
+  if (resourceId !== 'payRuns' || blank(row.grossPay)) return row;
+  const stale = blank(changed.netPay) && (!blank(changed.grossPay) || 'deductions' in changed || Array.isArray(changed.items) && changed.items.length > 0);
+  return blank(row.netPay) || stale ? { ...row, netPay: round2(n(row.grossPay) - n(row.deductions)) } : row;
+}
+
 /** A supplier bill typed with only a net amount would owe nothing and cost the job nothing. */
 export function withBillTotal<T extends Record<string, any>>(resourceId: string, row: T): T {
   const blank = row.total === null || row.total === undefined || row.total === '';

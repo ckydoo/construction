@@ -126,3 +126,28 @@ export function recordInvariantErrors(resource: string, row: Record<string, any>
   }
   return errors;
 }
+
+const PERIODS: Record<string, [start: string, end: string, message: string]> = {
+  projects: ['startDate', 'endDate', 'Planned completion cannot be before the start date.'],
+  leaveRequests: ['startDate', 'endDate', 'The last day of leave cannot be before the first day.'],
+  timesheets: ['weekStart', 'weekEnd', 'The week cannot end before it starts.'],
+  payRuns: ['periodStart', 'periodEnd', 'The pay period cannot end before it starts.'],
+  rentalContracts: ['startDate', 'endDate', 'The lease cannot end before it starts.'],
+};
+/** Entries that cannot be true. Older records may already hold one, so with `prior`
+ * a value is only refused when this save changes it. */
+export function impossibleEntries(resource: string, row: Record<string, any>, prior?: Record<string, any>): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const changed = (...keys: string[]) => !prior || keys.some(k => String(row[k] ?? '') !== String(prior[k] ?? ''));
+  const day = (v: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? Date.parse(`${v}T00:00:00Z`) : NaN;
+  const period = PERIODS[resource];
+  if (period && changed(period[0], period[1]) && day(row[period[1]]) < day(row[period[0]])) errors[period[1]] = period[2];
+  if (resource === 'timesheets' && changed('regularHours', 'overtimeHours', 'weekStart', 'weekEnd')) {
+    const days = (day(row.weekEnd) - day(row.weekStart)) / 86_400_000 + 1, limit = 24 * (days >= 1 ? days : 7);
+    if ((Number(row.regularHours) || 0) + (Number(row.overtimeHours) || 0) > limit) {
+      errors[Number(row.regularHours) > 0 ? 'regularHours' : 'overtimeHours'] = `There are only ${limit} hours in ${days === 1 ? 'one day' : `${days >= 1 ? days : 7} days`}. Check the hours.`;
+    }
+  }
+  if (resource === 'expenses' && Number(row.amount) < 0 && changed('amount')) errors.amount = 'The amount cannot be less than zero.';
+  return errors;
+}

@@ -80,7 +80,7 @@ check('unknown action and wrong role are refused', () => {
 check('pending status transitions are guarded', () => {
   const blocked = validateWorkflowTransition('timesheets', 'SUBMITTED', 'POSTED', 'OWNER');
   assert.equal(blocked.ok, false);
-  if (!blocked.ok) assert.match(blocked.error, /Use an action button in My work/);
+  if (!blocked.ok) assert.match(blocked.error, /Use My work to approve it/);
   const allowed = validateWorkflowTransition('timesheets', 'SUBMITTED', 'APPROVED', 'OWNER');
   assert.equal(allowed.ok, true);
   const draft = validateWorkflowTransition('timesheets', 'DRAFT', 'SUBMITTED', 'OWNER');
