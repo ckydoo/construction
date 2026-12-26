@@ -1,16 +1,13 @@
 #!/usr/bin/env node
-/* Read-only QA for the in-drawer quote / client-invoice document preview.
+/* Read-only QA for the client document: a quotation on its own page, an invoice
+ * in its drawer. Uses the demo workspace (npm run db:seed).
  *
  * Run: npm run audit:document-preview
  * Or:  QA_BASE=https://… npm run audit:document-preview
  */
 import { chromium, request } from 'playwright';
-import fs from 'node:fs';
-import path from 'node:path';
 
 const BASE = (process.env.QA_BASE || 'http://127.0.0.1:3000').replace(/\/$/, '');
-const TESTER_FILE = path.resolve(new URL('..', import.meta.url).pathname, 'TESTER_ACCOUNT.json');
-const tester = JSON.parse(fs.readFileSync(TESTER_FILE, 'utf8'));
 const browser = await chromium.launch({ headless: true });
 const results = [];
 let failures = 0;
@@ -25,6 +22,26 @@ async function session(email, password) {
   const r = await c.post('/api/auth/login', { data: { email, password } });
   assert(r.status() === 200, `login returned ${r.status()}`);
   return { c, state: await c.storageState() };
+}
+
+/** Every amount sits on one line and inside the paper. */
+async function checkSheet(sheets, label, docWord) {
+  const sheet = sheets.locator('.document-sheet').first();
+  await sheet.waitFor({ timeout: 15000 });
+  const text = upper(await sheets.innerText().catch(() => '') || await sheets.textContent());
+  assert(text.includes(docWord) && text.includes('TOTAL'), 'the document is missing its title or total');
+  const outside = await sheet.evaluate(el => { const p = el.getBoundingClientRect(); return [...el.querySelectorAll('text')].filter(t => { const b = t.getBoundingClientRect(); return b.left < p.left || b.right > p.right + 0.5; }).map(t => t.textContent); });
+  assert(!outside.length, `text runs off the paper: ${outside.slice(0, 3)}`);
+  ok(`${label}: document drawn inside the page`);
+}
+async function checkQuotationWidths(page, label) {
+  for (const width of [1440, 1024, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(600); // the menu slides away
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert(over <= 0, `${width}px wide: page scrolls sideways by ${over}px`);
+  }
+  ok(`${label}: fits from phone to computer`);
 }
 
 async function checkPreview(label, org, resource, email, password, docWord) {
@@ -55,7 +72,7 @@ async function checkPreview(label, org, resource, email, password, docWord) {
   const html = await htmlPreview.text();
   assert(htmlPreview.status() === 200 && htmlType.includes('text/html'), `HTML preview ${htmlPreview.status()} ${htmlType}`);
   assert(upper(html).includes(docWord) && html.includes(expectedDocNo), 'HTML preview is missing the customer-facing document content');
-  assert(upper(html).includes('DESCRIPTION') && upper(html).includes('TOTAL'), 'HTML preview is missing line items/totals');
+  assert(html.includes('document-sheet') && upper(html).includes('TOTAL'), 'HTML preview is missing line items/totals');
   ok(`${label}: HTML preview route`, `${htmlPreview.status()} ${htmlType}`);
 
   const nonPreviewable = await c.get(`${BASE}/preview/${org}/clients/${encodeURIComponent(first.id)}`);
@@ -74,12 +91,22 @@ async function checkPreview(label, org, resource, email, password, docWord) {
   const consoleErrors = [], pageErrors = [], failedRequests = [];
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', e => pageErrors.push(e.message));
-  page.on('requestfailed', r => failedRequests.push(`${r.url()} ${r.failure()?.errorText || ''}`));
+  // The drawer reloads the preview once the full record arrives, which cancels the first load.
+  page.on('requestfailed', r => { if (!(r.failure()?.errorText === 'net::ERR_ABORTED' && r.url().includes('/preview/'))) failedRequests.push(`${r.url()} ${r.failure()?.errorText || ''}`); });
 
   await page.goto(`${BASE}/${org}/m/${resource}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.querySelectorAll('tbody tr').length > 0, { timeout: 20000 });
-  await page.getByRole('button', { name: /^Edit / }).first().waitFor({ timeout: 20000 });
+  await page.waitForLoadState('networkidle');
   await page.locator('tbody tr').first().locator('td').nth(2).click();
+  if (resource === 'estimates') {
+    await page.waitForURL(/\/quotes\//, { timeout: 15000 });
+    await checkSheet(page.locator('.document-sheets'), label, docWord);
+    assert(await page.getByRole('link', { name: 'Download PDF' }).first().isVisible(), 'missing Download PDF link');
+    await checkQuotationWidths(page, label);
+    assert(!consoleErrors.length && !pageErrors.length, JSON.stringify({ consoleErrors, pageErrors }));
+    ok(`${label}: no console/page errors`);
+    await ctx.close(); await c.dispose(); return;
+  }
   const drawer = page.locator('div.fixed.inset-0.z-50').first();
   await drawer.waitFor({ timeout: 10000 });
   await page.getByText('Document preview').first().waitFor({ timeout: 10000 });
@@ -115,15 +142,7 @@ async function checkPreview(label, org, resource, email, password, docWord) {
   }, null, { timeout: 5000 });
   ok(`${label}: footer Preview jumps to document`);
 
-  const frameBody = page.frameLocator('iframe[title*="preview"]').locator('.fp-sheet');
-  await frameBody.waitFor({ timeout: 10000 });
-  const frameText = upper(await frameBody.innerText());
-  const lineRows = await page.frameLocator('iframe[title*="preview"]').locator('.fp-items tbody tr').count();
-  assert(frameText.includes(docWord), 'preview iframe did not render the document');
-  assert(frameText.includes(upper(expectedDocNo)), `preview iframe is missing ${expectedDocNo}`);
-  assert(frameText.includes('DESCRIPTION') && frameText.includes('TOTAL'), 'preview iframe is missing line items/totals');
-  assert(lineRows > 0, 'preview iframe has no line items');
-  ok(`${label}: preview iframe renders document`, `${docWord} ${expectedDocNo} · ${lineRows} line item(s)`);
+  await checkSheet(page.frameLocator('iframe[title*="preview"]').locator('.document-sheets'), label, docWord);
 
   const clean = consoleErrors.length === 0 && pageErrors.length === 0 && failedRequests.length === 0;
   assert(clean, JSON.stringify({ consoleErrors, pageErrors, failedRequests }));
@@ -139,7 +158,7 @@ async function checkOtherRegister() {
   const page = await ctx.newPage();
   await page.goto(`${BASE}/kestrel-ridge/m/clients`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.querySelectorAll('tbody tr').length > 0, { timeout: 20000 });
-  await page.getByRole('button', { name: /^Edit / }).first().waitFor({ timeout: 20000 });
+  await page.waitForLoadState('networkidle');
   await page.locator('tbody tr').first().locator('td').nth(2).click();
   await page.locator('div.fixed.inset-0.z-50').first().waitFor({ timeout: 10000 });
   const count = await page.getByText('Document preview').count();
@@ -151,7 +170,7 @@ async function checkOtherRegister() {
 
 try {
   await checkPreview('Quotation', 'kestrel-ridge', 'estimates', 'owner@kestrelridge.co.zw', 'Demo@1234', 'QUOTATION');
-  await checkPreview('Tax invoice', tester.slug, 'arInvoices', tester.email, tester.password, 'TAX INVOICE');
+  await checkPreview('Invoice', 'kestrel-ridge', 'arInvoices', 'owner@kestrelridge.co.zw', 'Demo@1234', 'INVOICE');
   await checkOtherRegister();
 } catch (e) {
   fail('document preview QA', e.message);

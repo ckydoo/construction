@@ -176,3 +176,11 @@ body {
   .mobile-workspace .mobile-section-tabs > button[aria-pressed="true"] { background: var(--mobile-accent-soft); border-color: var(--mobile-accent); }
   .mobile-workspace .mobile-section-tabs > button > span.absolute { display: none; }
 }
+
+/* Client documents. Spaced as the PDF is. */
+.document-sheet { font-kerning: none; font-variant-ligatures: none; content-visibility: auto; contain-intrinsic-size: 794px 1123px; }
+@media print {
+  .document-print { padding: 0 !important; background: #fff !important; }
+  .document-sheets { gap: 0 !important; }
+  .document-sheet { width: 210mm !important; height: 296.9mm !important; max-width: none !important; border-radius: 0 !important; box-shadow: none !important; break-after: page; content-visibility: visible; }
+}

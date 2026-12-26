@@ -19,6 +19,7 @@ function load(path:string){
  vm.runInThisContext(`(function(exports, require) {${code}\n})`)(loaded,(id:string)=>mocks[id]??require(id.startsWith('@/')?resolve('src',id.slice(2)):id));
  return loaded;
 }
+mocks['@/lib/document-model']=load('src/lib/document-model.ts');
 mocks['@/lib/document-pdf']=load('src/lib/document-pdf.ts');
 const exports=load('src/app/api/[org]/pdf/[resource]/[id]/route.ts');
 async function main(){
