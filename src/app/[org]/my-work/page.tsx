@@ -124,7 +124,7 @@ function MyWork() {
     { id: 'do', label: 'To do', count: todo.length + lateCount }, { id: 'others', label: 'Waiting on others', count: others.length },
   ] as const;
 
-  return <div className="mx-auto max-w-[1128px]" data-testid="my-work-page">
+  return <div data-testid="my-work-page">
     <h1 className="page-title">My work</h1>
     <p className="mt-1 text-[15px] muted">Everything waiting for you, most overdue first</p>
     <div className="area-tabs mt-3 flex items-end gap-x-6 overflow-x-auto" role="group" aria-label="Show">

@@ -78,7 +78,7 @@ export default function DashboardPage(){
   const many=jobs.length>LIST_ALL_JOBS;
   const listed=many?[...jobs].sort((a,b)=>a.state.rank-b.state.rank||b.contractValue-a.contractValue).slice(0,3):jobs;
   const today=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).replace(',','');
-  return <div className="mx-auto max-w-[1128px] space-y-7">
+  return <div className="space-y-7">
     <EmailVerificationReminder userId={meta?.user?.id} email={meta?.user?.email} emailVerified={meta?.user?.emailVerified}/>
     {meta?.user?.temporaryPassword&&<Card className="p-4"><p className="text-sm font-semibold">Change your temporary password</p><p className="mt-1 text-xs muted">Choose a private password when you can.</p><Link className="mt-2 inline-block text-sm text-brand-700 underline" href={`/accept-invite/password?next=${encodeURIComponent(`/${org}/dashboard`)}`}>Change password</Link></Card>}
     <div><h1 className="page-title">{greeting(String(meta.user?.name||'').split(' ')[0])}</h1>
