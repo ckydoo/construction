@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { getResource } from '@/lib/resources';
-import { readGuard, writeGuard, deleteGuard, capabilityGuard, billingGuard } from '@/lib/guard';
+import { readGuard, writeGuard, deleteGuard, capabilityGuard, billingGuard, saveRefused } from '@/lib/guard';
 import { buildScope } from '@/lib/access';
 import { getRecord, updateRecord, deleteRecord } from '@/lib/records';
 import { commentView, attachmentView } from '@/lib/views';
@@ -44,9 +44,11 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const nextStatus = body && typeof body === 'object' ? String(body.status || '') : '';
   const transition = validateWorkflowTransition(resource, String(prior.status || ''), nextStatus, a.role);
   if (!transition.ok) return NextResponse.json({ error: transition.error, workflowGuarded: true }, { status: transition.status });
-  const result = await updateRecord(a.orgId, a.userId, a.name, def, id, body);
+  let result: Awaited<ReturnType<typeof updateRecord>>;
+  try { result = await updateRecord(a.orgId, a.userId, a.name, def, id, body); }
+  catch (e) { return saveRefused(e); }
   if (!result.ok) return NextResponse.json({ error: 'Validation failed', errors: result.errors }, { status: (result as any).status || 400 });
-  return NextResponse.json({ row: result.row });
+  return NextResponse.json({ row: result.row, warning: result.warning });
 }
 
 export async function DELETE(_req: Request, { params }: Ctx) {

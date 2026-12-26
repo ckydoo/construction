@@ -1,7 +1,7 @@
 /* Shared API guards. Every route touching a module must honour BOTH the
    workspace module switch and the caller's role — not just the list endpoint. */
 import { NextResponse } from 'next/server';
-import { canRead, canWrite, canDelete, canCapability, type Capability } from './catalog';
+import { canRead, canWrite, canCreate, canDelete, canCapability, type Capability } from './catalog';
 import { moduleEnabled, resourceFullyEnabled } from './module-visibility';
 
 type Config = { resources: string[]; modules?: string[] };
@@ -29,6 +29,19 @@ export function writeGuard(config: Config, role: string, resource: string) {
   const g = guardResource(config, resource); if (g) return g;
   if (!canWrite(role, resource)) return deny('Your role cannot create or edit records here');
   return null;
+}
+
+export function createGuard(config: Config, role: string, resource: string) {
+  const g = writeGuard(config, role, resource); if (g) return g;
+  if (!canCreate(role, resource)) return deny('Your role cannot add a new job. Ask the owner or a job manager to add it.');
+  return null;
+}
+
+/** The database refused a save: say so plainly instead of failing with an empty reply. */
+export function saveRefused(e: any) {
+  if (e?.status === 403) return deny('You don’t have permission to save this. Ask the company owner for access.');
+  if (e?.status === 400 || e?.status === 409) return deny(String(e.message), e.status);
+  throw e;
 }
 
 export function deleteGuard(config: Config, role: string, resource: string) {

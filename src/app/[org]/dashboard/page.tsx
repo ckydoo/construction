@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { canRead, isExternal, canWrite } from '@/lib/catalog';
+import { canRead, isExternal, canCreate, canWrite } from '@/lib/catalog';
 import { apiGet, orgApi } from '@/lib/client';
 import { num, pct } from '@/lib/format';
 import { toBase } from '@/lib/currency';
@@ -112,7 +112,7 @@ export default function DashboardPage(){
     {on('projects')&&<Section title={many?'Jobs to watch':'Your jobs'} link={jobs.length?(many?`See all ${num(jobs.length)} jobs`:'See all jobs'):undefined} href={`/${org}/m/projects`}>
       <Card className="divide-y divide-slate-200 overflow-hidden dark:divide-ink-800">
         {isLoading?Array.from({length:3}).map((_,i)=><div key={i} className="px-5 py-4"><Skeleton className="mb-2 h-4 w-1/2"/><Skeleton className="h-3 w-1/3"/></div>)
-          :!listed.length?<EmptyState compact icon="HardHat" title="No jobs running" description={k?.pipelineProjects?`${num(k.pipelineProjects)} still being priced or planned.`:undefined} action={!outside&&canWrite(role,'projects')?<Link href={`/${org}/m/projects?new=1`} className="btn-outline btn-md">Add a job</Link>:undefined}/>
+          :!listed.length?<EmptyState compact icon="HardHat" title="No jobs running" description={k?.pipelineProjects?`${num(k.pipelineProjects)} still being priced or planned.`:undefined} action={!outside&&canCreate(role,'projects')?<Link href={`/${org}/m/projects?new=1`} className="btn-outline btn-md">Add a job</Link>:undefined}/>
           :listed.map((p:any)=><Link key={p.id} href={`/${org}/projects/${p.id}`} className="flex items-center gap-x-6 px-3.5 py-3 transition hover:bg-slate-50 dark:hover:bg-ink-800/60 sm:px-5 sm:py-4">
             <span className="min-w-0 flex-[2]"><span className="block truncate text-[15px] font-semibold text-ink-900 dark:text-white">{p.name}</span><span className="hidden truncate text-sm muted sm:block">{(many?[p.location,p.cost?.managerName&&`manager ${p.cost.managerName}`]:[p.type,p.contractValue>0&&formatMoney(p.contractValue,base)]).filter(Boolean).join(' · ')}</span><span className="block text-[13px] muted sm:hidden">{p.progress}% done</span></span>
             <span className="hidden min-w-0 flex-1 text-sm sm:block"><span className="flex justify-between"><span className="muted">Work done</span><span className="font-semibold tabular-nums">{p.progress}%</span></span><span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-ink-800"><span className="block h-full rounded-full bg-ink-900 dark:bg-slate-200" style={{width:`${Math.min(100,Math.max(0,p.progress))}%`}}/></span></span>

@@ -3,11 +3,10 @@
 import { NextResponse } from 'next/server';
 import { normaliseCompanyProfile } from '@/lib/company';
 import { normaliseLines } from '@/lib/financial';
-import { notifyUsersByCategory, roleUserIds } from '@/lib/notification-service';
 import { toRow } from '@/lib/records';
 import { hasServiceKey, supabaseAdmin } from '@/lib/supabase';
+import { answerVariation } from '@/lib/variation-answer';
 import { validVariationSignature } from '@/lib/variation-link';
-import { WORKFLOW_RULES } from '@/lib/workflow';
 
 type Ctx = { params: Promise<{ id: string }> };
 const reply = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
@@ -41,27 +40,9 @@ export async function GET(req: Request, { params }: Ctx) {
 export async function POST(req: Request, { params }: Ctx) {
   const body = await req.json().catch(() => ({}));
   const found = await open((await params).id, String(body.k || '')); if (!found) return reply(GONE, 404);
-  const { rec, row } = found, admin = supabaseAdmin();
-  const decision = body.decision === 'APPROVED' ? 'APPROVED' : body.decision === 'DECLINED' ? 'DECLINED' : '', by = String(body.name || '').trim().slice(0, 120), note = String(body.note || '').trim().slice(0, 1000);
-  if (!decision) return reply({ error: 'Choose approve or decline.' }, 400);
+  const { rec } = found;
+  const by = String(body.name || '').trim().slice(0, 120);
   if (by.length < 2) return reply({ error: 'Enter your name.' }, 400);
-  if (!['SUBMITTED', 'UNDER_REVIEW'].includes(String(rec.status)) || row.clientDecision) return reply({ error: 'This variation has already been answered.' }, 409);
-
-  const data = { ...rec.data, clientDecision: decision, clientDecisionBy: by, clientDecisionAt: new Date().toISOString(), clientNote: note };
-  const save = (status: string) => admin.from('records').update({ status, data: { ...data, status } }).eq('id', rec.id).eq('updated_at', rec.updated_at).select('id').maybeSingle();
-  const wanted = decision === 'APPROVED' ? 'APPROVED' : 'REJECTED';
-  let saved = await save(wanted), waiting = false;
-  // Where the database keeps approval to signed-in staff, the answer is still recorded and one of them confirms it.
-  if (saved.error && saved.error.code === 'P0001') { waiting = true; saved = await save(String(rec.status)); }
-  if (saved.error) { console.error('Variation answer not saved', saved.error.message); return reply({ error: 'Your answer could not be saved. Please try again.' }, 500); }
-  if (!saved.data) return reply({ error: 'This variation changed a moment ago. Refresh the page and look again.' }, 409);
-
-  const word = decision === 'APPROVED' ? 'approved' : 'declined', label = `${row.number || ''} ${row.name || ''}`.trim();
-  try {
-    await admin.from('audit_logs').insert({ organization_id: rec.organization_id, user_id: null, actor: `${by} (client)`, action: decision === 'APPROVED' ? 'APPROVE' : 'UPDATE', resource: 'changeOrders', detail: `Client ${word} variation “${label}”${note ? `: ${note}` : ''}` });
-    const roles = Array.from(new Set(WORKFLOW_RULES.find(r => r.resource === 'changeOrders')!.actions.flatMap(x => x.roles)));
-    await notifyUsersByCategory(rec.organization_id, await roleUserIds(rec.organization_id, roles), 'approvals', `Variation ${word} by the client`,
-      `${by} ${word} ${label}.${waiting && decision === 'APPROVED' ? ' Approve it in Myla to add it to the contract.' : ''}`, decision === 'APPROVED' ? 'SUCCESS' : 'WARNING', `/projects/${rec.project_id}?tab=finances`, `variation-answer:${rec.id}:${data.clientDecisionAt}`);
-  } catch { /* the answer is saved; a missed notification must not undo it */ }
-  return reply({ ok: true, answer: decision });
+  const r = await answerVariation(rec, { decision: body.decision, by, note: body.note });
+  return r.ok ? reply({ ok: true, answer: r.answer }) : reply({ error: r.error }, r.status);
 }

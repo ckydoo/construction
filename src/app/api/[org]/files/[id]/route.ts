@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { deleteGuard, capabilityGuard } from '@/lib/guard';
 import { visibleAttachment } from '@/lib/file-access';
 import { logActivity } from '@/lib/records';
-import { storageBucket } from '@/lib/files';
+import { fileHeaders, storageBucket } from '@/lib/files';
 
 export async function GET(_req: Request, { params }: { params: Promise<{ org: string; id: string }> }) {
   const { org, id } = await params;
@@ -15,8 +15,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   if (dlErr || !data) return NextResponse.json({ error: dlErr?.message || 'File missing in Storage' }, { status: 404 });
   const buf = await data.arrayBuffer();
   return new NextResponse(new Uint8Array(buf), { headers: {
-    'Content-Type': att!.mime,
-    'Content-Disposition': `inline; filename="${att!.file_name.replace(/"/g, '')}"`,
+    ...fileHeaders(att!.mime, String(att!.file_name)),
     'Cache-Control': 'private, max-age=3600',
   } });
 }

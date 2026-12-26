@@ -1,4 +1,4 @@
-import {canRead,canWrite,canCapability,ROLE_RULES} from './catalog';
+import {canRead,canCreate,canWrite,canCapability,ROLE_RULES} from './catalog';
 import {resourceFullyEnabled,type ConfigLike} from './module-visibility';
 import type {ConversionRule} from './conversions';
 export function visibleConversionResource(config:ConfigLike,role:string,resource:string){
@@ -16,7 +16,7 @@ export function conversionBlockReason(role:string,rule:ConversionRule,billing?:{
   if(temporaryPassword)return 'Change your temporary password before creating records.';
   if(billing&&(!billing.access||!billing.writable))return 'This workspace is read-only. Check your subscription to create records.';
   if(!canCapability(role,'records.create'))return 'Your role cannot create records.';
-  if(![rule.to,...(rule.also||[]).map(s=>s.resource)].every(r=>canWrite(role,r)))return 'Your role cannot create all records required by this step.';
+  if(![rule.to,...(rule.also||[]).map(s=>s.resource)].every(r=>canCreate(role,r)))return 'Your role cannot create all records required by this step.';
   if(rule.sourcePatch&&!canWrite(role,rule.from))return 'Your role cannot update the source record required by this step.';
   return null;
 }

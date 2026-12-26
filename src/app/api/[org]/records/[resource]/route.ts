@@ -2,7 +2,7 @@ import { taxVisibleFields } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { getResource } from '@/lib/resources';
-import { readGuard, writeGuard, capabilityGuard, billingGuard } from '@/lib/guard';
+import { readGuard, createGuard, capabilityGuard, billingGuard, saveRefused } from '@/lib/guard';
 import { buildScope } from '@/lib/access';
 import { listRecords, createRecord, refOptions } from '@/lib/records';
 import { validateWorkflowCreate } from '@/lib/workflow';
@@ -83,11 +83,13 @@ export async function POST(req: Request, { params }: Ctx) {
   const { a, def, resource } = await ctx(params);
   if (!a) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!def) return NextResponse.json({ error: 'Unknown resource' }, { status: 404 });
-  const g = billingGuard(a, { write: true }) || writeGuard(a.config, a.role, resource) || capabilityGuard(a.role, 'records.create'); if (g) return g;
+  const g = billingGuard(a, { write: true }) || createGuard(a.config, a.role, resource) || capabilityGuard(a.role, 'records.create'); if (g) return g;
   const body = await req.json();
   const allowed = validateWorkflowCreate(resource, String(body?.status || ''), a.role);
   if (!allowed.ok) return NextResponse.json({ error: allowed.error, workflowGuarded: true }, { status: allowed.status });
-  const result = await createRecord(a.orgId, a.userId, a.name, def, body, a.config.limits, a.config.tax);
+  let result: Awaited<ReturnType<typeof createRecord>>;
+  try { result = await createRecord(a.orgId, a.userId, a.name, def, body, a.config.limits, a.config.tax); }
+  catch (e) { return saveRefused(e); }
   if (!result.ok) return NextResponse.json({ error: 'Validation failed', errors: result.errors }, { status: result.status || 400 });
-  return NextResponse.json({ row: result.row }, { status: 201 });
+  return NextResponse.json({ row: result.row, warning: result.warning }, { status: 201 });
 }

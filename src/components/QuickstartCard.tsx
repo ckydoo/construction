@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, Icon, ProgressBar } from '@/components/ui';
 import { resourceFullyEnabled } from '@/lib/module-visibility';
-import { canWrite } from '@/lib/catalog';
+import { canCreate } from '@/lib/catalog';
 
 type Step = { resource: string; label: string; hint: string; href: string; cta: string };
 
@@ -27,7 +27,7 @@ export default function QuickstartCard({ org, counts, config, role }: { org: str
   useEffect(() => { setMounted(true); try { setHidden(localStorage.getItem(storageKey) === '1'); } catch { /* private mode */ } }, [storageKey]);
   if (!mounted) return null;
 
-  const steps = STEPS.filter(s => canWrite(role, s.resource)).filter(s => { try { return resourceFullyEnabled(config, s.resource); } catch { return true; } });
+  const steps = STEPS.filter(s => canCreate(role, s.resource)).filter(s => { try { return resourceFullyEnabled(config, s.resource); } catch { return true; } });
   if (steps.length === 0) return null;
   const done = steps.filter(s => Number(counts?.[s.resource] || 0) > 0).length;
   const allDone = done === steps.length;

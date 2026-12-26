@@ -13,7 +13,7 @@ export function portalKind(role: string): PortalKind | null {
 
 const JOB_COST_FIELDS = ['budget', 'costToDate', 'proposedEstimateCost'];
 const PRIVATE_FIELDS: Record<PortalKind, Record<string, string[]>> = {
-  client: { projects: JOB_COST_FIELDS },
+  client: { projects: JOB_COST_FIELDS, changeOrders: ['approvalActorId', 'approvedBy'] },
   subcontractor: { projects: [...JOB_COST_FIELDS, 'contractValue', 'fundedAmount', 'remainingToFund'] },
 };
 

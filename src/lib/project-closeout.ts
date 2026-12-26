@@ -8,6 +8,11 @@ import { rowsForScoped } from './access';
 import type { AuthCtx } from './auth';
 import { buildScope, type Scope } from './access';
 import { getRecord } from './records';
+import { canRead } from './catalog';
+import { unbilledWork } from './job-finance';
+import { loadJobFinance } from './job-finance-data';
+import { resourceFullyEnabled } from './module-visibility';
+import { money } from './format';
 
 export const CLOSURE_TYPES = ['COMPLETION', 'CANCELLATION', 'ADMINISTRATIVE'] as const;
 export type ClosureType = typeof CLOSURE_TYPES[number];
@@ -70,7 +75,13 @@ export async function projectCloseout(orgId: string, id: string, a: AuthCtx, sco
   const walletFunded = num(project.fundedAmount) > 0;
   const walletRemaining = walletFunded ? num(project.remainingToFund) : 0;
 
+  // Only people who can see the job's invoices can be told what was not invoiced.
+  const sees = (r: string) => canRead(a.role, r) || !resourceFullyEnabled(a.config, r);
+  const finance = resourceFullyEnabled(a.config, 'arInvoices') && ['arInvoices', 'paymentApps', 'contracts', 'changeOrders'].every(sees) ? (await loadJobFinance(a, id))?.finance : null;
+  const unbilled = finance ? unbilledWork(finance.claim, finance.claimed) : 0;
+
   const issues: CloseoutIssue[] = [];
+  if (finance && unbilled > 0.004) issues.push({ key: 'unbilled', label: 'Work not invoiced yet', detail: `${money(unbilled, finance.currency)} of the ${money(finance.claim.contract, finance.currency)} contract has not been claimed or invoiced.` });
   if (incompleteTasks > 0) issues.push({ key: 'tasks', label: 'Unfinished tasks', detail: `${incompleteTasks} task${incompleteTasks === 1 ? '' : 's'} not complete or cancelled.` });
   if (progress < 100) issues.push({ key: 'progress', label: 'Work below 100%', detail: `Physical progress is recorded at ${progress}%.` });
   if (pendingChangeOrders > 0) issues.push({ key: 'variations', label: 'Variations awaiting decision', detail: `${pendingChangeOrders} variation${pendingChangeOrders === 1 ? ' is' : 's are'} submitted or under review.` });
