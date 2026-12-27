@@ -455,7 +455,7 @@ export function canDelete(role: string, resource?: string): boolean {
 }
 export function isExternal(role: string): boolean { return ruleFor(role).scoped; }
 /** Margin and profit on a job. Safety officers and buyers work on jobs without needing to know what they earn. */
-export function seesProfit(role: string): boolean { return !isExternal(role) && !['SAFETY_OFFICER', 'PROCUREMENT'].includes(role); }
+export function seesProfit(role: string): boolean { return !isExternal(role) && canRead(role, 'apBills') && canRead(role, 'expenses'); }
 
 /** Snapshot of what the current role may do — sent to the UI by /meta. */
 export function permissionsFor(role: string, resources: string[]) {
