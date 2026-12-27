@@ -5,6 +5,7 @@ import * as Lucide from '@/components/lucide';
 import { RESOURCE_MAP, type ResourceDef, type Field } from '@/lib/resources';
 import { useUnsavedGuard } from './useUnsavedGuard';
 import { Button, ConfirmDialog, Drawer, Field as FWrap, Icon, Toggle } from './ui';
+import Link from './AppLink';
 import SearchSelect from './SearchSelect';
 import PayLines from './PayLines';
 import { basisOf, normalisePay, PAY_UNIT, startingBasis } from '@/lib/pay-settings';
@@ -150,6 +151,10 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     }catch{ setFilledClient(''); /* the client can still be chosen under More details */ }
   }
   // A new client or supplier can be added by typing the name.
+  // An invoice belongs to a job. A new company has none yet, so say where one comes from.
+  const quotesOn=!!config&&!!meta?.role&&resourceFullyEnabled(config,'estimates')&&canWrite(meta.role,'estimates');
+  const noJob=<span className="block space-y-1.5"><span className="block">{quotesOn?'There is no job to invoice yet. If the client accepted a quotation, open it and press “Client accepted”. That sets up the job and the deposit invoice.':'There is no job to invoice yet. Add the job first.'}</span>
+    <Link href={quotesOn?`/${org}/m/estimates`:`/${org}/m/projects?new=1`} onMouseDown={e=>e.preventDefault()} className="inline-block py-1 font-semibold text-brand-800 underline dark:text-brand-300">{quotesOn?'Open quotations':'Add a job'}</Link></span>;
   const canAdd=(f:Field)=>!reviewOnly&&['clientId','vendorId'].includes(f.key)&&!!meta?.role&&canWrite(meta.role,f.ref||'')&&meta?.billing?.writable!==false;
   async function addRef(f:Field,name:string){
     const {row}:any=await apiSend(orgApi(org,`records/${f.ref}`),'POST',{name});
@@ -188,7 +193,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
         const opts=refs[f.ref||'']||[];
         return <SearchSelect org={org} resource={f.ref||''} value={v??''} onChange={x=>choose(f,x)}
           label={f.label} placeholder={`Search ${(RESOURCE_MAP[f.ref||'']?.singular||f.label).toLowerCase()} by name or number…`}
-          initialLabel={opts.find(o=>o.value===v)?.label} onCreate={canAdd(f)?name=>addRef(f,name):undefined} createNoun={(RESOURCE_MAP[f.ref||'']?.singular||'').toLowerCase()}/>;
+          initialLabel={opts.find(o=>o.value===v)?.label} onCreate={canAdd(f)?name=>addRef(f,name):undefined} createNoun={(RESOURCE_MAP[f.ref||'']?.singular||'').toLowerCase()} whenEmpty={def.id==='arInvoices'&&f.key==='projectId'?noJob:undefined}/>;
       }
       case 'boolean': return <div className="flex h-9 items-center"><Toggle checked={!!v} onChange={x=>set(f.key,x)} label={v?'Yes':'No'}/></div>;
       case 'tags': return <input className={common} value={Array.isArray(v)?v.join(', '):v??''} onChange={e=>set(f.key,e.target.value)} placeholder="Comma separated tags"/>;

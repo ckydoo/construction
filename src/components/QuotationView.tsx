@@ -57,7 +57,8 @@ export default function QuotationView({ org, row, client, money, can, send, chil
   const main = can.edit && (draft || sent) ? <Button variant="primary" icon="Send" onClick={() => setSending(true)}>{sent ? 'Send again' : 'Send to client'}</Button> : null;
   const editable = can.edit && !won;
   const menu = (phone: boolean): MenuAction[] => [
-    ...(phone && can.edit && (draft || sent) ? [{ label: 'Client accepted', icon: 'Check', href: `${edit}?next=accept` }] : []),
+    ...(phone && can.edit && draft ? [{ label: 'Client accepted', icon: 'Check', href: `${edit}?next=accept` }] : []),
+    ...(phone && can.edit && sent ? [{ label: 'Send again', icon: 'Send', onSelect: () => setSending(true) }] : []),
     ...(can.edit && won ? [{ label: 'Send again', icon: 'Send', onSelect: () => setSending(true) }] : []),
     ...(can.edit ? [{ label: 'Next steps', icon: 'ArrowRightLeft', onSelect: () => setNext(true) }] : []),
     { label: 'Open to print', icon: 'ExternalLink', onSelect: () => { window.open(documentPreviewHref(org, 'estimates', row.id), '_blank', 'noopener'); } },
@@ -94,7 +95,7 @@ export default function QuotationView({ org, row, client, money, can, send, chil
       : <>{tab === 'details' && can.edit && <SentHistory org={org} resource="estimates" id={row.id}/>}
         <RecordDetail key={tab} org={org} def={RESOURCE_MAP.estimates} row={row} open={false} part={tab} onClose={() => {}} refs={refs || {}} canEdit={can.edit} canRemove={can.remove}/></>}
 
-    <div className="app-canvas sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] z-10 -mx-4 flex gap-2 px-4 py-2.5 sm:hidden [&>button:first-child]:flex-1">{main}
+    <div className="app-canvas sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] z-10 -mx-4 flex gap-2 px-4 py-2.5 sm:hidden [&>button:first-child]:flex-1">{can.edit && sent ? <Link href={`${edit}?next=accept`} className="btn-primary btn-md flex-1"><Icon name="Check" size={16}/>Client accepted</Link> : main}
       {editable && <Link href={edit} aria-label="Edit" title="Edit" className={main ? 'btn-outline btn-icon' : 'btn-outline btn-md flex-1'}><Icon name="Pencil" size={18}/>{!main && 'Edit'}</Link>}
       {can.download && <a href={pdf} download aria-label="Download PDF" title="Download PDF" className={main || editable ? 'btn-outline btn-icon' : 'btn-outline btn-md flex-1'}><Icon name="Download" size={18}/>{!main && !editable && 'Download PDF'}</a>}
       <ActionMenu label="More for this quotation" title={row.name} items={menu(true)}/></div>

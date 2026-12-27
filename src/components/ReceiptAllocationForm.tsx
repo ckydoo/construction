@@ -2,7 +2,7 @@
 import { useState,useRef,useEffect,useId } from 'react';
 import { receiptFormErrors } from '@/lib/receipt-form-validation';
 import { refreshReceiptViews } from '@/lib/refresh-receipt-views';
-import { cents,decimal } from '@/lib/receipt-allocation';
+import { amountForInvoice,cents,decimal } from '@/lib/receipt-allocation';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button,Drawer,Field } from './ui';
 import SearchSelect from './SearchSelect';
@@ -12,7 +12,7 @@ import { userMessage } from '@/lib/user-message';
 import { CURRENCY_CODES } from '@/lib/currency';
 import { receiptRequestKey,clearReceiptRequest } from '@/lib/receipt-request';
 
-type Line={key:string;invoiceId:string;amount:string};
+type Line={key:string;invoiceId:string;amount:string;/** What the invoice still needs. Kept until the person types an amount for it. */owed?:string};
 export default function ReceiptAllocationForm({org,open,onClose,initialInvoice}:{org:string;open:boolean;onClose:()=>void;initialInvoice?:any}){
  const qc=useQueryClient(),toast=useToast();
  const [r,setR]=useState({name:'',clientId:'',projectId:'',paymentDate:'',amount:'',currency:'',method:'',reference:''});
@@ -29,11 +29,13 @@ export default function ReceiptAllocationForm({org,open,onClose,initialInvoice}:
   if(!open||!initialInvoice?.id)return;
   let remaining='';try{const balance=cents(String(initialInvoice.total))-cents(String(initialInvoice.amountPaid||0));if(balance>0n)remaining=decimal(balance);}catch{}
   setR(v=>({...v,name:`Receipt for ${initialInvoice.number||'invoice'}`,clientId:String(initialInvoice.clientId||''),projectId:String(initialInvoice.projectId||''),currency:String(initialInvoice.currency||''),amount:remaining}));
-  setLines([{key:'invoice-source',invoiceId:String(initialInvoice.id),amount:remaining}]);requestId.current=null;
+  setLines([{key:'invoice-source',invoiceId:String(initialInvoice.id),amount:remaining,owed:remaining}]);requestId.current=null;
  },[open,initialInvoice?.id]);
 
- const editReceipt=(key:string,value:string)=>{requestId.current=null;setR(v=>({...v,[key]:value}));};
- const editLine=(key:string,field:'invoiceId'|'amount',value:string)=>{requestId.current=null;setLines(v=>v.map(x=>x.key===key?{...x,[field]:value}:x));};
+ const editReceipt=(key:string,value:string)=>{requestId.current=null;setR(v=>({...v,[key]:value}));
+  // A part payment goes to the one invoice it was opened from, so the amount is typed once.
+  if(key==='amount')setLines(v=>v.length===1&&v[0].owed!==undefined?[{...v[0],amount:amountForInvoice(value,v[0].owed)}]:v);};
+ const editLine=(key:string,field:'invoiceId'|'amount',value:string)=>{requestId.current=null;setLines(v=>v.map(x=>x.key===key?{...x,[field]:value,owed:undefined}:x));};
  const close=()=>{if(!busy)onClose();};
  async function submit(){
   if(inFlight.current)return;

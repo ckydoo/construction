@@ -64,6 +64,8 @@ export function owedByClient(invoices: Row[], cfg: CurrencyConfig, currency: str
 }
 
 export type Attention = { key: string; icon: string; title: string; detail: string; button: string; href: string };
+/** Invoices written but not sent to the client yet. */
+export const draftInvoices = (rows: Row[] = []) => rows.filter(i => up(i.status || 'DRAFT') === 'DRAFT' && Number(i.total) > 0);
 /** What this person can act on now. Records waiting for someone else are left out. */
 export function jobAttention({ grouped, role, currency, today, format, day }: {
   grouped: Record<string, Row[]>; role: string; currency: string; today: string;
@@ -74,6 +76,8 @@ export function jobAttention({ grouped, role, currency, today, format, day }: {
   const open = (resource: string, id: string) => `/m/${resource}?open=${encodeURIComponent(id)}`;
   if (canWrite(role, 'arInvoices')) for (const i of (grouped.arInvoices || []).filter(x => isLate('arInvoices', x, today) && outstandingOf(x) > 0).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate))))
     out.push({ key: i.id, icon: 'Wallet', title: `Send a payment reminder, ${format(outstandingOf(i), i.currency || currency)}`, detail: [i.number, i.name, `due ${day(i.dueDate)}`].filter(Boolean).join(' · '), button: 'Remind', href: `${open('arInvoices', i.id)}&send=1` });
+  if (canWrite(role, 'arInvoices')) for (const i of draftInvoices(grouped.arInvoices))
+    out.push({ key: i.id, icon: 'Send', title: `Send the ${i.kind === 'DEPOSIT' ? 'deposit invoice' : 'invoice'}, ${format(Number(i.total) || 0, i.currency || currency)}`, detail: [i.number, 'not sent yet'].filter(Boolean).join(' · '), button: 'Open', href: open('arInvoices', i.id) });
   for (const rule of WORKFLOW_RULES) for (const row of grouped[rule.resource] || []) {
     if (!allowedWorkflowActions(rule.resource, up(row.status), role).length) continue;
     const words = phraseFor(rule.resource), amount = rule.amountKey ? Number(row[rule.amountKey]) || 0 : 0;
