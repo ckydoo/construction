@@ -113,7 +113,7 @@ export function prorationForUpgrade(
 
 /** Sections every free trial can use, whichever plan was picked. When the trial
  * ends they follow the plan again: hidden on Starter, with the records kept. */
-export const TRIAL_MODULE_IDS: readonly string[] = ['payroll'];
+export const TRIAL_MODULE_IDS: readonly string[] = ['payroll', 'vendors', 'procurement'];
 const onTrial = (status?: string | null) => status === 'trialing' || status === 'trial_required';
 
 /** Lists a company can reach. Pass the subscription status so a trial counts. */

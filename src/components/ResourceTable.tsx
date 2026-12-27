@@ -14,7 +14,7 @@ import { AREA_ACTIONS } from './AreaTabs';
 import { LinkedStep, nextSteps } from './LinkedNext';
 import { canRead, canCreate, canWrite, canDelete, canCapability } from '@/lib/catalog';
 import { resourceFullyEnabled, visibleRefTargets, visibleColumns, visibleFields } from '@/lib/module-visibility';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { statusLabel } from '@/lib/labels';
 import { money as baseMoney, num, dayMonth } from '@/lib/format';
@@ -102,7 +102,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   },[resource,embedded,colsKey]);
   const [serverErrors,setServerErrors]=useState<Record<string,string>|undefined>();
 
-  const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const role=meta?.role||'ADMIN';
   const def=useMemo(()=>portalDef(RESOURCE_MAP[resource],role),[resource,role]);
   const config=meta?.config||{modules:[],resources:[]};

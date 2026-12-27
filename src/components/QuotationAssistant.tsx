@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {apiGet,orgApi} from '@/lib/client';
+import {apiGet,orgApi, PAGE_META } from '@/lib/client';
 import {canUseQuotationAI} from '@/lib/ai-quotation';
 import {money,num} from '@/lib/format';
 import type {QuoteDraft} from '@/lib/quote-studio';
@@ -13,7 +13,7 @@ import MylaProblem,{askServer,problemFrom,type Problem} from './MylaProblem';
 type Result={draft:QuoteDraft;warnings:string[];questions:string[];assumptions:string[];unmeasured:number[]};
 const MIN=20;
 export default function QuotationAssistant({org}:{org:string}){
-  const {data:meta}=useQuery<any>({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta}=useQuery<any>({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const allowed=!!meta&&canUseQuotationAI(meta.role,meta.config)&&meta.billing?.writable!==false&&!meta.billing?.readOnly&&!meta.user?.temporaryPassword;
   const [prompt,setPrompt]=useState(''),[busy,setBusy]=useState(false),[problem,setProblem]=useState<Problem|null>(null),[result,setResult]=useState<Result|null>(null),[editing,setEditing]=useState(false);
   const locked=useRef(false),stop=useRef<AbortController|null>(null),top=useRef<HTMLDivElement>(null);

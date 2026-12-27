@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { statusLabel } from '@/lib/labels';
 import { money } from '@/lib/format';
@@ -68,7 +68,7 @@ function QuoteEditor({ org, mode, recordId, initialRow, initialDraft, initialFil
   const [boq] = useState(() => !!draft.boqSource || draft.items.length > 60);
   const [boqNow, setBoqNow] = useState(boq);
 
-  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, 'meta')) });
+  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, PAGE_META)) });
   const config = meta?.config || { modules: [], resources: [] };
   const company = normaliseCompanyProfile(config.company, meta?.org);
   const { data: clientRef } = useQuery<any>({ queryKey: ['refValue', org, 'clients', draft.clientId], queryFn: () => apiGet(orgApi(org, `records/clients?mode=refs&ids=${encodeURIComponent(draft.clientId)}`)), enabled: !!draft.clientId, staleTime: 60_000 });

@@ -5,7 +5,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from '@/components/AppLink';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {apiGet,orgApi} from '@/lib/client';
+import {apiGet,orgApi, PAGE_META } from '@/lib/client';
 import {date,money} from '@/lib/format';
 import {statusLabel} from '@/lib/labels';
 import type {MylaIntent,MylaRecord} from '@/lib/ask-myla';
@@ -41,7 +41,7 @@ function display(v:unknown,f:Field|undefined,currency:string):string{
 }
 
 export default function MylaActions({org,intent,turnId,recent}:{org:string;intent:MylaIntent;turnId?:string;recent?:MylaRecord[]}){
-  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});const qc=useQueryClient();
+  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});const qc=useQueryClient();
   const {operation,resource}=intent,def=RESOURCES.find(d=>d.id===resource)!,one=def.singular.toLowerCase();
   const [step,setStep]=useState<Step>('reading'),[busy,setBusy]=useState(false),[problem,setProblem]=useState<Problem|null>(null);
   const [draft,setDraft]=useState<Draft>(NO_DRAFT),[row,setRow]=useState<any>(null),[form,setForm]=useState(false),[errors,setErrors]=useState<Record<string,string>>();

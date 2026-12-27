@@ -111,6 +111,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ org: s
     const enabled = new Set(cfg.modules);
     if (b.enabled) enabled.add(b.moduleId); else enabled.delete(b.moduleId);
     if (b.enabled && b.moduleId === 'payroll') enabled.add('hr'); // Wages are paid to people on the staff list.
+    if (b.enabled && b.moduleId === 'procurement') enabled.add('vendors'); // Orders go to a supplier.
     cfg.modules = [...enabled];
     cfg.resources = [...new Set(MODULES.filter(m => enabled.has(m.id)).flatMap(m => m.resources))];
     const { error } = await sb.from('organizations').update({ config: cfg }).eq('id', a.orgId);

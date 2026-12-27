@@ -10,7 +10,7 @@ import { Button, Drawer, Badge, Card, Icon, Skeleton } from './ui';
 import TenderAwarded from './TenderAwarded';
 import { resourceFullyEnabled } from '@/lib/module-visibility';
 import { useToast } from './Providers';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { RESOURCE_MAP } from '@/lib/resources';
 
@@ -52,7 +52,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [awarding, setAwarding] = useState(false);
-  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, 'meta')) });
+  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, PAGE_META)) });
   const [partialHref,setPartialHref]=useState('');
   const [actionError,setActionError]=useState('');const actionErrorRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{setActionError('');setPartialHref('');setAwarding(false);},[open,row?.id]);

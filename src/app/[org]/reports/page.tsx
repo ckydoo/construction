@@ -4,8 +4,9 @@ import { statusLabel } from '@/lib/labels';
 import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { apiGet, orgApi } from '@/lib/client';
+import { apiGet, orgApi, PAGE_META } from '@/lib/client';
 import { canRead, isExternal } from '@/lib/catalog';
+import { RESOURCES } from '@/lib/resources';
 import { money, num, pct } from '@/lib/format';
 import { resourceFullyEnabled, moduleEnabled } from '@/lib/module-visibility';
 import { Card, CardHead, Button, Icon, Badge, Skeleton, EmptyState, Field } from '@/components/ui';
@@ -51,7 +52,7 @@ export default function ReportsPage(){
   const [group,setGroup]=useState('All');
   const [builderResource,setBuilderResource]=useState('projects');
   const [builderStatus,setBuilderStatus]=useState('ALL');
-  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const {data:ov,isLoading}:any=useQuery({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview'))});
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
@@ -59,7 +60,7 @@ export default function ReportsPage(){
   const available=REPORTS.map(g=>({...g,items:g.items.filter(i=>on(i.resource)&&canRead(meta?.role||'',i.resource))})).filter(g=>g.items.length);
   const groups=['All',...available.map(g=>g.group)];
   const items=available.flatMap(g=>g.items.map(i=>({...i,group:g.group}))).filter(i=>group==='All'||i.group===group);
-  const defs=(meta?.resources||[]).filter((d:any)=>on(d.id));
+  const defs=meta?RESOURCES.filter(d=>on(d.id)&&canRead(meta.role,d.id)):[];
   const base=ov?.currency||'USD'; const fx=ov?.fx;
   const statuses=(defs.find((d:any)=>d.id===builderResource)?.statusOptions)||[];
   useEffect(()=>{ if(meta&&!on(builderResource)&&defs[0]) setBuilderResource(defs[0].id); },[meta]); // eslint-disable-line

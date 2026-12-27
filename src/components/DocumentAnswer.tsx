@@ -5,7 +5,7 @@ import { useState } from 'react';
 import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { apiGet, orgApi } from '@/lib/client';
+import { apiGet, orgApi, PAGE_META } from '@/lib/client';
 import { canUseQuotationAI } from '@/lib/ai-quotation';
 import { canCapability, canWrite } from '@/lib/catalog';
 import { fileUnderJob, handOver } from '@/lib/doc-client';
@@ -17,7 +17,7 @@ import SearchSelect from './SearchSelect';
 
 export default function DocumentAnswer({ org, doc, read, files, onAgain }: { org: string; doc: DocSummary; read?: DocRead; files?: File[]; onAgain?: () => void }) {
   const router = useRouter();
-  const { data: meta } = useQuery<any>({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, 'meta')) });
+  const { data: meta } = useQuery<any>({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, PAGE_META)) });
   const [all, setAll] = useState(false), [job, setJob] = useState(''), [filing, setFiling] = useState<'' | 'busy' | 'done' | 'failed'>('');
   const config = meta?.config || { resources: [], modules: [] };
   const may = (r: string) => !!meta && resourceFullyEnabled(config, r) && canWrite(meta.role, r) && canCapability(meta.role, 'records.create');

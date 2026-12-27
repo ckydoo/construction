@@ -23,4 +23,7 @@ export const refusedFields = (e:any):string => e?.details && typeof e.details===
   ? Object.values(e.details).filter((v):v is string=>typeof v==='string').join(' ') : '';
 export const apiGet = <T=any>(p:string)=>api<T>(p);
 export const apiSend = <T=any>(p:string,method:string,body?:any)=>api<T>(p,{method,body:body===undefined?undefined:JSON.stringify(body)});
+/** What every page needs to know about the caller. Leaves out the list definitions, which
+ * are already in the page's own code, and the team lists that only Settings shows. */
+export const PAGE_META = 'meta?scope=page';
 export const orgApi = (org:string,suffix:string)=>`/api/${encodeURIComponent(org)}/${suffix}`;

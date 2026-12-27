@@ -4,7 +4,7 @@ import { Suspense, useMemo, useState } from 'react';
 import Link from '@/components/AppLink';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { date, dayMonth, num } from '@/lib/format';
 import { useDisplayMoney } from '@/components/DisplayCurrencyProvider';
 import { Card, CardHead, Button, Icon, Badge, StatusPill, Skeleton, ProgressBar, EmptyState } from '@/components/ui';
@@ -56,7 +56,7 @@ function ProjectPage(){
   const [formErrors,setFormErrors]=useState<Record<string,string>|undefined>();
   const qc=useQueryClient(), toast=useToast();
   const {data,isLoading,refetch}=useQuery({queryKey:['project',org,id],queryFn:()=>apiGet(orgApi(org,`projects/${id}`))});
-  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const p=data?.project, t=data?.totals, g=data?.grouped||{}, cur=data?.currency||'USD';
   const d=data?.display, recordCur=p?.currency||cur;
   const role=meta?.role||'ADMIN';
