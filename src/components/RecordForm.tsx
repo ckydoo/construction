@@ -125,11 +125,11 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     return ()=>cancelAnimationFrame(frame);
   },[errors,open,moreHasErrors,moreOpen]);
   // Choosing the order or the bill fills in what is still empty: job, supplier, and what is left to receive or pay.
-  async function fillFrom(from:string,id:string){
+  async function fillFrom(from:string,key:string,id:string){
     try{
-      const {values:draft}:any=await apiGet(orgApi(org,`linked-draft?from=${from}&id=${encodeURIComponent(id)}`));
-      const empty=(v:any)=>v===undefined||v===null||v===''||(Array.isArray(v)&&!v.length);
-      setValues(s=>s[from==='apBills'?'apBillId':'purchaseOrderId']!==id?s:{...s,...Object.fromEntries(Object.entries(draft).filter(([k,v])=>!empty(v)&&(empty(s[k])||(from==='apBills'&&['direction','currency'].includes(k)))))});
+      const {values:draft}:any=await apiGet(orgApi(org,`linked-draft?from=${from}&to=${def.id}&id=${encodeURIComponent(id)}`));
+      const empty=(v:any)=>v===undefined||v===null||v===''||(Array.isArray(v)&&!v.some((l:any)=>String(l?.description||'').trim()||Number(l?.total)));
+      setValues(s=>s[key]!==id?s:{...s,...Object.fromEntries(Object.entries(draft).filter(([k,v])=>!empty(v)&&(empty(s[k])||(from!=='requisitions'&&['direction','currency'].includes(k)))))});
     }catch{ /* the person can still type the details */ }
   }
   // A job already says who the client is and which currency it is priced in.
@@ -157,8 +157,10 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     if(f.key==='projectId'&&def.fields.some(x=>x.key==='section')) set('section','');
     if(f.key==='projectId'&&isNew){ if(x) void fillFromJob(x); else setFilledClient(''); }
     if(!x||initial||reviewOnly) return;
-    if(def.id==='goodsReceipts'&&f.key==='purchaseOrderId') void fillFrom('purchaseOrders',x);
-    if(def.id==='payments'&&f.key==='apBillId') void fillFrom('apBills',x);
+    if(def.id==='goodsReceipts'&&f.key==='purchaseOrderId') void fillFrom('purchaseOrders',f.key,x);
+    if(def.id==='apBills'&&f.key==='purchaseOrderId') void fillFrom('purchaseOrders',f.key,x);
+    if(def.id==='purchaseOrders'&&f.key==='requisitionId') void fillFrom('requisitions',f.key,x);
+    if(def.id==='payments'&&f.key==='apBillId') void fillFrom('apBills',f.key,x);
   }
   function renderField(raw:Field){
     const f={...formField(def.id,raw)};

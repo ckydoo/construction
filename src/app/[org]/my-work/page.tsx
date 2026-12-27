@@ -85,8 +85,9 @@ function MyWork() {
   async function run(item: WorkItem, action: Action) {
     if (busy) return; setBusy(item.key);
     try {
-      await send(item, action.id);
+      const r: any = await send(item, action.id);
       toast.push({ title: `${action.label} · done`, description: `${item.number || item.singular} is now ${statusLabel(action.to).toLowerCase()}.`, tone: 'success' });
+      if (r?.warning) toast.push({ title: `Check ${item.number || 'this record'}`, description: r.warning, tone: 'warning' });
       refresh();
     } catch (err: any) {
       toast.push({ title: 'Could not complete that action', description: userMessage(err, 'Refresh My work and try again.'), tone: 'error' }); refetch();
@@ -94,13 +95,14 @@ function MyWork() {
   }
   async function approveBatch(b: SheetBatch) {
     if (busy) return; setBusy(b.key);
-    let done = 0, problem = '';
+    let done = 0, problem = ''; const uncosted: string[] = [];
     for (const item of b.items) {
-      try { await send(item, 'approve'); done++; } catch (err: any) { problem ||= userMessage(err, 'Open the rest and try again.'); }
+      try { const r: any = await send(item, 'approve'); done++; if (r?.warning) uncosted.push(item.number || item.title); } catch (err: any) { problem ||= userMessage(err, 'Open the rest and try again.'); }
     }
     toast.push(done === b.items.length
       ? { title: `${done} time sheet${done === 1 ? '' : 's'} approved`, tone: 'success' }
       : { title: `${done} of ${b.items.length} time sheets approved`, description: problem, tone: 'error' });
+    if (uncosted.length) toast.push({ title: 'Some hours have no labour cost', description: `${uncosted.join(', ')} ${uncosted.length === 1 ? 'adds' : 'add'} nothing to the job’s cost. Return ${uncosted.length === 1 ? 'it' : 'them'} to draft, enter the labour cost, then approve again.`, tone: 'warning' });
     setBatch(null); setBusy(''); refresh();
   }
   const toggle = (id: string) => setOpened(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });

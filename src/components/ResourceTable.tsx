@@ -11,7 +11,7 @@ import { columnChoices, columnLabel, firstColumnLabel, hasTotals, isLate, listCo
 import { emailState } from '@/lib/document-email';
 import ActionMenu, { type MenuAction } from './ActionMenu';
 import { AREA_ACTIONS } from './AreaTabs';
-import LinkedNext, { nextStep } from './LinkedNext';
+import { LinkedStep, nextSteps } from './LinkedNext';
 import { canRead, canCreate, canWrite, canDelete, canCapability } from '@/lib/catalog';
 import { resourceFullyEnabled, visibleRefTargets, visibleColumns, visibleFields } from '@/lib/module-visibility';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
@@ -180,7 +180,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
       return {prev};
     },
     onError:(e:any,_v,ctx:any)=>{ if(ctx?.prev)qc.setQueryData(listKey,ctx.prev); const fieldErrors=e.details && typeof e.details==='object' ? Object.values(e.details).filter((v):v is string=>typeof v==='string').join(' ') : ''; toast.push({tone:'error',title:'Could not create record',description:fieldErrors || userMessage(e, 'We couldn’t create that record. Please try again.')}); setServerErrors(e.details); },
-    onSuccess:(r:any)=>{ setFormOpen(false); setEditing(null); setServerErrors(undefined); toast.push({tone:'success',title:`${def.singular} created`,description:`${r.row.title} · ${r.row.number}`}); if(r.warning) toast.push({tone:'warning',title:'Check this bill',description:r.warning}); },
+    onSuccess:(r:any)=>{ setFormOpen(false); setEditing(null); setServerErrors(undefined); toast.push({tone:'success',title:`${def.singular} created`,description:`${r.row.title} · ${r.row.number}`}); if(r.warning) toast.push({tone:'warning',title:`Check this ${def.singular.toLowerCase().replace(/^supplier /,'')}`,description:r.warning}); },
     onSettled:invalidate });
   const updateMut=useMutation({ mutationFn:({id,values}:any)=>apiSend(orgApi(org,`records/${resource}/${id}`),'PATCH',values),
     onMutate:async({id,values}:any)=>{
@@ -200,7 +200,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
         setDetailRow((d:any)=>d?.id===r.row.id?r.row:d);
       }
       await qc.invalidateQueries({queryKey:['records',org,resource]});
-      if(!editing)toast.push({tone:'success',title:`${def.singular} updated`}); else {setFormOpen(false);setEditing(null);toast.push({tone:'success',title:'Changes saved'});} if(r?.warning) toast.push({tone:'warning',title:'Check this bill',description:r.warning}); setServerErrors(undefined);
+      if(!editing)toast.push({tone:'success',title:`${def.singular} updated`}); else {setFormOpen(false);setEditing(null);toast.push({tone:'success',title:'Changes saved'});} if(r?.warning) toast.push({tone:'warning',title:`Check this ${def.singular.toLowerCase().replace(/^supplier /,'')}`,description:r.warning}); setServerErrors(undefined);
     },
     onSettled:invalidate });
   const deleteMut=useMutation({ mutationFn:(id:string)=>apiSend(orgApi(org,`records/${resource}/${id}`),'DELETE'),
@@ -253,13 +253,13 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const changeStatus=(row:any,to:string)=>updateMut.mutate({id:row.id,values:{status:to,...(resource==='tasks'&&to==='COMPLETE'?{progress:100}:{})}});
   const rowMenu=(row:any):MenuAction[]=>{
     const current=String(row.status||def.statusOptions?.[0]||''), waiting=workflowRule(resource)?.pending.includes(current);
-    const next=canEdit?nextStep(resource,row,role,config):null;
+    const next=canEdit?nextSteps(resource,row,role,config):[];
     const steps:MenuAction[]=!canEdit||!def.statusOptions?[]:waiting
       ?allowedWorkflowActions(resource,current,role).map(a=>({label:a.label,onSelect:()=>changeStatus(row,a.to)}))
       :allowedStatusOptions(resource,current,def.statusOptions,row.direction).filter(x=>x!==current).map(x=>({label:statusLabel(x),onSelect:()=>changeStatus(row,x)}));
     return [
       {label:'Open',icon:'ArrowRight',onSelect:()=>openRow(row)},
-      ...(next?[{label:next.label,icon:next.icon,onSelect:()=>setNextRow(row)}]:[]),
+      ...next.map(n=>({label:n.label,icon:n.icon,onSelect:()=>setNextRow({row,next:n})})),
       ...(canEdit&&resource==='arInvoices'&&['ISSUED','OVERDUE','PARTIALLY_PAID'].includes(current)?[{label:'Record payment',icon:'Banknote',onSelect:()=>setReceiptFor(row)}]:[]),
       ...(canEdit&&['arInvoices','estimates'].includes(resource)&&emailState(resource,current)!=='no'?[{label:'Email to client',icon:'Send',onSelect:()=>{if(quoteStudio){router.push(`/${org}/quotes/${encodeURIComponent(row.id)}?send=1`);return;}setSendId(row.id);setDetailRow(row);}}]:[]),
       ...(canEdit?[{label:'Edit',icon:'Pencil',onSelect:()=>openEditRecord(row)}]:[]),
@@ -367,7 +367,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
       onEdit={()=>{if(detailRow){ const target=detailRow; setDetailRow(null); openEditRecord(target); }}} onDelete={()=>setConfirm({ids:[detailRow.id],label:detailRow.title})}/>}
     {resource==='payments'&&<ReceiptAllocationForm org={org} open={receiptOpen} onClose={()=>setReceiptOpen(false)}/>}
     {receiptFor&&<ReceiptAllocationForm org={org} open onClose={()=>setReceiptFor(null)} initialInvoice={receiptFor}/>}
-    {nextRow&&<LinkedNext key={nextRow.id} org={org} resource={resource} row={nextRow} role={role} config={config} refs={mergedRefs} onDone={()=>setNextRow(null)}/>}
+    {nextRow&&<LinkedStep key={`${nextRow.row.id}:${nextRow.next.target}`} org={org} resource={resource} row={nextRow.row} next={nextRow.next} refs={mergedRefs} onDone={()=>setNextRow(null)}/>}
     {convertRow&&<ConvertFlow org={org} resource={resource} row={convertRow} open={!!convertRow} onClose={()=>setConvertRow(null)}/>}
     <ConfirmDialog open={!!confirm} onClose={()=>setConfirm(null)} loading={bulkMut.isPending||deleteMut.isPending}
       title={`Delete ${confirm?.label||'record'}?`} description="If something else still uses it, it will be kept. Otherwise it leaves this list, and you can bring it back from Settings, under Data tools."

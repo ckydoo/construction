@@ -27,6 +27,33 @@ export function SentHistory({ org, resource, id }: { org: string; resource: stri
   </div>;
 }
 
+/** Sending needs a confirmed address, so the link is offered here, whatever was dismissed elsewhere. */
+function ConfirmEmail({ email, recheck }: { email: string; recheck: () => Promise<boolean> }) {
+  const [busy, setBusy] = useState<'' | 'link' | 'check'>(''), [note, setNote] = useState(''), [asked, setAsked] = useState(false);
+  async function link() {
+    setBusy('link'); setNote('');
+    try {
+      const r: any = await apiSend('/api/auth/resend-verification', 'POST', { email });
+      setAsked(!!r.available);
+      setNote(r.available ? `Open the link we sent to ${email}, then come back here. If it has not arrived, wait a minute and check your spam folder.` : 'We can’t send the link right now. You can still download the PDF and send it yourself.');
+    } catch (e: any) { setNote(userMessage(e, 'We couldn’t send the link. Please try again.')); }
+    finally { setBusy(''); }
+  }
+  async function check() {
+    setBusy('check');
+    try { if (!await recheck()) setNote(`${email} is not confirmed yet. Open the link in the email first.`); }
+    finally { setBusy(''); }
+  }
+  return <div role="alert" data-testid="confirm-email" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+    <p>Confirm your own email address, {email}, before sending to clients.</p>
+    {note && <p aria-live="polite" className="mt-1.5">{note}</p>}
+    <div className="mt-2.5 flex flex-wrap gap-2">
+      <Button size="sm" icon="Mail" loading={busy === 'link'} disabled={!!busy} onClick={link}>{asked ? 'Send it again' : 'Send me the link'}</Button>
+      {asked && <Button size="sm" loading={busy === 'check'} disabled={!!busy} onClick={check}>I have confirmed it</Button>}
+    </div>
+  </div>;
+}
+
 export default function SendDocument({ org, resource, row, open, onClose, onEdit }: {
   org: string; resource: 'estimates' | 'changeOrders' | 'arInvoices'; row: any; open: boolean; onClose: () => void; onEdit?: () => void;
 }) {
@@ -75,7 +102,7 @@ export default function SendDocument({ org, resource, row, open, onClose, onEdit
           {missing.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5">{missing.map(m => <li key={m}>{m}</li>)}</ul>}
           {missing.length > 0 && onEdit && <p className="mt-2"><Button size="sm" icon="Pencil" onClick={() => { onClose(); onEdit(); }}>Edit {kind}</Button></p>}</div>}
         {!data.available && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">Email is not available right now. You can still download the PDF and send it yourself.</p>}
-        {!data.confirmed && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">Confirm your own email address before sending to clients. <Link className="font-semibold underline" href={`/${org}/dashboard`}>Get the link on your dashboard</Link>.</p>}
+        {!data.confirmed && <ConfirmEmail email={data.copyTo} recheck={async () => !!(await refetch()).data?.confirmed}/>}
         {data.missingBankDetails && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">This invoice does not show your bank details, so your client will not know where to pay. <Link className="font-semibold underline" href={`/${org}/settings?tab=branding`}>Add them in Settings</Link>.</p>}
         <Field label="Client’s email address" fieldKey="to" required hint={data.to ? undefined : data.clientName ? `${data.clientName} has no email address saved.` : `This ${kind} has no client yet.`}>
           <input className="input" type="email" inputMode="email" autoComplete="off" value={form.to} onChange={set('to')} placeholder="client@example.com"/></Field>

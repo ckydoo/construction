@@ -13,6 +13,7 @@ import { unbilledWork } from './job-finance';
 import { loadJobFinance } from './job-finance-data';
 import { resourceFullyEnabled } from './module-visibility';
 import { money } from './format';
+import { billOutstanding } from './payables';
 
 export const CLOSURE_TYPES = ['COMPLETION', 'CANCELLATION', 'ADMINISTRATIVE'] as const;
 export type ClosureType = typeof CLOSURE_TYPES[number];
@@ -35,6 +36,7 @@ export type CloseoutSummary = {
     pendingChangeOrders: number;
     draftInvoices: number;
     outstandingInvoices: number;
+    unpaidSupplierBills: number;
     openPunchItems: number;
     openRfis: number;
   };
@@ -54,12 +56,14 @@ export async function projectCloseout(orgId: string, id: string, a: AuthCtx, sco
   if (!project) return null;
   const base = String(a.config?.currency?.base || a.org?.baseCurrency || 'USD').toUpperCase();
 
-  const [tasks, changeOrders, arInvoices, punchLists, rfis] = await Promise.all([
+  const [tasks, changeOrders, arInvoices, punchLists, rfis, apBills] = await Promise.all([
     rowsForScoped(a, scope, 'tasks', id),
     rowsForScoped(a, scope, 'changeOrders', id),
     rowsForScoped(a, scope, 'arInvoices', id),
     rowsForScoped(a, scope, 'punchLists', id),
     rowsForScoped(a, scope, 'rfis', id),
+    // Only people who can see supplier bills are told about them.
+    resourceFullyEnabled(a.config, 'apBills') && canRead(a.role, 'apBills') ? rowsForScoped(a, scope, 'apBills', id) : [],
   ]);
 
   const incompleteTasks = tasks.filter(t => !['COMPLETE', 'CANCELLED'].includes(up(t.status))).length;
@@ -69,6 +73,8 @@ export async function projectCloseout(orgId: string, id: string, a: AuthCtx, sco
   const outstanding = issued.filter(i => num(i.total) - num(i.amountPaid) > 0.004);
   const outstandingInvoiceTotal = outstanding.reduce((t, i) => t + num(i.total) - num(i.amountPaid), 0);
   const outstandingInvoiceCurrency = outstanding.length === 1 ? String(outstanding[0].currency || base).toUpperCase() : null;
+  const unpaidBills = apBills.map(b => ({ left: billOutstanding(b), currency: String(b.currency || base).toUpperCase() })).filter(b => b.left > 0.004);
+  const owedToSuppliers = Object.entries(unpaidBills.reduce<Record<string, number>>((t, b) => ({ ...t, [b.currency]: (t[b.currency] || 0) + b.left }), {})).map(([c, v]) => money(v, c)).join(' and ');
   const openPunchItems = punchLists.filter(p => up(p.status) !== 'CLOSED').length;
   const openRfis = rfis.filter(r => up(r.status) !== 'CLOSED').length;
   const progress = num(project.progress);
@@ -87,6 +93,7 @@ export async function projectCloseout(orgId: string, id: string, a: AuthCtx, sco
   if (pendingChangeOrders > 0) issues.push({ key: 'variations', label: 'Variations awaiting decision', detail: `${pendingChangeOrders} variation${pendingChangeOrders === 1 ? ' is' : 's are'} submitted or under review.` });
   if (draftInvoices > 0) issues.push({ key: 'drafts', label: 'Unissued invoices', detail: `${draftInvoices} draft invoice${draftInvoices === 1 ? '' : 's'} has never been issued.` });
   if (outstanding.length > 0) issues.push({ key: 'receivables', label: 'Invoices not fully paid', detail: `${outstanding.length} issued invoice${outstanding.length === 1 ? '' : 's'} still owed (${outstandingInvoiceTotal.toLocaleString('en-GB', { maximumFractionDigits: 2 })}${outstandingInvoiceCurrency ? ` ${outstandingInvoiceCurrency}` : ` ${base} (mixed currencies)`} across them).` });
+  if (unpaidBills.length > 0) issues.push({ key: 'payables', label: 'Supplier bills not paid', detail: `${owedToSuppliers} is still owed on ${unpaidBills.length} supplier bill${unpaidBills.length === 1 ? '' : 's'}.` });
   if (openPunchItems > 0) issues.push({ key: 'punch', label: 'Open snags', detail: `${openPunchItems} snag${openPunchItems === 1 ? '' : 's'} not closed out.` });
   if (openRfis > 0) issues.push({ key: 'rfis', label: 'Open site queries', detail: `${openRfis} site quer${openRfis === 1 ? 'y' : 'ies'} not closed.` });
   if (walletRemaining > 0.004) issues.push({ key: 'funding', label: 'Wallet funding outstanding', detail: `${walletRemaining.toLocaleString('en-GB', { maximumFractionDigits: 2 })} of client wallet funding has not been allocated.` });
@@ -97,7 +104,7 @@ export async function projectCloseout(orgId: string, id: string, a: AuthCtx, sco
     status: up(project.status),
     actualCompletion: String(project.actualCompletion || '') || null,
     issues,
-    counts: { incompleteTasks, pendingChangeOrders, draftInvoices, outstandingInvoices: outstanding.length, openPunchItems, openRfis },
+    counts: { incompleteTasks, pendingChangeOrders, draftInvoices, outstandingInvoices: outstanding.length, unpaidSupplierBills: unpaidBills.length, openPunchItems, openRfis },
     outstandingInvoiceTotal,
     outstandingInvoiceCurrency,
     walletFunded,

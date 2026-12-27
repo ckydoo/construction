@@ -14,7 +14,7 @@ import {
 import type { MatchGroup, OrphanDoc, ThreeWayResponse } from '@/lib/three-way-match';
 
 function flagTone(flag: string): string {
-  return /duplicate|billed before|unapproved|dispute|overbill|overpaid|missing manual/i.test(flag) ? 'red' : 'amber';
+  return /duplicate|billed before|billed for more|unapproved|dispute|overbill|overpaid|missing manual/i.test(flag) ? 'red' : 'amber';
 }
 
 export default function ThreeWayMatchPage() {
@@ -161,7 +161,7 @@ export default function ThreeWayMatchPage() {
               <td className="px-3 py-2.5"><Badge tone={g.stage === 3 ? 'green' : g.stage === 2 ? 'amber' : 'slate'}>{g.stage === 3 ? '3-way' : g.stage === 2 ? '2-way' : '1-way'}</Badge><p className="mt-1 text-xs muted">{g.receiptCount} delivery · {g.billCount} bill</p></td>
               <td className="px-3 py-2.5"><StatusPill status={g.poStatus}/><div className="mt-1"><Badge tone={g.tone}>{g.statusLabel}</Badge></div></td>
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(g.orderValue, true)}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{g.receivedQty !== null ? `${num(g.receivedQty)} / ${num(g.orderedQty)} qty` : `${g.receiptCount} note${g.receiptCount === 1 ? '' : 's'}`}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums">{g.fullLines !== null && (g.lineCount || 0) > 1 ? `${g.fullLines} of ${g.lineCount} lines in full` : g.receivedQty !== null ? `${num(g.receivedQty)} / ${num(g.orderedQty)} qty` : `${g.receiptCount} note${g.receiptCount === 1 ? '' : 's'}`}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(g.billedAmount, true)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(g.paidAmount, true)}</td>
               <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${g.priceVariance > 0 ? 'text-red-600 dark:text-red-300' : g.priceVariance < 0 ? 'text-amber-600 dark:text-amber-300' : ''}`}>{fmtSigned(g.priceVariance, true)}</td>

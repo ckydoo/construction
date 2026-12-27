@@ -18,6 +18,7 @@ import { taxDefault } from './tax-settings';
 import { listView, rowInView, viewFilter } from './list-views';
 import { refusalReason } from './save-refusal';
 import { duplicateBillWarning } from './duplicate-bill';
+import { labourCostWarning, withLabourCost } from './labour-cost-data';
 import { jobManagerRule, linkOwnStaffRecord } from './own-staff';
 
 export type Row = Record<string, any> & { id:string; number?:string; title?:string; status?:string; projectId?:string; createdAt:string; updatedAt:string };
@@ -293,7 +294,7 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
     input = { ...input, manager: null };
   }
   const lifecyclePrepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, input));
-  const prepared = lifecyclePrepared;
+  const prepared = await withLabourCost(orgId, def.id, lifecyclePrepared, null);
   const v = validate(def, withNetPay(def.id, withBillTotal(def.id, { ...prepared, ...financialTotalsPatch(def.id, prepared, normaliseLines(prepared.items)) })));
   const invariantErrors = { ...recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null }), ...impossibleEntries(def.id, v.clean) };
   const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean) : {};
@@ -321,7 +322,7 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
   if (error) dbError(error);
   await logActivity(orgId, userId, actor, 'CREATE', def.id, `Created ${def.singular.toLowerCase()} “${title}” (${number})`);
   const row = toRow(rec);
-  return { ok:true as const, row, warning: await duplicateBillWarning(orgId, def.id, row) };
+  return { ok:true as const, row, warning: labourCostWarning(def.id, row) || await duplicateBillWarning(orgId, def.id, row) };
 }
 
 export async function updateRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, input:Record<string,any>, opts?:{ expectedStatus?:string; expectedUpdatedAt?:string }) {
@@ -350,7 +351,7 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   // older records with no structured lines keep their stored amounts.
   const suppliedLines = normaliseLines(input.items);
   const derived = suppliedLines.length ? financialTotalsPatch(def.id, { ...prior, ...input }, suppliedLines) : {};
-  const prepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, { ...prior, ...input, ...derived }));
+  const prepared = await withLabourCost(orgId, def.id, applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, { ...prior, ...input, ...derived })), prior);
   const v = validate(def, withNetPay(def.id, withBillTotal(def.id, prepared), input));
   const invariantErrors = recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null }, existing.status);
   Object.assign(invariantErrors, impossibleEntries(def.id, v.clean, prior));
@@ -389,7 +390,7 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   if (!rec) return { ok:false as const, errors:{ _:'This record changed while you were editing. Refresh and try again.' }, status:409 as const };
   await logActivity(orgId, userId, actor, 'UPDATE', def.id, `Updated ${def.singular.toLowerCase()} “${title}” (${existing.number})`);
   const row = toRow(rec);
-  return { ok:true as const, row, warning: await duplicateBillWarning(orgId, def.id, row) };
+  return { ok:true as const, row, warning: labourCostWarning(def.id, row) || await duplicateBillWarning(orgId, def.id, row) };
 }
 
 /** The database refuses to delete invoices, receipts and approvals that others rely on. */
