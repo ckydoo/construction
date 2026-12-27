@@ -30,7 +30,7 @@ function Approval() {
         <header><p className="text-[15px] font-semibold text-ink-900 dark:text-white">{v.company}</p><h1 className="page-title mt-4 break-words">{v.name}</h1><p className="mt-1.5 text-[15px] muted">{[`Variation ${v.number}`, v.job].filter(Boolean).join(' · ')}</p></header>
         {(approved || declined) && <Card className="flex items-start gap-3 p-4" ><Icon name={approved ? 'CheckCircle2' : 'X'} size={20} className={approved ? 'mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400' : 'mt-0.5 shrink-0 muted'}/><div role="status"><p className="text-[15px] font-semibold text-ink-900 dark:text-white">{approved ? 'This variation is approved' : 'This variation was declined'}</p>
           <p className="mt-0.5 text-[14px] muted">{v.answeredBy ? `${v.answeredBy}, ${date(v.answeredAt)}. ` : ''}{v.company} has been told.</p></div></Card>}
-        <Card className="overflow-hidden"><table className="w-full text-[15px]"><thead className="sr-only"><tr><th>Extra work</th><th>Price</th></tr></thead><tbody className="divide-y divider">
+        <Card className="overflow-hidden"><table className="w-full text-[15px]"><thead className="sr-only"><tr><th>{v.amount < 0 ? 'Work taken out' : 'Extra work'}</th><th>Price</th></tr></thead><tbody className="divide-y divider">
           {v.lines.map((l, i) => <tr key={i}><td className="px-4 py-3 align-top"><span className="break-words font-medium">{l.description}</span><span className="block text-[13px] muted">{[l.qty !== 1 || l.unit ? `${l.qty} ${l.unit}`.trim() : '', l.detail].filter(Boolean).join(' · ')}</span></td><td className="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums">{money(l.total, v.currency)}</td></tr>)}</tbody>
           <tfoot><tr className="border-t divider text-[17px] font-semibold text-ink-900 dark:text-white"><td className="px-4 py-4">Total</td><td className="whitespace-nowrap px-4 py-4 text-right tabular-nums">{money(v.amount, v.currency)}</td></tr></tfoot></table></Card>
         <dl className="space-y-2 text-[15px]">{v.reason && <div className="flex gap-2"><dt className="muted">Reason</dt><dd>{v.reason}</dd></div>}<div className="flex gap-2"><dt className="muted">Extra time</dt><dd>{v.days ? `${v.days} ${v.days === 1 ? 'day' : 'days'}` : 'None'}</dd></div></dl>
@@ -42,7 +42,7 @@ function Approval() {
           <div className="grid gap-2 sm:grid-cols-2">{declining
             ? <><Button className="!h-11" onClick={() => setDeclining(false)}>Go back</Button><Button className="!h-11" variant="danger" loading={busy === 'DECLINED'} onClick={() => void answer('DECLINED')}>Decline variation</Button></>
             : <><Button className="!h-11 sm:order-2" variant="primary" loading={busy === 'APPROVED'} onClick={() => void answer('APPROVED')}>Approve {money(v.amount, v.currency)}</Button><Button className="!h-11" onClick={() => setDeclining(true)}>Decline</Button></>}</div>
-          <p className="text-[13px] muted">Approving adds this work and its price to your contract with {v.company}.</p></Card>}
+          <p className="text-[13px] muted">{v.amount < 0 ? `Approving takes this work and its price out of your contract with ${v.company}.` : `Approving adds this work and its price to your contract with ${v.company}.`}</p></Card>}
         {(v.phone || v.email) && <p className="text-[14px] muted">Questions? Contact {v.company}{v.phone ? ` on ${v.phone}` : ''}{v.phone && v.email ? ' or' : ''}{v.email ? ` at ${v.email}` : ''}.</p>}
       </>}
   </div></main>;

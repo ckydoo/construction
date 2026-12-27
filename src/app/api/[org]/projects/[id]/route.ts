@@ -2,7 +2,8 @@ import {computeJobProfitability} from '@/lib/profitability';
 import { budgetRows, orderedNotBilled, owedByClient, recordSummaries } from '@/lib/job-overview';
 import {payableSummary} from '@/lib/payables';
 import { normaliseLines } from '@/lib/financial';
-import { countedBudgets, jobFinance } from '@/lib/job-finance';
+import { isSubcontract, subcontractSummaries } from '@/lib/subcontracts';
+import { countedBudgets, jobFinance, pricedSource } from '@/lib/job-finance';
 import { taxDefault } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
@@ -99,6 +100,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const total = contract + (project.contractValue === undefined ? 0 : totals.variations);
   const today = new Date().toISOString().slice(0, 10), own = project.currency || cfg.base;
   const outside = isExternal(a.role);
+  const subs = !outside && grouped.apBills ? (grouped.contracts || []).filter(isSubcontract) : [];
+  const firms = subs.length && canRead(a.role, 'subcontractors') ? await rowsForScoped(a, scope, 'subcontractors') : [];
   const { payments: _receipts, ...onJob } = grouped;
   return NextResponse.json({
     records: recordSummaries(onJob, cfg, own, today),
@@ -110,7 +113,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       lines: budgetRows(grouped.budgets || [], cfg, own, job.costSource === 'budget lines', grouped.changeOrders || []),
     },
     markup: outside ? undefined : Number(source?.markup) || 0,
-    finance: outside ? null : jobFinance({ project, source: sourceResource === 'estimates' ? source : null, grouped, cfg, today, showCost: seesProfit(a.role) && ['none', 'transactions'].includes(job.costSource), taxRate: taxDefault(a.config.tax) }),
+    finance: outside ? null : jobFinance({ project, source: pricedSource(sourceResource, source), grouped, cfg, today, showCost: seesProfit(a.role) && ['none', 'transactions'].includes(job.costSource), taxRate: taxDefault(a.config.tax) }),
+    subcontracts: subcontractSummaries(subs, grouped.apBills || [], new Map(firms.map(f => [String(f.id), String(f.name || f.title || '')]))),
     supplierPayables:isExternal(a.role)?null:payableSummary(grouped.apBills||[],cfg),
     sourceDocument: source ? {title:source.name||source.title||source.number,number:source.number,resource:sourceResource,href:`/${encodeURIComponent(org)}/m/${sourceResource}?open=${encodeURIComponent(source.id)}`,items:normaliseLines(source.items).slice(0,100).map(line=>({description:line.description,unit:line.unit,qty:line.qty,unitPrice:line.unitPrice,total:line.total}))} : null,
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,

@@ -1,5 +1,5 @@
 import { round2 } from './round';
-import {recognisedBill} from './payables';
+import {billCost,recognisedBill} from './payables';
 import { countedBudgets } from './job-finance';
 /* Phase 2 job profitability cockpit — pure derivation helpers.
  *
@@ -197,7 +197,7 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
   const budgetLines = countedBudgets(budgets, changeOrders);
   const variationBudget = sumRows(budgetLines.filter(b => b.changeOrderId), 'originalBudget');
   const committedPos = statusSet(purchaseOrders, ['APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED']);
-  const postedBills = apBills.filter(recognisedBill);
+  const postedBills = apBills.filter(recognisedBill).map(b => ({ ...b, cost: billCost(b) }));
   const postedExpenses = statusSet(expenses, ['APPROVED', 'REIMBURSED']);
   // Approval is the check; POSTED is an optional later step, so a time sheet
   // counts once from approval onwards and drops out again if it is reopened.
@@ -229,7 +229,7 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
   const actualFromProject = inBase(p.costToDate, p);
   const actualFromLines = sumRows(budgetLines, 'actualToDate');
   const actualFromTransactions =
-    sumRows(postedBills, 'total') + sumRows(postedExpenses, 'amount') + sumRows(postedTimesheets, 'labourCost')
+    sumRows(postedBills, 'cost') + sumRows(postedExpenses, 'amount') + sumRows(postedTimesheets, 'labourCost')
     + sumRows(finishedRepairs, 'cost');
   const actualCost = actualFromProject || actualFromLines || actualFromTransactions;
   const costSource = actualFromProject ? 'project' as const
@@ -306,7 +306,7 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
   }
   if (costSource==='transactions' && actualFromTransactions > 0) {
     const labour = sumRows(postedTimesheets, 'labourCost');
-    const supplierBills = sumRows(postedBills, 'total');
+    const supplierBills = sumRows(postedBills, 'cost');
     const materialExpenses = sumRows(postedExpenses.filter(e => str(e.category).toLowerCase() === 'materials'), 'amount');
     const otherExpenses = sumRows(postedExpenses.filter(e => str(e.category).toLowerCase() !== 'materials'), 'amount');
     if (labour > 0) categoryTotals.set('Labour', labour);

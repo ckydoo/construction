@@ -39,10 +39,15 @@ export async function POST(req: Request, { params }: Ctx) {
   if (editing && !old) return fail('Variation not found', 404);
   if (old && !['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'REJECTED'].includes(String(old.status))) return fail('This variation is approved, so it can no longer be changed.', 409);
 
+  // Work taken out is typed as it was priced, and saved below zero.
+  const omit = body.omit === true, sign = omit ? -1 : 1;
   const markup = Math.min(1000, Math.max(0, Number(body.markup) || 0));
-  const costs = normaliseLines(body.items).filter(l => l.description.trim()).map(({ source: _place, ...l }) => ({ ...l, total: round2(l.qty * l.unitPrice) }));
-  const prices = sellingLines(costs, markup).map(({ buildUp: _own, ...l }) => l), amount = round2(prices.reduce((t, l) => t + l.total, 0));
-  if (!costs.length || !(amount > 0)) return fail('Add the extra work and what it costs.', 422, { errors: { items: 'Add the extra work and what it costs.' } });
+  const typed = normaliseLines(body.items).filter(l => l.description.trim()).map(({ source: _place, ...l }) => ({ ...l, unitPrice: Math.abs(l.unitPrice), total: round2(l.qty * Math.abs(l.unitPrice)) }));
+  const signed = <T extends { unitPrice: number; total: number }>(lines: T[]) => omit ? lines.map(l => ({ ...l, unitPrice: -l.unitPrice, total: -l.total, source: 'omit' })) : lines;
+  const costs = signed(typed);
+  const prices = signed(sellingLines(typed, markup)).map(({ buildUp: _own, ...l }) => l), amount = round2(prices.reduce((t, l) => t + l.total, 0));
+  if (!costs.length || !(amount * sign > 0)) return fail(omit ? 'Add the work taken out and its price.' : 'Add the extra work and what it costs.', 422, { errors: { items: omit ? 'Add the work taken out and its price.' : 'Add the extra work and what it costs.' } });
+  if (omit && -amount > job.finance.claim.contract) return fail('This takes out more than the whole contract is worth.', 422);
   const send = body.send === true, today = new Date().toISOString().slice(0, 10);
   const values = {
     name: String(body.name || '').trim(), projectId: id, clientId: job.project.clientId || '', currency: job.finance.currency, reason: body.reason || '', timeExtension: body.timeExtension ?? '',

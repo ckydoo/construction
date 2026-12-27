@@ -24,7 +24,7 @@ export default function VariationAnswer({ org, row }: { org: string; row: any })
     finally { await qc.invalidateQueries(); setBusy(''); }
   }
   return <section aria-label="Your answer" className={`space-y-3 ${box}`}>
-    <div><h3 className="text-[15px] font-semibold text-ink-900 dark:text-white">Do you approve this extra work?</h3><p className="mt-0.5 text-sm muted">Approving adds this work and {price} to your contract.</p></div>
+    <div><h3 className="text-[15px] font-semibold text-ink-900 dark:text-white">{row.amount < 0 ? 'Do you agree to take this work out?' : 'Do you approve this extra work?'}</h3><p className="mt-0.5 text-sm muted">{row.amount < 0 ? `Approving takes this work and ${money(-row.amount, row.currency || 'USD')} out of your contract.` : `Approving adds this work and ${price} to your contract.`}</p></div>
     {declining && <label className="block"><span className="label">What should change? (optional)</span><textarea className="input min-h-20 py-2" maxLength={1000} value={note} onChange={e => setNote(e.target.value)}/></label>}
     {problem && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{problem}</p>}
     <div className="flex flex-wrap gap-2">{declining

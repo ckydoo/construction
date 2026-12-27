@@ -35,6 +35,8 @@ export type ConversionRule = {
   build: (src: any, ctx: BuildCtx) => Record<string, any>;
   also?: ConversionAlso[];
   sourcePatch?: (src: any) => Record<string, any>;
+  /** Records this step does not suit. */
+  when?: (src: any) => boolean;
 };
 
 const amount = (v: any) => {
@@ -74,6 +76,12 @@ export function acceptedLines(s: any) {
   // its own amount, because a rounded rate would no longer multiply out to it.
   return lines.every(l => Math.abs(round2(l.qty * l.unitPrice) - l.total) < 0.005) ? lines
     : lines.map(l => ({ ...l, detail: [`${l.qty} ${l.unit || ''}`.trim(), l.detail].filter(Boolean).join(' · '), qty: 1, unit: 'sum', unitPrice: l.total }));
+}
+
+/** A won tender's lines, in their sections. Lines that no longer add up to the bid would change the contract sum. */
+export function tenderLines(s: any) {
+  const lines = normaliseLines(s.items).map(({ source: _place, buildUp: _cost, ...l }) => l), value = Number(s.bidValue) || 0;
+  return lines.length && Math.abs(lines.reduce((t, l) => t + l.total, 0) - value) < 0.01 ? lines : pricedLines([], 0, value, `As per tender ${s.tenderNo || s.number || ''}`.trim());
 }
 
 /** The job's first budget: the quotation's own cost lines, in the same sections. */
@@ -157,11 +165,12 @@ export const CONVERSION_RULES: ConversionRule[] = [
     build: (s) => ({
       name: titleOf(s),
       clientId: ref(s.clientId),
-      tenderNo: text(s.number),
       bidValue: amount(s.total),
-      closingDate: text(s.submittedDate),
       notes: text(s.scope),
       items: acceptedLines(s),
+      depositPct: Number(s.depositPct) || null,
+      retentionPct: Number(s.retentionPct) || null,
+      currency: text(s.currency) || 'USD',
       outcome: 'PENDING',
     }),
   },
@@ -208,6 +217,7 @@ export const CONVERSION_RULES: ConversionRule[] = [
       clientId: ref(s.clientId),
       contractFlavour: text(s.contractFlavour),
       contractValue: amount(s.bidValue),
+      currency: text(s.currency) || 'USD',
       scope: text(s.notes),
       status: 'PLANNING',
     }),
@@ -220,11 +230,14 @@ export const CONVERSION_RULES: ConversionRule[] = [
         kind: 'Prime contract',
         contractFlavour: text(s.contractFlavour),
         value: amount(s.bidValue),
-        items: pricedLines(s.items, 0, s.bidValue, `As per tender ${s.tenderNo || s.number || ''}`),
+        items: tenderLines(s),
+        retentionPct: Number(s.retentionPct) || null,
+        depositPct: Number(s.depositPct) || null,
+        defectsPeriod: s.defectsPeriod ?? null,
         status: 'DRAFT',
       }),
     }],
-    sourcePatch: () => ({ outcome: 'AWARDED' }),
+    sourcePatch: (s) => ({ outcome: 'AWARDED', ...Object.fromEntries(['depositPct', 'retentionPct', 'defectsPeriod'].filter(k => s[k] != null).map(k => [k, s[k]])) }),
   },
   {
     id: 'job-to-contract', from: 'projects', to: 'contracts',
@@ -247,6 +260,8 @@ export const CONVERSION_RULES: ConversionRule[] = [
     id: 'contract-to-certificate', from: 'contracts', to: 'paymentApps',
     label: 'Create payment certificate', icon: 'Receipt',
     hint: 'Starts certificate no. 1 for this contract, already linked to its job and client.',
+    // A certificate asks the client for money. A subcontractor's claim is recorded on the job.
+    when: (s) => !s.kind || s.kind === 'Prime contract',
     build: (s, c) => ({
       name: `Payment certificate 1 – ${titleOf(s)}`,
       projectId: ref(s.projectId),

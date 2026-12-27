@@ -25,6 +25,8 @@ import { userMessage } from '@/lib/user-message';
 import { withoutIds } from '@/lib/activity-text';
 import { jobInvoiceDraft } from '@/lib/job-invoice';
 import { ClaimsList, CostBySection, FinanceDrawers, FinanceFigures, VariationsList, type VariationTarget } from '@/components/JobFinances';
+import Subcontracts from '@/components/Subcontracts';
+import { extraDays } from '@/lib/extra-time-days';
 import type { JobFinance } from '@/lib/job-finance';
 import { localDay } from '@/lib/quote-studio';
 
@@ -113,7 +115,7 @@ function ProjectPage(){
     ...(on('clients')?[['Client',p.clientName||'—']] as [string,any][]:[]),
     ...(on('employees')?[['Job manager',managerName||'—']] as [string,any][]:[]),
     ['Location',p.location],['Type of job',p.type],['Contract form',p.contractFlavour],['Job reference',p.code],
-    ['Start date',p.startDate&&date(p.startDate)],['Planned completion',p.endDate&&date(p.endDate)],['Currency',recordCur===cur?cur:`${recordCur}, shown in ${cur}`],
+    ['Start date',p.startDate&&date(p.startDate)],['Planned completion',p.endDate&&`${date(p.endDate)}${extraDays(p)>0?`, with ${extraDays(p)} extra ${extraDays(p)===1?'day':'days'} approved`:''}`],['Currency',recordCur===cur?cur:`${recordCur}, shown in ${cur}`],
   ];
   const canInvoice=on('arInvoices')&&canWrite(role,'arInvoices')&&!closed;
   const canStart=canEdit&&notStarted;
@@ -222,6 +224,7 @@ function ProjectPage(){
       </section>}
       {on('budgets')&&!closed&&!(g.budgets||[]).length&&!(Number(p.budget)>0)&&<JobBudgetReview key={id} org={org} project={p} meta={meta} budgets={g.budgets||[]} onSaved={()=>refetch()}/>}
       {finance&&on('arInvoices')&&<ClaimsList org={org} projectId={id} finance={finance} today={today} canWriteTo={r=>on(r)&&canWrite(role,r)&&!closed}/>}
+      {finance&&<Subcontracts org={org} projectId={id} rows={data?.subcontracts||[]} currency={finance.currency} sections={finance.work.filter(w=>w.price>0).map(w=>w.name)} closed={closed} canBill={on('apBills')&&canWrite(role,'apBills')}/>}
       {finance&&on('changeOrders')&&<VariationsList org={org} projectId={id} finance={finance} rows={g.changeOrders||[]} canEdit={canVary} onEdit={row=>setVariation({row})} onEmail={setEmailing}/>}
       {group('Records for this job',FINANCE_RECORDS)}
       {showWallet&&<Card><CardHead title="Client wallet" subtitle="Money the client paid in advance and set aside for this job" action={data?.wallet?.href&&<Link href={`/${org}${data.wallet.href}`} className="btn-outline btn-sm">Open wallet</Link>}/>
