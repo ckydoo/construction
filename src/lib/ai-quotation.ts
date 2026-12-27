@@ -1,3 +1,4 @@
+import {round2} from './round';
 import { canCapability, canRead, canWrite } from './catalog';
 import { resourceFullyEnabled } from './module-visibility';
 import { blankQuoteDraft, type QuoteDraft } from './quote-studio';
@@ -31,7 +32,7 @@ export function prepareAIDraft(suggestion: AISuggestion, rates: AIRate[], curren
     if (rate) warnings.push(`${item.description}: priced from your saved rate “${rate.description}”. Confirm the rate and unit suit the work.`);
     if (item.qty===null) unmeasured.push(index);
     const qty=item.qty??1, unitPrice=rate?.unitPrice??0;
-    return {description:item.description, detail:'', unit:rate?.unit||item.unit, qty, unitPrice, total:Math.round(qty*unitPrice*100)/100, category:'materials' as const};
+    return {description:item.description, detail:'', unit:rate?.unit||item.unit, qty, unitPrice, total:round2(qty*unitPrice), category:'materials' as const};
   });
   return {draft:{...blankQuoteDraft(),name:suggestion.name,currency,status:'DRAFT',markup:0,scope:suggestion.scope,items},warnings,unmeasured};
 }

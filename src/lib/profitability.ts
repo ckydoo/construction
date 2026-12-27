@@ -1,3 +1,4 @@
+import { round2 } from './round';
 import {recognisedBill} from './payables';
 import { countedBudgets } from './job-finance';
 /* Phase 2 job profitability cockpit — pure derivation helpers.
@@ -149,7 +150,6 @@ export type ProfitabilityInput = {
 const str = (v: unknown) => String(v || '');
 const num = (v: unknown) => { const n = Number(v || 0); return isFinite(n) ? n : 0; };
 const clampPct = (v: unknown) => Math.min(100, Math.max(0, num(v)));
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const statusSet = (rows: any[], allowed: string[]) => rows.filter(r => allowed.includes(str(r.status).toUpperCase()));
 
 export function computeJobProfitability(input: ProfitabilityInput): ProfitabilityJob {

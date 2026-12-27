@@ -7,7 +7,9 @@ import fontkit from '@pdf-lib/fontkit';
 import type { AuthCtx } from '@/lib/auth';
 import { readGuard, capabilityGuard } from '@/lib/guard';
 import { normaliseCompanyProfile } from '@/lib/company';
-import { loadDocument, type DocumentModel } from '@/lib/document-model';
+import { normaliseLines } from '@/lib/financial';
+import { isPerPerson, payslipModel } from '@/lib/payslip';
+import { loadDocument, withSymbol, type DocumentModel } from '@/lib/document-model';
 import { layoutDocument, PAGE, type Mark } from '@/lib/document-layout';
 
 export type BuiltDocument = {
@@ -60,11 +62,18 @@ export async function documentPages(doc: DocumentModel): Promise<Mark[][]> { ret
 const colour = (hex: string) => rgb(parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255);
 
 /** Builds the PDF a person may see. Used by the download and by emailing it, so both are always the same document. */
-export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string): Promise<{ error: NextResponse } | { error?: undefined; document: BuiltDocument }> {
+export async function buildDocumentPdf(a: AuthCtx, resource: string, id: string, person?: number): Promise<{ error: NextResponse } | { error?: undefined; document: BuiltDocument }> {
   const g = readGuard(a.config, a.role, resource) || capabilityGuard(a.role, 'exports'); if (g) return { error: g };
-  const { doc, problem } = await loadDocument(a, resource, id);
-  if (!doc) return { error: NextResponse.json({ error: problem.error, ...(problem.errors ? { errors: problem.errors } : {}) }, { status: problem.status }) };
+  const loaded = await loadDocument(a, resource, id);
+  if (loaded.problem) return { error: NextResponse.json({ error: loaded.problem.error, ...(loaded.problem.errors ? { errors: loaded.problem.errors } : {}) }, { status: loaded.problem.status }) };
+  let doc = loaded.doc;
 
+  if (person !== undefined) {
+    const lines = resource === 'payRuns' ? normaliseLines(doc.row.items) : [];
+    if (!isPerPerson(lines) || !lines[person]) return { error: NextResponse.json({ error: 'This payslip was not found.' }, { status: 404 }) };
+    const symbol = doc.symbol;
+    doc = payslipModel(doc, lines[person], person, v => withSymbol(symbol, v));
+  }
   const { pdf, fonts, logo, pages } = await draw(doc);
   pdf.setTitle(`${doc.company.displayName} ${doc.shortTitle} ${doc.number}`);
   pdf.setAuthor(doc.company.displayName); pdf.setCreator(doc.company.displayName); pdf.setSubject(`${doc.shortTitle} ${doc.number}`);

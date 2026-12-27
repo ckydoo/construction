@@ -25,14 +25,14 @@ const match = (po: any, receipts: any[], bills: any[]) => buildThreeWayMatch({ o
 const short = [{ items: [line('bricks ', 30, 0)] }], TOO_MUCH = 'Billed for more than was delivered';
 for (const bill of [{ total: 3800 }, { total: 3800, items: [line('Bricks', 40, 95)] }]) {
   const g = match(order, short, [bill]);
-  assert.equal(g.billedNotReceived, 950); assert.equal(g.status, 'BLOCKED'); assert.ok(g.flags.includes(TOO_MUCH)); assert.ok(!g.flags.includes('Line quantities not captured')); assert.match(g.recommendation, /950\.00 USD/);
+  assert.equal(g.billedNotReceived, 950); assert.equal(g.status, 'BLOCKED'); assert.ok(g.flags.includes(TOO_MUCH)); assert.ok(!g.flags.includes('Quantities are missing')); assert.match(g.recommendation, /950\.00 USD/);
 }
 assert.ok(!match(order, short, [{ total: 2850, items: [line('Bricks', 30, 95)] }]).flags.includes(TOO_MUCH), 'billed for what came');
 assert.ok(!match(order, short, [{ total: 2850 }]).flags.includes(TOO_MUCH));
 assert.equal(match(order, [{ items: [line('Bricks', 30, 0)] }, { items: [line('Bricks', 10, 0)] }], [{ total: 3800 }]).status, 'MATCHED');
 assert.ok(!match(order, [{ items: [line('Bricks', 40, 0)] }], [{ total: 4200 }]).flags.includes(TOO_MUCH), 'a higher price is a price difference');
-assert.ok(match(order, [{ items: [line('Sand', 3, 0)] }], [{ total: 3800 }]).flags.includes('Line quantities not captured'));
-assert.ok(match(order, [{ status: 'DISPUTED', items: [line('Bricks', 40, 0)] }], [{ total: 3800 }]).flags.includes('Billed before goods receipt'), 'a refused delivery does not count');
+assert.ok(match(order, [{ items: [line('Sand', 3, 0)] }], [{ total: 3800 }]).flags.includes('Quantities are missing'));
+assert.ok(match(order, [{ status: 'DISPUTED', items: [line('Bricks', 40, 0)] }], [{ total: 3800 }]).flags.includes('Billed before delivery'), 'a refused delivery does not count');
 const vat = match({ ...order, amount: 4370, vatPct: 15 }, short, [{ total: 4370 }]); assert.equal(vat.billedNotReceived, 1092.5);
 
 /* 3. Labour cost. */

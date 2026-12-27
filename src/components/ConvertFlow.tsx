@@ -64,10 +64,10 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
     mutationFn: (to: string) => {setActionError('');return apiSend(url, 'POST', { to });},
     onSuccess: (r: any) => {
       qc.invalidateQueries();
-      if(r.sourceUpdateFailed){setBusy(null);setPartialHref(r.href||'');setActionError('The new record was created, but the source status could not be updated. Do not repeat the conversion. Open the created record and review the source status.');return;}
+      if(r.sourceUpdateFailed){setBusy(null);setPartialHref(r.href||'');setActionError('The new record was created, but the one it came from could not be updated. Do not create it again. Open the new record, then check the first one.');return;}
       toast.push({
-        tone: r.sourceUpdateFailed?'error':'success', title: r.sourceUpdateFailed?'Record created; source needs attention':'Next record created',
-        description: r.sourceUpdateFailed?'The new record exists, but the source status was not updated. Do not repeat this conversion; review the source record.':`${r.rows?.length || 1} linked record${r.rows?.length === 1 ? '' : 's'} created: ${(r.rows || []).map((x: any) => x.number).join(' + ')}`,
+        tone: r.sourceUpdateFailed?'error':'success', title: r.sourceUpdateFailed?'New record created, but check the first one':'Next record created',
+        description: r.sourceUpdateFailed?'The new record exists, but the one it came from was not updated. Do not create it again.':`${r.rows?.length || 1} linked record${r.rows?.length === 1 ? '' : 's'} created: ${(r.rows || []).map((x: any) => x.number).join(' + ')}`,
       });
       setBusy(null);
       onClose();
@@ -105,8 +105,8 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
       {error&&<p role="alert" className="caption">Could not load next steps. <button type="button" className="underline" onClick={()=>refetch()}>Try again</button></p>}
       <section>
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">Your enabled workflow</h3>
-          <Badge tone="slate">{error?'Unavailable':!data?'Loading…':`${data.chain.length} stages`}</Badge>
+          <h3 className="text-sm font-semibold">Where this stands</h3>
+          <Badge tone="slate">{error?'Unavailable':!data?'Loading…':`${data.chain.length} steps`}</Badge>
         </div>
         {error ? null : isLoading || !data ? <Skeleton className="h-20" /> : <>
           <div className="flex gap-1.5 overflow-x-auto pb-2">
@@ -116,7 +116,7 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
                 {s.state === 'done' ? <Lucide.Check size={13} /> : s.state === 'current' ? <Lucide.CircleDot size={13} /> : s.optional ? <span className="text-xs">optional</span> : null}
               </div>
               <p className="mt-1 text-xs font-semibold leading-tight">{s.short}</p>
-              <p className="mt-0.5 truncate text-xs opacity-75">{s.record?.number || (s.state === 'done' ? 'Created' : 'No linked record')}</p>
+              <p className="mt-0.5 truncate text-xs opacity-75">{s.record?.number || (s.state === 'done' ? 'Created' : 'Not yet')}</p>
             </div>)}
           </div>
           <div className="mt-1 flex flex-wrap gap-1.5">
@@ -148,13 +148,15 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
         </Card>
       </section>}
 
+      {resource === 'arInvoices' && (row?.status || 'DRAFT') === 'DRAFT' && <p className="caption">You can record a payment once this invoice is sent. Email it, or choose “Mark as sent” on the invoice.</p>}
+
       <section>
         <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Next step</h3>
           <Badge tone="blue">{error?'Unavailable':!data?'Loading…':`${data.options.filter(o=>!o.existing&&!o.blockedReason&&!o.awardIssues?.length).length} available`}</Badge>
         </div>
         {error ? null : isLoading || !data ? <div className="space-y-2"><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
-          : !data.options.length ? <Card className="p-4"><p className="caption">No next-step conversions are available for your enabled modules and access. Only modules available in this workspace are shown.</p></Card>
+          : !data.options.length ? <Card className="p-4"><p className="caption">There is nothing to create from this record now.</p></Card>
             : <div className="space-y-3">{data.options.map(o => <Card key={o.id} className="p-3.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="flex min-w-0 items-start gap-2.5">

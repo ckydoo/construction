@@ -163,7 +163,7 @@ export const RESOURCES: ResourceDef[] = [
     ['number','name','projectId','vendorId','amount','deliveryDate','status'],{projectScoped:true,statusOptions:PO_STATUSES,amountKey:'amount',dateKey:'orderDate'}),
 
   d('goodsReceipts','Delivery notes','Delivery note','procurement','Materials & suppliers','PackageCheck','GRN','name',
-    'Delivery receipts and three-way match evidence.',
+    'What arrived, and proof for checking the supplier’s bill.',
     [T('name','Delivery description',{required:true}),PRJ(),R('purchaseOrderId','Order to supplier','purchaseOrders'),R('vendorId','Supplier','vendors'),D('receivedDate','Received date'),T('deliveryNote','Delivery note no.'),IT('items','Work & materials'),A('discrepancies','Discrepancies'),R('receivedBy','Received by','employees'),STS(['DRAFT','RECEIVED','PARTIAL','DISPUTED','ACCEPTED'],'RECEIVED')],
     ['number','name','purchaseOrderId','vendorId','receivedDate','status'],{projectScoped:true,statusOptions:['DRAFT','RECEIVED','PARTIAL','DISPUTED','ACCEPTED'],dateKey:'receivedDate'}),
 
@@ -214,8 +214,8 @@ export const RESOURCES: ResourceDef[] = [
     ['number','name','employeeId','leaveType','startDate','days','status'],{statusOptions:['PENDING','APPROVED','REJECTED','CANCELLED'],dateKey:'startDate'}),
 
   d('payRuns','Payroll & payslips','Payroll period','payroll','Staff & wages','Wallet','PAY','name',
-    'Monthly payroll inputs, statutory deductions and net pay.',
-    [T('name','Payroll period',{required:true}),D('periodStart','Period start'),D('periodEnd','Period end'),N('headcount','Employees paid'),C('grossPay','Gross pay'),C('deductions','Deductions (PAYE/NSSA)'),C('netPay','Net pay'),S('currency','Currency',CURRENCIES,{defaultValue:'USD'}),D('paymentDate','Payment date'),R('preparedBy','Prepared by','employees'),IT('items','Work & materials'),STS(['DRAFT','PROCESSING','APPROVED','PAID','CLOSED'],'DRAFT')],
+    'What each person is paid, their deductions and take-home pay.',
+    [T('name','Payroll period',{required:true}),D('periodStart','Period start'),D('periodEnd','Period end'),N('headcount','People paid'),C('grossPay','Gross pay'),C('deductions','Deductions (PAYE/NSSA)',{hint:'Myla does not work these out. Type in the figures from your own tables.'}),C('netPay','Take-home pay'),S('currency','Currency',CURRENCIES,{defaultValue:'USD'}),D('paymentDate','Payment date'),R('preparedBy','Prepared by','employees'),IT('items','Pay for each person'),STS(['DRAFT','PROCESSING','APPROVED','PAID','CLOSED'],'DRAFT')],
     ['number','name','periodStart','headcount','grossPay','netPay','status'],{statusOptions:['DRAFT','PROCESSING','APPROVED','PAID','CLOSED'],amountKey:'grossPay',dateKey:'periodStart'}),
 
   d('expenses','Expense claims','Expense claim','payroll','Staff & wages','Receipt','EXP','name',

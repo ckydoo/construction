@@ -35,7 +35,7 @@ const SPECIAL = [
   { id:'my-work', label:'My work', group:'Overview', icon:'Inbox', href:'/my-work', module:'dashboard', teamOnly:true },
   { id:'ai-assistant', label:'Myla Assistant', group:'Overview', icon:'Sparkles', href:'/ai-assistant' },
   { id:'library', label:'Document library', group:'Jobs & sites', icon:'FolderOpen', href:'/library', module:'documents', resource:'documents' },
-  { id:'three-way-match', label:'Three-way match', group:'Materials & suppliers', icon:'ClipboardCheck', href:'/three-way-match', module:'procurement', alsoModule:'finance', resource:'purchaseOrders', teamOnly:true },
+  { id:'three-way-match', label:'Bill checking', group:'Materials & suppliers', icon:'ClipboardCheck', href:'/three-way-match', module:'procurement', alsoModule:'finance', resource:'purchaseOrders', teamOnly:true },
   { id:'wallets', label:'Client wallets', group:'Money & invoices', icon:'CreditCard', href:'/wallets', module:'wallets', cap:'wallet.read' },
   { id:'reports', label:'Reports', group:'Reports & extras', icon:'BarChart3', href:'/reports', module:'reports' },
   { id:'profitability', label:'Job profitability', group:'Reports & extras', icon:'Gauge', href:'/profitability', module:'reports', resource:'projects', profitOnly:true },
@@ -118,7 +118,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
   const phone=phoneBar(menu.main);
   const team=!!meta&&!isExternal(meta.role);
   const { data:work } = useQuery<any>({ queryKey:['work-items',orgSlug], queryFn:()=>apiGet(orgApi(orgSlug,'work-items')), staleTime:30_000, enabled:team&&meta?.billing?.access!==false&&menu.main.some(a=>a.id==='my-work') });
-  const waiting=Number(work?.summary?.actionable||0)+Number(work?.summary?.lateInvoices||0);
+  const waiting=Number(work?.summary?.actionable||0)+Number(work?.summary?.lateInvoices||0)+Number(work?.summary?.draftInvoices||0);
   const creatable=QUICK_CREATE.filter(id=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},id)&&canCreate(meta?.role||'VIEWER',id)&&new Set(navGroupsFor(meta?.role||'VIEWER')).has(resourceNavGroup(id)||'')).flatMap(id=>meta?.resources.find(x=>x.id===id)||[]);
   const { data:search } = useQuery<any>({ queryKey:['search',orgSlug,pq], queryFn:()=>apiGet(orgApi(orgSlug,`search?q=${encodeURIComponent(pq)}`)), enabled:palette&&pq.trim().length>=2 });
   const searchResults=((search?.results||[]) as any[]).filter(r=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},r.resource)&&hrefVisible(r.href,meta?.config||{modules:[],resources:[]}));

@@ -96,6 +96,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const contract = toBase(project.contractValue || project.budget || 0, originalCurrency, cfg);
   // Use the exact same approved-budget/transaction policy as Reports.
   const job = computeJobProfitability({org,project,cfg,budgets:grouped.budgets||[],changeOrders:grouped.changeOrders||[],apBills:grouped.apBills||[],expenses:grouped.expenses||[],timesheets:grouped.timesheets||[],workOrders:grouped.workOrders||[]});
+  const total = contract + (project.contractValue === undefined ? 0 : totals.variations);
   const today = new Date().toISOString().slice(0, 10), own = project.currency || cfg.base;
   const outside = isExternal(a.role);
   const { payments: _receipts, ...onJob } = grouped;
@@ -115,7 +116,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,
     display: {
       currency: cfg.base, originalCurrency,
-      contractValue: contract, ...(isExternal(a.role) ? {} : { costToDate: job.actualCost, costNotIncluded: job.costNotIncluded, ...(seesProfit(a.role) ? { margin: contract - job.actualCost } : {}) }),
+      contractValue: total, ...(isExternal(a.role) ? {} : { costToDate: job.actualCost, costNotIncluded: job.costNotIncluded, ...(seesProfit(a.role) ? { margin: total - job.actualCost } : {}) }),
     },
     wallet: walletsOn ? {
       clientId: walletClientId, clientName: clientRec?.name || clientRec?.title || null,

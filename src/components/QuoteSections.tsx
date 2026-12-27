@@ -6,7 +6,7 @@ import { Button, Card, ConfirmDialog, Icon } from './ui';
 import ActionMenu from './ActionMenu';
 import QuoteLineRows from './QuoteLineRows';
 import type { QuoteLine } from '@/lib/quote-studio';
-import { groupSections, round2, sellingRate } from '@/lib/quote-pricing';
+import { groupSections, round2, sectionTitle, sellingRate } from '@/lib/quote-pricing';
 import { addLine, addSection, moveSection, removeSection, renameSection, sectionNameProblem } from '@/lib/quote-lines';
 import { money } from '@/lib/format';
 
@@ -34,7 +34,7 @@ export default function QuoteSections({ org, lines, onChange, markup, currency, 
 
   const priceOf = (g: typeof groups[number]) => round2(g.rows.reduce((t, r) => t + round2(r.line.qty * sellingRate(r.line, markup)), 0));
   const missingIn = (g: typeof groups[number]) => g.rows.filter(r => unpriced(r.line)).length;
-  const title = (name: string) => name || (groups.length > 1 ? 'Other work' : 'Work');
+  const title = (name: string) => sectionTitle(name, groups);
   const toggle = (name: string) => setOpen(s => { const next = new Set(s); next.has(name) ? next.delete(name) : next.add(name); return next; });
 
   const saveName = () => {

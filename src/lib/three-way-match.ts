@@ -5,6 +5,7 @@
  * Money is reported in the workspace base currency using manual Settings rates;
  * saved records, PDFs and CSV exports keep their original currency.
  */
+import { round2 } from './round';
 import { toBase, hasRate, type CurrencyConfig } from './currency';
 import { normaliseLines, type DocLine } from './financial';
 import { lineName } from './linked-draft';
@@ -139,7 +140,6 @@ export type ThreeWayInput = {
 
 const str = (v: unknown) => String(v || '');
 const num = (v: unknown) => { const n = Number(v || 0); return isFinite(n) ? n : 0; };
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const upper = (v: unknown) => str(v).toUpperCase();
 const titleOf = (row: any, fallback: string) => str(row?.name || row?.title || row?.number || fallback);
 
@@ -219,7 +219,7 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
   const receiptsByPo = groupBy(goodsReceipts, 'purchaseOrderId');
   const billsByPo = groupBy(apBills, 'purchaseOrderId');
 
-  // Duplicate supplier invoice numbers are a payment-blocking exception.
+  // Supplier invoice entered twices are a payment-blocking exception.
   // Fall back to the linked PO supplier when a bill has no vendorId.
   const vendorKeyOf = (bill: any) => str(bill.vendorId)
     || str(poById.get(str(bill.purchaseOrderId))?.vendorId) || 'none';
@@ -300,36 +300,36 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
     const flags: string[] = [];
     const add = (flag: string) => { if (!flags.includes(flag)) flags.push(flag); };
     const hasDuplicate = bills.some(b => str(b.vendorInvoiceNo).trim() && duplicateKeys.has(invoiceKeyOf(b)));
-    if (hasDuplicate) add('Duplicate supplier invoice number');
+    if (hasDuplicate) add('Supplier invoice entered twice');
     if (bills.some(b => !str(b.vendorInvoiceNo).trim())) add('Supplier invoice number missing');
-    if (postedBills.length && !acceptedReceipts.length) add('Billed before goods receipt');
-    if (!receipts.length && (postedBills.length || ['APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(upper(po.status)))) add('No goods receipt linked');
+    if (postedBills.length && !acceptedReceipts.length) add('Billed before delivery');
+    if (!receipts.length && (postedBills.length || ['APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(upper(po.status)))) add('No delivery note linked');
     if (!postedBills.length && (acceptedReceipts.length || ['RECEIVED', 'PARTIALLY_RECEIVED'].includes(upper(po.status)))) add('No supplier bill linked');
-    if (postedBills.length && ['DRAFT', 'PENDING_APPROVAL'].includes(upper(po.status))) add('Unapproved purchase order billed');
+    if (postedBills.length && ['DRAFT', 'PENDING_APPROVAL'].includes(upper(po.status))) add('Billed on an order nobody approved');
     if (draftBills.length) add('Draft supplier bill linked');
     if (billedTooSoon) add('Billed for more than was delivered');
-    if (disputedReceipts.length) add('Delivery dispute recorded');
-    if (partialReceipts.length) add('Partial delivery recorded');
+    if (disputedReceipts.length) add('Problem noted on the delivery');
+    if (partialReceipts.length) add('Only part was delivered');
     if (overdueBills.length) add('Overdue supplier bill');
     if (postedBills.length && orderValue > 0 && Math.abs(priceVariance) > tolerance) {
-      add('Price variance over tolerance');
-      add(priceVariance > 0 ? 'Overbilled against purchase order' : 'Underbilled against purchase order');
+      add('Bill and order prices differ');
+      add(priceVariance > 0 ? 'Billed more than the order' : 'Billed less than the order');
     }
-    if (postedBills.length && !orderValue) add('No purchase order value to match');
-    if (paidAmount > billedAmount + tolerance) add('Overpaid supplier bill');
-    if (match ? match.differs : quantityVariance !== null && Math.abs(quantityVariance) > quantityTolerance) add('Quantity variance');
-    if ((orderedQty === null || receivedQty === null) && (postedBills.length || acceptedReceipts.length)) add('Line quantities not captured');
-    if ([...billCurrencies].some(c => c !== poCurrency)) add('Bill currency differs from purchase order');
-    if (localMissing.size) add('Missing manual FX rate');
+    if (postedBills.length && !orderValue) add('The order has no value');
+    if (paidAmount > billedAmount + tolerance) add('Supplier paid too much');
+    if (match ? match.differs : quantityVariance !== null && Math.abs(quantityVariance) > quantityTolerance) add('Quantities differ');
+    if ((orderedQty === null || receivedQty === null) && (postedBills.length || acceptedReceipts.length)) add('Quantities are missing');
+    if ([...billCurrencies].some(c => c !== poCurrency)) add('Bill and order use different currencies');
+    if (localMissing.size) add('Exchange rate missing');
 
     const blocking = [
       'Billed for more than was delivered',
-      'Duplicate supplier invoice number', 'Billed before goods receipt',
-      'Unapproved purchase order billed', 'Delivery dispute recorded',
-      'Overpaid supplier bill', 'Missing manual FX rate',
+      'Supplier invoice entered twice', 'Billed before delivery',
+      'Billed on an order nobody approved', 'Problem noted on the delivery',
+      'Supplier paid too much', 'Exchange rate missing',
     ];
     const awaitingFlags = [
-      'No goods receipt linked', 'No supplier bill linked', 'Line quantities not captured',
+      'No delivery note linked', 'No supplier bill linked', 'Quantities are missing',
     ];
     const noLinkedDocs = !receipts.length && !bills.length;
     const onlyAwaitingFlags = flags.length > 0 && flags.every(f => awaitingFlags.includes(f));
@@ -341,29 +341,29 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
     const tone: MatchTone = status === 'BLOCKED' ? 'red'
       : status === 'REVIEW' ? 'amber'
         : status === 'AWAITING' ? 'slate' : 'green';
-    const statusLabel = status === 'BLOCKED' ? 'Blocked'
-      : status === 'REVIEW' ? 'Review'
-        : status === 'AWAITING' ? 'Awaiting documents' : 'Matched';
+    const statusLabel = status === 'BLOCKED' ? 'Do not pay yet'
+      : status === 'REVIEW' ? 'Check'
+        : status === 'AWAITING' ? 'Waiting for papers' : 'Agrees';
 
-    const recommendation = hasDuplicate ? 'Hold payment: possible duplicate supplier invoice.'
-      : flags.includes('Billed before goods receipt') ? 'Hold payment until an accepted goods receipt is linked.'
-        : flags.includes('Unapproved purchase order billed') ? 'Do not pay: approve the purchase order first.'
+    const recommendation = hasDuplicate ? 'Hold payment: this supplier invoice may be entered twice.'
+      : flags.includes('Billed before delivery') ? 'Hold payment until the delivery note is linked.'
+        : flags.includes('Billed on an order nobody approved') ? 'Do not pay: approve the order first.'
           : billedTooSoon ? `Hold payment: ${round2(billedNotReceived).toLocaleString('en-GB', { minimumFractionDigits: 2 })} ${cfg.base} is billed for goods that have not arrived. Ask the supplier to deliver the rest or correct the bill.`
-          : flags.includes('Delivery dispute recorded') ? 'Resolve the delivery discrepancy before payment.'
-            : flags.includes('Overbilled against purchase order') ? 'Request a corrected invoice or credit note from the supplier.'
-              : flags.includes('Price variance over tolerance') ? 'Buyer to review the price variance before payment.'
-                : flags.includes('Overpaid supplier bill') ? 'Reconcile the overpayment with the supplier.'
-                  : flags.includes('Missing manual FX rate') ? 'Set a manual FX rate in Settings → Currencies.'
-                    : flags.includes('No goods receipt linked') ? 'Link the delivery note before approving the bill.'
-                      : flags.includes('No supplier bill linked') ? 'Chase the supplier invoice or close the order.'
-                        : flags.includes('Partial delivery recorded') ? 'Confirm the remaining delivery before final payment.'
-                          : flags.includes('Quantity variance') ? 'Reconcile delivered quantity with the order.'
-                            : flags.includes('Line quantities not captured') ? 'Capture line quantities on orders and deliveries for a true line-level match.'
-                              : flags.includes('Bill currency differs from purchase order') ? 'Confirm the invoice currency and exchange rate.'
-                                : flags.includes('Overdue supplier bill') ? 'Chase the overdue supplier bill.'
-                                  : status === 'AWAITING' ? 'Awaiting delivery note and supplier bill.'
-                                    : flags.length ? 'Review the linked documents before payment.'
-                                      : `Matched within ${THREE_WAY_TOLERANCE_PCT}% tolerance — release for payment.`;
+          : flags.includes('Problem noted on the delivery') ? 'Sort out the delivery problem before you pay.'
+            : flags.includes('Billed more than the order') ? 'Ask the supplier for a corrected invoice or a credit note.'
+              : flags.includes('Bill and order prices differ') ? 'Check the price with the buyer before you pay.'
+                : flags.includes('Supplier paid too much') ? 'Ask the supplier to refund or credit the extra.'
+                  : flags.includes('Exchange rate missing') ? 'Add the exchange rate in Settings → Currencies.'
+                    : flags.includes('No delivery note linked') ? 'Link the delivery note before approving the bill.'
+                      : flags.includes('No supplier bill linked') ? 'Ask the supplier for the bill, or close the order.'
+                        : flags.includes('Only part was delivered') ? 'Check the rest has arrived before the final payment.'
+                          : flags.includes('Quantities differ') ? 'Check what arrived against the order.'
+                            : flags.includes('Quantities are missing') ? 'Enter quantities on the order and the delivery note so they can be compared.'
+                              : flags.includes('Bill and order use different currencies') ? 'Check the currency and the exchange rate.'
+                                : flags.includes('Overdue supplier bill') ? 'This bill is past its due date. Pay it or agree a new date.'
+                                  : status === 'AWAITING' ? 'Waiting for the delivery note and the bill.'
+                                    : flags.length ? 'Check the linked papers before you pay.'
+                                      : 'The order, delivery and bill agree. It can be paid.';
 
     const stage: 1 | 2 | 3 = acceptedReceipts.length && postedBills.length ? 3
       : (acceptedReceipts.length || postedBills.length) ? 2 : 1;
@@ -409,9 +409,9 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
   };
   const hasPo = (id: unknown) => poById.has(str(id));
   const orphanBills = apBills.filter(b => !hasPo(b.purchaseOrderId)).map(b =>
-    makeOrphan('BILL', b, b.purchaseOrderId ? 'Linked purchase order not found' : 'No purchase order linked'));
+    makeOrphan('BILL', b, b.purchaseOrderId ? 'The linked order was not found' : 'No order linked'));
   const orphanReceipts = goodsReceipts.filter(r => !hasPo(r.purchaseOrderId)).map(r =>
-    makeOrphan('DELIVERY', r, r.purchaseOrderId ? 'Linked purchase order not found' : 'No purchase order linked'));
+    makeOrphan('DELIVERY', r, r.purchaseOrderId ? 'The linked order was not found' : 'No order linked'));
 
   const summary: ThreeWaySummary = {
     orders: groups.length,
@@ -423,10 +423,10 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
     orphanReceipts: orphanReceipts.length,
     duplicateInvoices: duplicateKeys.size,
     missingInvoiceNumbers: missingInvoiceNumbers.size,
-    priceExceptions: groups.filter(g => g.flags.includes('Price variance over tolerance')).length,
-    missingReceipts: groups.filter(g => g.flags.includes('No goods receipt linked')).length,
+    priceExceptions: groups.filter(g => g.flags.includes('Bill and order prices differ')).length,
+    missingReceipts: groups.filter(g => g.flags.includes('No delivery note linked')).length,
     missingBills: groups.filter(g => g.flags.includes('No supplier bill linked')).length,
-    disputedDeliveries: groups.filter(g => g.flags.includes('Delivery dispute recorded')).length,
+    disputedDeliveries: groups.filter(g => g.flags.includes('Problem noted on the delivery')).length,
     overdueBills: groups.filter(g => g.flags.includes('Overdue supplier bill')).length,
     missingRates: globalMissing.size,
     tolerancePct: THREE_WAY_TOLERANCE_PCT,

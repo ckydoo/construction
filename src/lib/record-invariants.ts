@@ -57,6 +57,10 @@ export function recordInvariantErrors(resource: string, row: Record<string, any>
     const pt = row.paymentTerms;
     if (pt != null && pt !== '' && (!Number.isFinite(Number(pt)) || !Number.isInteger(Number(pt)) || Number(pt) < 0)) errors.paymentTerms = 'Payment terms must be a whole number of days (0 or more).';
   }
+  if (resource === 'payRuns' && Array.isArray(row.items)) {
+    const over = row.items.find((l: any) => Number(l?.deduction) > Number(l?.total ?? l?.unitPrice ?? 0));
+    if (over) errors.items = `The deductions for ${over.description || 'one person'} are more than the gross pay.`;
+  }
   if (resource === 'vendors') {
     const pt = row.paymentTerms;
     if (pt != null && pt !== '' && (!Number.isFinite(Number(pt)) || !Number.isInteger(Number(pt)) || Number(pt) < 0)) errors.paymentTerms = 'Payment terms must be a whole number of days (0 or more).';

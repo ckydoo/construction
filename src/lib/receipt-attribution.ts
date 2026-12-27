@@ -1,3 +1,4 @@
+import { round2 } from './round';
 import {readAllPages} from './read-all-pages';
 /* Receipt → project cash attribution (read-only).
  *
@@ -37,7 +38,6 @@ export type ReceiptAttribution = {
 };
 
 const num = (v: unknown) => { const n = Number(v || 0); return Number.isFinite(n) ? n : 0; };
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function attributeReceiptsToProjects(
   orgId: string,

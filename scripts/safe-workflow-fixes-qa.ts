@@ -5,6 +5,7 @@ import ts from 'typescript';
 import * as arithmetic from '../src/lib/receipt-allocation';
 import * as validation from '../src/lib/receipt-form-validation';
 import {readAllPages,readAllPagesResult} from '../src/lib/read-all-pages';
+import {round2} from '../src/lib/round';
 function load(path:string,mocks:Record<string,any>){const exports:any={};vm.runInNewContext(ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:(name:string)=>{assert.ok(name in mocks,name);return mocks[name];},console});return exports;}
 async function main(){
  let replay=false,otherActor=false,failRead=false,rpcError=false,denied=false,invoiceStatus='PAID',paid=5,rpcCalls=0;
@@ -33,7 +34,7 @@ async function main(){
  }
  let pages=0;const rows=await readAllPages(()=>({order(){return this;},range:async(start:number)=>{pages++;return {data:Array.from({length:start===0?500:1},(_,i)=>({id:start+i})),error:null};}}));assert.equal(rows.length,501);assert.equal(pages,2);
  await assert.rejects(()=>readAllPages(()=>({order(){return this;},range:async()=>({data:null,error:new Error('Unavailable')})})),/Unavailable/);
- const attribution=load('src/lib/receipt-attribution.ts',{'./read-all-pages':{readAllPages},'@/lib/supabase':{hasServiceKey:()=>true,supabaseAdmin:()=>({from:()=>({select(){return this;},eq(){return this;},is(){return this;},order(){return this;},range:async()=>({data:null,error:new Error('Ledger down')})})})}});
+ const attribution=load('src/lib/receipt-attribution.ts',{'./round':{round2},'./read-all-pages':{readAllPages},'@/lib/supabase':{hasServiceKey:()=>true,supabaseAdmin:()=>({from:()=>({select(){return this;},eq(){return this;},is(){return this;},order(){return this;},range:async()=>({data:null,error:new Error('Ledger down')})})})}});
  await assert.rejects(()=>attribution.allocatedReceiptsForInvoices('org-a'),/Ledger down/);
  console.log('PASS actual mocked receipt create/allocation handlers: committed replay reaches RPC, new paid requests/other actors denied, mismatched payload rejected by RPC, permissions enforced, lookup failure fails closed, new unpaid request reaches RPC. Pagination and ledger-error propagation PASS. No live transactions.');
 }

@@ -40,6 +40,8 @@ export type DocLine = {
   /** Quotations: where the line sits in the imported Excel file, as "sheet number:row".
    *  Claims: what the line is for, such as a contract line, a variation or the retention. */
   source?: string;
+  /** Wages: what is taken off this person's gross pay. */
+  deduction?: number;
 };
 export type BuildUp = { materials?: number; labour?: number; plant?: number; subcontract?: number };
 
@@ -77,7 +79,7 @@ export const FINANCIAL_DOCUMENT_CONFIG: Record<string, FinancialDocConfig> = {
   budgets: C({ title: 'BUDGET STATEMENT', shortTitle: 'Budget', numberLabel: 'Budget no.', partyKey: 'accountId', partyLabel: 'Cost code', amountKey: 'originalBudget', fallbackKeys: ['originalBudget', 'approvedVariations', 'committed', 'actualToDate', 'forecastToComplete'] }),
   journals: C({ title: 'JOURNAL VOUCHER', shortTitle: 'Journal', numberLabel: 'Journal no.', partyKey: 'accountId', partyLabel: 'Account', dateKey: 'date', amountKey: 'debit', fallbackKeys: ['debit', 'credit'] }),
   expenses: C({ title: 'EXPENSE CLAIM', shortTitle: 'Expense claim', numberLabel: 'Claim no.', partyKey: 'employeeId', partyLabel: 'Staff member', dateKey: 'expenseDate', amountKey: 'amount', fallbackKeys: ['amount'] }),
-  payRuns: C({ title: 'PAYROLL SUMMARY', shortTitle: 'Payroll', numberLabel: 'Payroll no.', partyKey: 'preparedBy', partyLabel: 'Prepared by', dateKey: 'periodStart', amountKey: 'grossPay', fallbackKeys: ['grossPay', 'deductions', 'netPay'] }),
+  payRuns: C({ showBank: false, showWarranty: false, title: 'PAYROLL SUMMARY', shortTitle: 'Payroll', numberLabel: 'Payroll no.', partyKey: 'preparedBy', partyLabel: 'Prepared by', dateKey: 'periodStart', amountKey: 'grossPay', fallbackKeys: ['grossPay', 'deductions', 'netPay'] }),
   accounts: C({ title: 'ACCOUNT STATEMENT', shortTitle: 'Account', numberLabel: 'Account no.', partyKey: 'parent', partyLabel: 'Parent account', amountKey: 'balance', showWarranty: false, fallbackKeys: ['openingBalance', 'balance'] }),
   arInvoices: C({ title: 'TAX INVOICE', shortTitle: 'Tax invoice', numberLabel: 'Invoice no.', partyKey: 'clientId', partyLabel: 'Client', dateKey: 'invoiceDate', amountKey: 'total', netKey: 'amount', vatKey: 'vatAmount', paidKey: 'amountPaid', showPaid: true, fallbackKeys: ['amount', 'vatAmount'] }),
   paymentApps: C({ title: 'INTERIM PAYMENT CERTIFICATE', shortTitle: 'Payment certificate', numberLabel: 'Certificate no.', partyKey: 'clientId', partyLabel: 'Client', dateKey: 'periodEnd', amountKey: 'netCertified', vatKey: 'vatAmount', showPaid: false, fallbackKeys: ['workValue', 'variationsValue', 'previousCertified', 'grossCertified', 'retentionHeld', 'advanceRecoupment', 'netCertified', 'vatAmount'] }),
@@ -124,7 +126,8 @@ const normaliseLine = (raw: any): DocLine | null => {
     .map(k => [k, Math.max(0, n(raw.buildUp[k]))] as const).filter(([, v]) => v > 0) : [];
   return { description: description || 'Item', detail, qty, ...(unit ? { unit } : {}), unitPrice, total, ...(category ? { category } : {}), ...(stockItemId ? { stockItemId } : {}),
     ...(section ? { section } : {}), ...(itemNo ? { itemNo } : {}), ...(raw.provisional === true ? { provisional: true } : {}),
-    ...(parts.length ? { buildUp: Object.fromEntries(parts) } : {}), ...(LINE_SOURCE.test(source) ? { source } : {}) };
+    ...(parts.length ? { buildUp: Object.fromEntries(parts) } : {}), ...(LINE_SOURCE.test(source) ? { source } : {}),
+    ...(raw.deduction !== undefined && raw.deduction !== null ? { deduction: round2(Math.max(0, n(raw.deduction))) } : {}) };
 };
 
 /** The most lines one record can hold. Saving more is refused with a message
@@ -246,6 +249,10 @@ export function financialTotalsPatch(resourceId: string, current: Record<string,
     patch.total = round2(subtotal + vat);
   } else if (cfg.amountKey) {
     patch[cfg.amountKey] = subtotal;
+    // Pay listed per person adds up to the period's figures.
+    if (resourceId === 'payRuns' && lines.some(l => l.deduction !== undefined)) {
+      patch.deductions = round2(lines.reduce((t, l) => t + n(l.deduction), 0)); patch.headcount = lines.length;
+    }
   }
   return patch;
 }

@@ -1,5 +1,6 @@
 /* What a job page says first: is the cost in step with the work, and what is
  * waiting for this person. Pure, so the wording can be checked without a page. */
+import { round2 } from './round';
 import type { CurrencyConfig } from './currency';
 import { toBase } from './currency';
 import { canWrite, isExternal } from './catalog';
@@ -12,7 +13,6 @@ import { WORKFLOW_RULES, allowedWorkflowActions } from './workflow';
 
 type Row = Record<string, any>;
 const up = (v: unknown) => String(v || '').toUpperCase();
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export type JobHealth = { text: string; done: number; used: number | null; tone: 'ok' | 'ahead' | 'over' };
 export function jobHealth(progress: unknown, cost: number | undefined, budget: number | undefined): JobHealth {

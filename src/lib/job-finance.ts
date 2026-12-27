@@ -5,7 +5,7 @@ import { isUncosted } from './labour-cost';
 import { normaliseLines, type DocLine } from './financial';
 import { clientQuoteLines } from './client-pricing';
 import { recognisedBill } from './payables';
-import { groupSections, round2 } from './quote-pricing';
+import { groupSections, OTHER_WORK, round2, sectionTitle } from './quote-pricing';
 import { toBase, type CurrencyConfig } from './currency';
 
 type Row = Record<string, any>;
@@ -14,7 +14,6 @@ const num = (v: unknown) => { const n = Number(v || 0); return Number.isFinite(n
 const sum = (rows: Row[], pick: (r: Row) => number) => round2(rows.reduce((t, r) => t + pick(r), 0));
 const share = (part: number, whole: number) => whole ? part / whole : 0;
 
-export const OTHER_WORK = 'Other work';
 export const approvedVariation = (v: Row) => ['APPROVED', 'INCLUDED_IN_CERT'].includes(up(v.status));
 /** The cost of a variation is kept on its own budget record, so a client never sees it.
  *  It only counts once the variation is approved. */
@@ -23,8 +22,11 @@ export function countedBudgets(budgets: Row[], changeOrders: Row[]): Row[] {
   return budgets.filter(b => b.changeOrderId ? approved.has(String(b.changeOrderId)) : ['APPROVED', 'REVISED', 'CLOSED'].includes(up(b.status)));
 }
 
+/** Claims and costs saved earlier may hold either name for the work without a section. */
+const isUnnamed = (section?: string) => !section || section === OTHER_WORK || section === 'Work';
+
 export type WorkLine = { index: number; description: string; qty: number; unit: string; itemNo?: string; price: number };
-export type WorkRow = { /** "work" or "var:<id>". */ key: string; name: string; note?: string; price: number; lines: WorkLine[] };
+export type WorkRow = { /** The work that was given no section. */ unnamed?: boolean; /** "work" or "var:<id>". */ key: string; name: string; note?: string; price: number; lines: WorkLine[] };
 
 /** What the client is paying for: the contract's sections, then each approved variation. */
 export function pricedWork(project: Row, contracts: Row[], changeOrders: Row[], quotedLines: DocLine[] = []): WorkRow[] {
@@ -35,7 +37,7 @@ export function pricedWork(project: Row, contracts: Row[], changeOrders: Row[], 
   // Lines that no longer add up to the contract would claim the wrong amount.
   const lines = matches(own) ? own : matches(quotedLines) ? quotedLines : [];
   const rows: WorkRow[] = lines.length
-    ? groupSections(lines).map(g => ({ key: 'work', name: g.name || OTHER_WORK, price: round2(g.rows.reduce((t, r) => t + r.line.total, 0)),
+    ? groupSections(lines).map((g, _i, all) => ({ key: 'work', name: sectionTitle(g.name, all), ...(g.name ? {} : { unnamed: true }), price: round2(g.rows.reduce((t, r) => t + r.line.total, 0)),
       lines: g.rows.map(({ line: l, index }) => ({ index, description: l.description, qty: l.qty, unit: l.unit || '', itemNo: l.itemNo, price: l.total })) }))
     : value > 0 ? [{ key: 'work', name: 'Contract works', price: value, lines: [] }] : [];
   // The rounding of a long BOQ stays with its largest section.
@@ -73,7 +75,7 @@ export function claimBasis(input: { project: Row; work: WorkRow[]; contracts: Ro
   const claims = claimRecords(live.filter(same), input.certificates, input.editing);
   const claimed = claims.flatMap(c => normaliseLines(c.items)).filter(isClaimLine);
   const rows = input.work.map(row => {
-    const mine = claimed.filter(l => row.key === 'work' ? !l.source!.startsWith('var:') && (l.section || OTHER_WORK) === row.name : l.source === row.key);
+    const mine = claimed.filter(l => row.key === 'work' ? !l.source!.startsWith('var:') && (l.section === row.name || !!row.unnamed && isUnnamed(l.section)) : l.source === row.key);
     const whole = round2(mine.filter(l => l.source === row.key).reduce((t, l) => t + l.total, 0));
     return { ...row, previous: round2(mine.reduce((t, l) => t + l.total, 0)), lines: row.lines.map(w => ({
       ...w, previous: round2(mine.filter(l => l.source === `work:${w.index}`).reduce((t, l) => t + l.total, 0) + whole * share(w.price, row.price)),
@@ -170,6 +172,11 @@ export function workOutClaim(basis: ClaimBasis, entry: ClaimEntry, opts: { reten
 
 /* ---------- Retention ---------- */
 export type Retention = { held: number; released: number; /** On a release invoice that is not sent yet. Still held, but not free to release again. */ drafted: number; left: number; pct: number; finalDate: string | null; due: number; months: number };
+/** What to release next: what is due, else the first half, else the rest. */
+export function suggestedRelease(r: Retention): number {
+  const free = Math.max(0, round2(r.left - r.drafted)), half = round2(r.held / 2 - r.released - r.drafted);
+  return Math.min(free, r.due > 0 ? r.due : half > 0 ? half : free);
+}
 /** Usually half is released when the work is complete and the rest when the defects period ends. */
 export function retentionState(project: Row, contracts: Row[], invoices: Row[], certificates: Row[], today: string, quotation?: Row | null): Retention {
   const live = invoices.filter(i => up(i.status) !== 'VOID');
@@ -207,7 +214,7 @@ export function costBySection(input: { project: Row; work: WorkRow[]; budgets: R
   const contractRows = rows.filter(r => r.key.startsWith('work:'));
   const rest = { key: 'none', name: NO_SECTION, price: 0, budget: 0, cost: 0, onOrder: 0, remaining: 0 };
   // With a single section there is nothing to choose between.
-  const place = (name: string) => rows.find(r => same(r.name, name || OTHER_WORK)) || (contractRows.length === 1 ? contractRows[0] : rest);
+  const place = (name: string) => rows.find(r => same(r.name, name)) || (isUnnamed(name) ? rows[work.findIndex(w => w.unnamed)] : undefined) || (contractRows.length === 1 ? contractRows[0] : rest);
   const post = (field: 'budget' | 'cost' | 'onOrder', parts: { name: string; amount: number }[]) => { for (const p of parts) place(p.name)[field] += p.amount; };
 
   const budgets = countedBudgets(input.budgets, input.changeOrders);

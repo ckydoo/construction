@@ -206,7 +206,7 @@ function ProjectPage(){
       {finance?<div className="space-y-4"><FinanceFigures finance={finance} owed={on('arInvoices')?owed:null} today={today} format={n=>formatMoney(n,finance.currency)}/>
         {retentionDue>0&&<Card className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="text-sm"><span className="font-semibold text-ink-900 dark:text-white">{formatMoney(finance.retention.due,finance.currency)} of retention is due.</span> <span className="muted">The work is complete, so you can invoice it.</span></p><Button onClick={()=>setReleasing(true)}>Release retention</Button></Card>}{costNote}</div>
       :<div className="space-y-4"><div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
-        {role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={formatMoney(d?.contractValue,cur)} sub={on('changeOrders')&&t?.variations?`plus ${formatMoney(t.variations,cur)} in approved variations`:undefined}/>}
+        {role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={formatMoney(d?.contractValue,cur)} sub={on('changeOrders')&&t?.variations?`includes ${formatMoney(t.variations,cur)} in approved variations`:undefined}/>}
         {on('arInvoices')&&<Figure label="Invoiced" value={formatMoney(t?.billed,cur)} sub={`${formatMoney(t?.receivedFromInvoices,cur)} paid`}/>}
         {owedFigure}
         {d?.margin!=null&&<Figure label="Contract less cost to date" value={formatMoney(d.margin,cur)} sub="Not profit: more cost may still come"/>}

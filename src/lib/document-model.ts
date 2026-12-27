@@ -16,10 +16,12 @@ import { date } from '@/lib/format';
 import { normaliseCurrencyConfig, toBase, hasRate } from '@/lib/currency';
 import { normaliseCompanyProfile, companyInitials, type CompanyProfile } from '@/lib/company';
 import { FINANCIAL_DOCUMENT_CONFIG, financialDocConfig, documentLines, financialTotals } from '@/lib/financial';
+import { withPayDetail } from '@/lib/payslip';
 import { visibleFields, resourceFullyEnabled } from '@/lib/module-visibility';
 
 export type DocumentFact = { label: string; value: string; note?: string; strong?: boolean };
 export type DocumentModel = {
+  /** Wages have people and gross pay, not work with quantities. This is the heading of the first column. */ pay?: string;
   kind: string; number: string; heading: string; intro: string;
   /** Printed beside the number when the document is not one a client should act on, such as a draft. */
   mark: string;
@@ -43,7 +45,7 @@ export function currencySymbol(currency: string): string {
   try { return new Intl.NumberFormat('en-ZW', { style: 'currency', currency }).formatToParts(0).find(p => p.type === 'currency')?.value || currency; }
   catch { return currency; }
 }
-const withSymbol = (symbol: string, v: number) => `${v < 0 ? '-' : ''}${symbol}${/^[A-Z]{3}$/.test(symbol) ? ' ' : ''}${amount(Math.abs(v))}`;
+export const withSymbol = (symbol: string, v: number) => `${v < 0 ? '-' : ''}${symbol}${/^[A-Z]{3}$/.test(symbol) ? ' ' : ''}${amount(Math.abs(v))}`;
 const sentence = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
 
 const TERM = /^(not included|excluded|excludes|exclusions|included|includes|inclusions)\b\s*(:?)\s*(.*)$/i;
@@ -117,7 +119,7 @@ export async function loadDocument(a: AuthCtx, resource: string, id: string): Pr
     { label: quote ? 'Prepared for' : invoice ? 'Billed to' : cfg.partyLabel, value: partyName, note: [address, shown?.email, shown?.phone].filter(Boolean).join('\n'), strong: true },
     { label: 'Date', value: docDate },
     quote ? { label: 'Valid until', value: row.noExpiry === true ? 'No expiry' : row.validUntil ? date(row.validUntil) : 'Not set' } : { label: 'Due date', value: dueDate },
-    cfg.showPaid && t.paid > 0 ? { label: 'Balance due', value: m(t.balance), strong: true } : { label: 'Total', value: m(t.total), strong: true },
+    cfg.showPaid && t.paid > 0 ? { label: 'Balance due', value: m(t.balance), strong: true } : { label: resource === 'payRuns' ? 'Gross pay' : 'Total', value: m(t.total), strong: true },
   ].filter(f => f.value);
 
   // Fields the document has no place of its own for. Nothing filled in is dropped, only blanks.
@@ -151,7 +153,8 @@ export async function loadDocument(a: AuthCtx, resource: string, id: string): Pr
     ...(taxed || adjusted ? [{ label: 'Subtotal', value: m(t.subtotal), kind: 'line' as const }] : []),
     ...(adjusted ? [{ label: 'Adjustment', value: m(t.total - t.subtotal - t.tax), kind: 'line' as const }] : []),
     ...(taxed ? [{ label: 'VAT', value: m(t.tax), kind: 'line' as const }] : []),
-    { label: 'Total', value: m(t.total), kind: 'total' },
+    { label: resource === 'payRuns' ? 'Gross pay' : 'Total', value: m(t.total), kind: resource === 'payRuns' ? 'line' : 'total' },
+    ...(resource === 'payRuns' ? [{ label: 'Deductions', value: m(-(Number(row.deductions) || 0) || 0), kind: 'line' as const }, { label: 'Take-home pay', value: m(Number(row.netPay) || 0), kind: 'total' as const }] : []),
     ...(cfg.showDeposit && t.deposit > 0 ? [{ label: `Deposit to start, ${t.depositPct}%`, value: m(t.deposit), kind: 'after' as const }] : []),
     ...(cfg.showPaid && t.paid > 0 ? [{ label: 'Paid to date', value: m(t.paid), kind: 'after' as const }, { label: 'Balance due', value: m(t.balance), kind: 'after' as const }] : []),
   ];
@@ -162,10 +165,10 @@ export async function loadDocument(a: AuthCtx, resource: string, id: string): Pr
   const terms = [
     { label: 'Deposit', text: cfg.showDeposit && t.deposit > 0 ? `${t.depositPct}%, ${m(t.deposit)}, before work starts. The balance is ${m(t.depositBalance)}.` : '' },
     { label: 'Retention', text: retention > 0 ? `${retention}% is held from each payment until it is due for release.` : '' },
-    { label: 'Payment', text: payment },
+    { label: 'Payment', text: resource === 'payRuns' ? '' : payment },
     ...(cfg.showBank ? [{ label: 'Bank details', text: company.bankDetails }] : []),
     ...(notesKey ? scopeTerms(String(row[notesKey]), quote ? 'Other terms' : 'Notes') : []),
-    { label: 'Client to provide', text: company.clientMaterials },
+    { label: 'Client to provide', text: resource === 'payRuns' ? '' : company.clientMaterials },
     ...(cfg.showWarranty ? [{ label: 'Warranty', text: company.warrantyDelivery }] : []),
   ].filter(x => x.text.trim());
 
@@ -173,20 +176,20 @@ export async function loadDocument(a: AuthCtx, resource: string, id: string): Pr
   const view = quote ? clientPriceView(row, lines) : 'LINES';
   const base = currencies.base;
   return { doc: {
-    kind, number, heading: String(row.title || row.name || def.singular), mark: normal.includes(status) ? '' : statusLabel(status),
+    ...(resource === 'payRuns' ? { pay: 'Person' } : {}), kind, number, heading: String(row.title || row.name || def.singular), mark: normal.includes(status) ? '' : statusLabel(status),
     // The mark beside the number says it is a draft, so the preview shows the words the client will read.
-    intro: documentIntro(resource, quote ? 'SUBMITTED' : status, company.quoteIntro, showTax),
+    intro: resource === 'payRuns' ? '' : documentIntro(resource, quote ? 'SUBMITTED' : status, company.quoteIntro, showTax),
     company, initials: companyInitials(company.displayName),
     companyLines: [
       [company.legalName !== company.displayName ? company.legalName : '', company.registrationNo ? `Reg. ${company.registrationNo}` : '', showTax && company.taxNo ? `VAT no. ${company.taxNo}` : ''],
       [company.address], [company.email, company.phone], [company.website],
     ].map(x => x.filter(Boolean).join(' · ')).filter(Boolean),
-    facts, more: more.filter(f => f.value), currency: t.currency, symbol, rows: documentRows(lines, view), view, totals,
+    facts, more: more.filter(f => f.value), currency: t.currency, symbol, rows: documentRows(resource === 'payRuns' ? withPayDetail(lines, amount) : lines, view), view, totals,
     reporting: t.currency !== base && hasRate(t.currency, currencies)
       ? `About ${withSymbol(currencySymbol(base), toBase(t.total, t.currency, currencies))} at 1 ${base} = ${currencies.rates[t.currency]} ${t.currency}` : '',
     total: t.total, balance: t.balance, paid: t.paid, deposit: t.deposit, depositPct: t.depositPct, terms,
     signatures: [{ title: `For ${company.displayName}`, name: company.preparedBy || 'Name, signature and date' },
       { title: quote ? 'Accepted by the client' : 'Authorised signatory', name: 'Name, signature and date' }],
-    footerNote: company.footerNote, row, party, partyName, shortTitle: known ? cfg.shortTitle : def.singular, prefix: def.prefix,
+    footerNote: resource === 'payRuns' ? '' : company.footerNote, row, party, partyName, shortTitle: known ? cfg.shortTitle : def.singular, prefix: def.prefix,
   } };
 }

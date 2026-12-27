@@ -2,7 +2,7 @@
  * loaded when someone imports or exports a BOQ. */
 import type { DocLine } from './financial';
 import { boqFills, type BoqSheet, type BoqSource, type Cell } from './boq';
-import { groupSections, round2 } from './quote-pricing';
+import { groupSections, sectionTitle, round2 } from './quote-pricing';
 
 const load = async () => { const m: any = await import('exceljs'); return (m.default?.Workbook ? m.default : m) as typeof import('exceljs'); };
 
@@ -46,7 +46,7 @@ function summarySheet(book: any, q: Quote, extra: DocLine[], name: string) {
   ws.addRow([]);
   ws.addRow(['', 'Section', `Amount (${q.currency})`]).font = bold;
   const first = ws.rowCount + 1;
-  groupSections(q.lines).forEach((s, i) => ws.addRow([i + 1, s.name || 'Work', round2(s.rows.reduce((t, r) => t + r.line.total, 0))]));
+  groupSections(q.lines).forEach((s, i) => ws.addRow([i + 1, sectionTitle(s.name, groupSections(q.lines)), round2(s.rows.reduce((t, r) => t + r.line.total, 0))]));
   if (q.contingency) ws.addRow(['', `Contingency, ${q.contingencyPct}%`, q.contingency]);
   ws.addRow(['', 'Total', { formula: `SUM(C${first}:C${ws.rowCount})`, result: q.total }]).font = bold;
   ws.getColumn(3).numFmt = MONEY;
@@ -96,7 +96,7 @@ export async function newBoqFile(q: Quote): Promise<ArrayBuffer> {
   ws.addRow(['Item', 'Description', 'Unit', 'Qty', 'Rate', 'Amount']).font = bold;
   let no = 0;
   for (const [i, s] of groupSections(q.lines).entries()) {
-    ws.addRow([]); ws.addRow(['', `Bill ${i + 1}: ${s.name || 'Work'}`]).font = bold;
+    ws.addRow([]); ws.addRow(['', `Bill ${i + 1}: ${sectionTitle(s.name, groupSections(q.lines))}`]).font = bold;
     const first = ws.rowCount + 1;
     for (const { line: l } of s.rows) {
       no++;
@@ -104,7 +104,7 @@ export async function newBoqFile(q: Quote): Promise<ArrayBuffer> {
       const row = ws.addRow([l.itemNo || no, l.detail ? `${l.description}\n${l.detail}` : l.description, l.unit || '', l.qty, l.unitPrice, { formula: `ROUND(D${n}*E${n},2)`, result: l.total }]);
       row.getCell(2).alignment = { wrapText: true, vertical: 'top' };
     }
-    ws.addRow(['', `Total, ${s.name || 'Work'}`, '', '', '', { formula: `SUM(F${first}:F${ws.rowCount})`, result: round2(s.rows.reduce((t, r) => t + r.line.total, 0)) }]).font = bold;
+    ws.addRow(['', `Total, ${sectionTitle(s.name, groupSections(q.lines))}`, '', '', '', { formula: `SUM(F${first}:F${ws.rowCount})`, result: round2(s.rows.reduce((t, r) => t + r.line.total, 0)) }]).font = bold;
   }
   ws.getColumn(5).numFmt = '#,##0.00##'; ws.getColumn(6).numFmt = MONEY;
   return await book.xlsx.writeBuffer() as unknown as ArrayBuffer;
