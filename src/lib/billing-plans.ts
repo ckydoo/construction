@@ -111,22 +111,31 @@ export function prorationForUpgrade(
   return Math.round((difference * fraction + Number.EPSILON) * 100) / 100;
 }
 
-/** Resources reachable on Starter. Pro/Enterprise expose the full catalogue. */
-export function planResourceIds(plan: PlanId): string[] {
-  return plan === 'STARTER' ? [...STARTER_RESOURCE_IDS] : RESOURCES.map(r => r.id);
+/** Sections every free trial can use, whichever plan was picked. When the trial
+ * ends they follow the plan again: hidden on Starter, with the records kept. */
+export const TRIAL_MODULE_IDS: readonly string[] = ['payroll'];
+const onTrial = (status?: string | null) => status === 'trialing' || status === 'trial_required';
+
+/** Lists a company can reach. Pass the subscription status so a trial counts. */
+export function planResourceIds(plan: PlanId, status?: string | null): string[] {
+  if (plan !== 'STARTER') return RESOURCES.map(r => r.id);
+  return onTrial(status)
+    ? [...STARTER_RESOURCE_IDS, ...RESOURCES.filter(r => r.module && TRIAL_MODULE_IDS.includes(r.module)).map(r => r.id)]
+    : [...STARTER_RESOURCE_IDS];
 }
-export function planModuleIds(plan: PlanId): string[] {
+export function planModuleIds(plan: PlanId, status?: string | null): string[] {
   const p = PLAN_MAP[plan];
-  return p.modules === '*' ? [...ALL_MODULE_IDS] : [...p.modules];
+  if (p.modules === '*') return [...ALL_MODULE_IDS];
+  return onTrial(status) ? [...new Set([...p.modules, ...TRIAL_MODULE_IDS])] : [...p.modules];
 }
 /** Union of rows a billing plan may expose; existing company/workspace config is
  * then intersected with this list at read time (never silently widened). */
-export function entitledModules(plan: PlanId, configured: string[]): string[] {
-  const allowed = planModuleIds(plan);
+export function entitledModules(plan: PlanId, configured: string[], status?: string | null): string[] {
+  const allowed = planModuleIds(plan, status);
   return configured.filter(id => allowed.includes(id));
 }
-export function entitledResources(plan: PlanId, configured: string[]): string[] {
-  const allowed = new Set(planResourceIds(plan));
+export function entitledResources(plan: PlanId, configured: string[], status?: string | null): string[] {
+  const allowed = new Set(planResourceIds(plan, status));
   return configured.filter(id => allowed.has(id));
 }
 export function entitledLimits(plan: PlanId, configured: { users?: number; projects?: number; storageMb?: number }) {
