@@ -14,7 +14,7 @@ export async function GET() {
   const a = await apiAuth(); if (!a) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const sub = await getSubscription(a.orgId);
   const planId = isPlanId(sub?.plan_id) ? sub.plan_id : 'STARTER';
-  return NextResponse.json({ plan: PLAN_MAP[planId], enforcePlan: Boolean(a.billing), org: {
+  return NextResponse.json({ plan: PLAN_MAP[planId], status: sub?.status || 'trial_required', enforcePlan: Boolean(a.billing), org: {
     id: a.orgId, name: a.orgName, slug: a.orgSlug, onboarded: a.onboarded,
     companyType: a.org.companyType, size: a.org.size, config: a.config,
   } });

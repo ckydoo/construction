@@ -45,7 +45,7 @@ export default function OnboardingWizard({initialName,userName}:{initialName:str
   const {data: provisioning, isLoading: planLoading, isError: planError} = useQuery({queryKey:['onboarding-plan'],queryFn:()=>apiGet('/api/onboarding')});
   const requested=useMemo(()=>resolveWorkspace({companyType,size,headcount:Number(headcount),revenueBand,qualifiers,addons,setup,minimal:true}),[companyType,size,headcount,revenueBand,qualifiers,addons,setup]);
   const planId = provisioning?.plan?.id;
-  const config=useMemo(()=> provisioning?.enforcePlan && isPlanId(planId) ? {...requested, modules:entitledModules(planId,requested.modules), resources:entitledResources(planId,requested.resources), limits:entitledLimits(planId,requested.limits), plan:provisioning.plan.name} : {...requested, plan:provisioning?.plan?.name || 'Loading…'}, [requested, provisioning, planId]);
+  const config=useMemo(()=> provisioning?.enforcePlan && isPlanId(planId) ? {...requested, modules:entitledModules(planId,requested.modules,provisioning.status), resources:entitledResources(planId,requested.resources,provisioning.status), limits:entitledLimits(planId,requested.limits), plan:provisioning.plan.name} : {...requested, plan:provisioning?.plan?.name || 'Loading…'}, [requested, provisioning, planId]);
   const enabled=useMemo(()=>new Set(config.modules),[config]);
   const byGroup=useMemo(()=>{
     const g:Record<string,typeof OFFERED_MODULES>={};
