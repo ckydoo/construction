@@ -63,6 +63,11 @@ export const FORM_LAYOUTS: Record<string, FormLayout> = {
     ],
     note: 'Only the name is required. Add the rest at any time.',
   },
+  payRuns: {
+    first: ['name', 'periodStart', 'periodEnd', 'currency', 'items'],
+    peek: ['paymentDate', 'grossPay', 'deductions', 'netPay'],
+    note: 'List each person. The totals add up by themselves.',
+  },
   timesheets: {
     first: ['employeeId', 'projectId', 'section', 'weekStart', 'regularHours', 'overtimeHours'],
     peek: ['labourCost', 'weekEnd', 'notes', 'status'],

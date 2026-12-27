@@ -2,10 +2,11 @@
 import { useState } from 'react';
 import { Button, Icon } from './ui';
 import SearchSelect from './SearchSelect';
+import { round2 } from '@/lib/round';
 import type { DocLine } from '@/lib/financial';
 import { editableLines } from '@/lib/financial';
 
-const m = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const m = (n: number) => round2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function LineItemsEditor({
   value, onChange, currency = 'USD', vatPct = 0, markupPct = 0, showTax = false, delivery = false, stockOrg,
@@ -20,7 +21,7 @@ export default function LineItemsEditor({
   const lines = editableLines(value);
   const update = (i: number, patch: Partial<DocLine>) => {
     const next = lines.map((l, j) => i === j ? { ...l, ...patch } : l);
-    onChange(next.map(l => ({ ...l, total: Math.round(l.qty * l.unitPrice * 100) / 100 })));
+    onChange(next.map(l => ({ ...l, total: round2(l.qty * l.unitPrice) })));
   };
   const remove = (i: number) => onChange(lines.filter((_, j) => j !== i));
   const add = () => onChange([...lines, { description: '', detail: '', qty: 1, unitPrice: 0, total: 0 }]);

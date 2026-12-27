@@ -66,9 +66,9 @@ body {
   /* Lists: quiet headings, two-line rows. */
   .list-th { @apply px-3 py-3 align-bottom text-[13px] font-medium muted 2xl:whitespace-nowrap 2xl:px-4; }
   .list-td { @apply px-3 py-3 text-sm text-ink-900 dark:text-slate-100 2xl:px-4; }
-  /* Long names give way first, so the status and the actions stay on a laptop screen. */
-  .list-name { max-width: clamp(150px, 26vw - 160px, 280px); }
-  .list-text { max-width: clamp(100px, 17vw - 98px, 220px); }
+  /* Names take whatever room the other columns leave, and give way first on a laptop screen. */
+  .list-name { width: 34%; min-width: 150px; max-width: 0; }
+  .list-text { width: 28%; min-width: 100px; max-width: 0; }
   .divider { @apply border-slate-200 dark:border-ink-800; }
   .muted { @apply text-ink-500 dark:text-slate-400; }
 

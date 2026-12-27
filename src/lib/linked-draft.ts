@@ -1,5 +1,6 @@
 /* What to fill in when a delivery is recorded against an order, or a payment
  * against a supplier bill. Pure, so it can be checked without a database. */
+import { round2 } from './round';
 import { financialTotalsPatch, normaliseLines, type DocLine } from './financial';
 import { billOutstanding } from './payables';
 
@@ -21,7 +22,7 @@ function leftOver(items: unknown, used: DocLine[]): DocLine[] {
   });
 }
 const linesOf = (rows: Row[]) => rows.flatMap(r => normaliseLines(r.items));
-const money = (n: number) => Math.round(n * 100) / 100;
+const money = round2;
 
 /** An order for what an approved request asked for and no other order covers yet. Null when nothing is left. */
 export function orderDraft(request: Row, orders: Row[], today: string): Row | null {

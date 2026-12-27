@@ -60,13 +60,13 @@ ok('duplicate supplier invoice number blocks payment', () => {
   const r = buildThreeWayMatch({ ...baseInput, apBills: [...baseInput.apBills, bill] } as any);
   assert.equal(r.summary.duplicateInvoices, 1);
   assert.equal(r.groups[0].status, 'BLOCKED');
-  assert.ok(r.groups[0].flags.includes('Duplicate supplier invoice number'));
-  assert.match(r.groups[0].recommendation, /duplicate/i);
+  assert.ok(r.groups[0].flags.includes('Supplier invoice entered twice'));
+  assert.match(r.groups[0].recommendation, /twice/i);
 });
 ok('price variance beyond tolerance is a review, within tolerance is matched', () => {
   const over = buildThreeWayMatch({ ...baseInput, apBills: [{ ...baseInput.apBills[0], amount: 1050, total: 1050 }] } as any);
   assert.equal(over.groups[0].status, 'REVIEW');
-  assert.ok(over.groups[0].flags.some(f => /price variance/i.test(f)));
+  assert.ok(over.groups[0].flags.some(f => /prices differ/i.test(f)));
   const within = buildThreeWayMatch({ ...baseInput, apBills: [{ ...baseInput.apBills[0], amount: 1010, total: 1010 }] } as any);
   assert.equal(within.groups[0].status, 'MATCHED');
 });
@@ -74,10 +74,10 @@ ok('missing receipt / bill and quantity gap are surfaced', () => {
   const noReceipt = buildThreeWayMatch({ ...baseInput, goodsReceipts: [] } as any);
   assert.equal(noReceipt.summary.missingReceipts, 1);
   assert.equal(noReceipt.groups[0].status, 'BLOCKED');
-  assert.ok(noReceipt.groups[0].flags.some(f => /receipt/i.test(f)));
+  assert.ok(noReceipt.groups[0].flags.some(f => /delivery note/i.test(f)));
   const short = buildThreeWayMatch({ ...baseInput, goodsReceipts: [{ ...baseInput.goodsReceipts[0], items: 'Qty 8' }] } as any);
   assert.equal(short.groups[0].receivedQty, 8);
-  assert.ok(short.groups[0].flags.includes('Quantity variance'));
+  assert.ok(short.groups[0].flags.includes('Quantities differ'));
   const noBill = buildThreeWayMatch({ ...baseInput, apBills: [] } as any);
   assert.equal(noBill.summary.missingBills, 1);
   assert.equal(noBill.groups[0].stage, 2);
@@ -113,7 +113,7 @@ ok('currency conversion uses workspace base and flags missing rates', () => {
     apBills: [{ ...baseInput.apBills[0], amount: 900, total: 900, currency: 'EUR' }],
   } as any);
   assert.ok(missing.currency.missingRates.includes('EUR'));
-  assert.ok(missing.groups[0].flags.some(f => /manual FX rate/i.test(f)));
+  assert.ok(missing.groups[0].flags.some(f => /exchange rate/i.test(f)));
 });
 ok('API is read-only and uses auth, billing, module, read and scoping guards', () => {
   const api = read('src/app/api/[org]/three-way-match/route.ts');

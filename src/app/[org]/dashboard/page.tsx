@@ -68,7 +68,7 @@ export default function DashboardPage(){
   const attention=(data?.attention||[]).filter((a:any)=>a.kind!=='All clear'&&hrefVisible(a.href,config)&&(outside||!COVERED.has(a.kind)));
   const tasks:HomeTask[]=[
     ...(outside||!data?[]:homeTasks({items:work?.items||[],base,format:formatMoney,toBase:(n,c)=>display.config?toBase(n,c,display.config):n,
-      late:work?.lateInvoices||[]})),
+      late:work?.lateInvoices||[],drafts:work?.draftInvoices||[]})),
     ...(threeWay?.summary?.blocked>0?[{key:'three-way',icon:'ClipboardCheck',title:`Check ${num(threeWay.summary.blocked)} payment hold${threeWay.summary.blocked===1?'':'s'}`,detail:'The order, delivery and bill do not agree',button:'Review',href:'/three-way-match'}]:[]),
     ...attention.map((a:any)=>({key:a.kind,icon:a.tone==='red'?'TriangleAlert':'Info',title:a.title,detail:a.detail,button:'Open',href:a.href})),
   ];

@@ -1,3 +1,4 @@
+import { approvedByJob, contractWithVariations } from '@/lib/contract-value';
 import { money } from '@/lib/format';
 import { pipelineRows, moneyByCurrency } from '@/lib/commercial-summary';
 import {payableSummary, billOutstanding} from '@/lib/payables';
@@ -84,7 +85,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const issuedInvoices = invoices.filter(issuedInvoice);
   const billed = sumInBase(issuedInvoices, 'total', cfg);
   const received = sumInBase(issuedInvoices, 'amountPaid', cfg);
-  const contractValue = sumInBase(activeProjects, 'contractValue', cfg);
+  const approved = approvedByJob(data.changeOrders || []);
+  const contractOf = (p: any) => toBase(contractWithVariations(p, approved) || 0, p.currency || cfg.base, cfg);
+  const contractValue = activeProjects.reduce((t, p) => t + contractOf(p), 0);
   const outside = isExternal(a.role);
   const costToDate = outside ? undefined : sumInBase(activeProjects, 'costToDate', cfg);
   const progress = activeProjects.length ? Math.round(activeProjects.reduce((t, p) => t + (Number(p.progress) || 0), 0) / activeProjects.length) : 0;
@@ -141,6 +144,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       .filter(c => !hasRate(c, cfg)),
   };
 
+  // A check that was given no score says nothing about safety.
+  const scored = (data.inspections || []).filter(x => x.score !== null && x.score !== undefined && x.score !== '');
   const responseBody = {
     kpis: {
       activeProjects: activeProjects.length, pipelineProjects: projects.filter(p => ['BID', 'PLANNING'].includes(p.status)).length,
@@ -151,7 +156,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       payables: payables.outstanding, draftSupplierBills: payables.draftTotal, progress, employees: counts.employees || 0, equipment: counts.equipment || 0,
       clients: counts.clients || 0, openRfis: (data.rfis || []).filter(r => ['OPEN', 'OVERDUE', 'ANSWERED'].includes(r.status)).length,
       openChangeOrders: pendingCo.length, openIncidents: openInc.length, openPunch: (data.punchLists || []).filter(p => p.status !== 'CLOSED').length,
-      safetyScore: (data.inspections || []).length ? Math.round(plainSum(data.inspections || [], 'score') / (data.inspections || []).length) : 0,
+      safetyScore: scored.length ? Math.round(plainSum(scored, 'score') / scored.length) : null,
       pipelineValue: sumBase(pipeline.leads, 'value'),
       openQuotesValue: sumBase(pipeline.quotes, 'total'),
       awardedQuotesValue: sumBase((data.estimates || []).filter(e => e.status === 'AWARDED'), 'total')
@@ -165,7 +170,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     },
     wallets: walletCards.slice(0, 6),
     projects: activeProjects.map(p => ({ id: p.id, name: p.name, code: p.code, type: p.type, progress: Number(p.progress) || 0, health: p.health,
-      contractValue: toBase(p.contractValue, p.currency || cfg.base, cfg), currency: p.currency || cfg.base,
+      contractValue: contractOf(p), currency: p.currency || cfg.base,
       ...(outside ? {} : { costToDate: toBase(p.costToDate, p.currency || cfg.base, cfg) }), endDate: p.endDate, location: p.location,
       fundedAmount: Number(p.fundedAmount) || 0 })),
     revenueSeries, costBreakdown: outside ? [] : costBreakdown,

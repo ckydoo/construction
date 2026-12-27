@@ -70,7 +70,7 @@ async function main() {
   const own = await readBoqFile(await newBoqFile(quote));
   const again = parseBoq(own, detectLayout(own));
   assert.equal(again.lines.length, 8); assert.equal(again.leftOut.length, 0);
-  assert.deepEqual(again.bills, ['Preliminaries', 'Substructure', 'Provisional sums', 'Work']);
+  assert.deepEqual(again.bills, ['Preliminaries', 'Substructure', 'Provisional sums', 'Other work']);
 
   assert.equal(cellNumber('US$ 1,234.50'), 1234.5); assert.equal(cellNumber('A1'), null); assert.equal(cellNumber(''), null);
   assert.equal(parseSource('nonsense'), null);

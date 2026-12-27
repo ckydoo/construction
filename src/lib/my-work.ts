@@ -1,7 +1,7 @@
 /* Wording and grouping for Home and My work. Both screens describe the same
  * waiting records, so they share one set of words. No data is fetched here. */
 import type { WorkItem } from './workflow';
-import type { LateInvoice } from './late-invoices';
+import type { DraftInvoice, LateInvoice } from './late-invoices';
 
 type Phrase = { verb: string; one: string; many: string; button: string; kind: 'approve' | 'do' };
 const p = (verb: string, one: string, many: string, kind: Phrase['kind'] = 'approve', button = 'Review'): Phrase => ({ verb, one, many, button, kind });
@@ -56,8 +56,8 @@ export type HomeTask = { key: string; icon: string; title: string; detail: strin
 type Format = (amount: number, currency?: string, compact?: boolean) => string;
 
 /** One line per kind of work, so forty time sheets take one row and not forty. */
-export function homeTasks({ items, late, base, toBase, format }: {
-  items: WorkItem[]; late: LateInvoice[];
+export function homeTasks({ items, late, drafts = [], base, toBase, format }: {
+  items: WorkItem[]; late: LateInvoice[]; drafts?: DraftInvoice[];
   base: string; toBase: (amount: number, currency: string) => number; format: Format;
 }): HomeTask[] {
   const tasks = groupWork(items.filter(i => i.canAct)).map<HomeTask>(g => {
@@ -75,6 +75,12 @@ export function homeTasks({ items, late, base, toBase, format }: {
       detail: detail.filter(Boolean).join(' · '),
     };
   });
+  if (drafts.length) {
+    const one = drafts.length === 1 ? drafts[0] : null, total = drafts.reduce((t, i) => t + toBase(i.amount, i.currency), 0);
+    tasks.splice(Math.min(1, tasks.length), 0, one
+      ? { key: 'draft-invoices', icon: 'Send', title: `Send ${one.clientName || 'your client'} an invoice for ${format(one.amount, one.currency)}`, detail: [one.number, one.projectName, 'not sent yet'].filter(Boolean).join(' · '), button: 'Open', href: `/m/arInvoices?open=${encodeURIComponent(one.id)}` }
+      : { key: 'draft-invoices', icon: 'Send', title: `Send ${drafts.length} invoices, ${format(total, base, true)}`, detail: 'Written but not sent to the client yet', button: 'Review', href: '/my-work?show=draft-invoices' });
+  }
   if (late.length) {
     const one = late.length === 1 ? late[0] : null;
     tasks.splice(Math.min(1, tasks.length), 0, one

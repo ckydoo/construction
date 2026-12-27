@@ -17,6 +17,9 @@ import { isShownImage } from '@/lib/files';
 import ConvertFlow from './ConvertFlow';
 import SendDocument, { SentHistory } from './SendDocument';
 import { emailState } from '@/lib/document-email';
+import StatusStepButton from './StatusStepButton';
+import { statusStep } from '@/lib/status-step';
+import { deductionOf, isPerPerson, netOf } from '@/lib/payslip';
 import LinkedNext from './LinkedNext';
 import ReceiptAllocations from './ReceiptAllocations';
 import ReceiptAllocationForm from './ReceiptAllocationForm';
@@ -95,6 +98,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
     if(f.type==='boolean') return v?<Badge tone="green">Yes</Badge>:<Badge tone="slate">No</Badge>;
     if(f.type==='tags') return <div className="flex flex-wrap gap-1">{(Array.isArray(v)?v:[v]).map((t:string)=><Badge key={t} tone="blue">{t}</Badge>)}</div>;
     if(f.type==='ref'){ const o=(refs[f.ref||'']||[]).find(x=>x.value===v); return o?.label?<span className="text-brand-700 dark:text-brand-300">{o.label}</span>:<span className="muted">Not available</span>; }
+    if(f.type==='items'&&def.id==='payRuns'&&isPerPerson(normaliseLines(v))){ const cur=displayRow?.currency||'USD'; return <div className="overflow-x-auto rounded border divider"><table className="w-full text-[13px]"><thead><tr className="border-b divider muted"><th className="px-3 py-2 text-left font-medium">Person</th><th className="px-3 py-2 text-right font-medium">Gross pay</th><th className="px-3 py-2 text-right font-medium">Deductions</th><th className="px-3 py-2 text-right font-medium">Take-home</th><th><span className="sr-only">Payslip</span></th></tr></thead><tbody className="divide-y divider">{normaliseLines(v).map((l,i)=><tr key={i}><td className="px-3 py-2 font-medium">{l.description}</td>{[l.total,deductionOf(l),netOf(l)].map((n,k)=><td key={k} className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatMoney(n,cur)}</td>)}<td className="px-3 py-2 text-right"><a className="font-medium text-brand-800 hover:underline dark:text-brand-300" href={`${pdfHref}?person=${i}`} download aria-label={`Download payslip for ${l.description}`}>Payslip</a></td></tr>)}</tbody></table></div>; }
     if(f.type==='items'){ const lines=normaliseLines(v); const priced=def.id!=='goodsReceipts'||lines.some(l=>l.unitPrice||l.total); return lines.length?<div className="overflow-x-auto rounded border divider"><table className="w-full text-xs"><thead className="bg-slate-50 dark:bg-ink-800/60"><tr><th className="px-2 py-1.5 text-left">Description</th><th className="px-2 py-1.5 text-right">Qty</th><th className="px-2 py-1.5 text-left">Unit</th>{priced&&<><th className="px-2 py-1.5 text-right">Rate</th><th className="px-2 py-1.5 text-right">Subtotal</th></>}</tr></thead><tbody>{lines.map((l,i)=><tr key={i} className="border-t divider"><td className="px-2 py-1.5">{l.description}{l.detail&&<span className="block muted">{l.detail}</span>}{l.stockItemId&&<span className="block muted">Counted in stock</span>}</td><td className="px-2 py-1.5 text-right tabular-nums">{num(l.qty, 8)}</td><td className="px-2 py-1.5 text-left muted">{l.unit||"—"}</td>{priced&&<><td className="px-2 py-1.5 text-right tabular-nums">{formatMoney(l.unitPrice,row?.currency)}</td><td className="px-2 py-1.5 text-right font-semibold tabular-nums">{formatMoney(l.total,row?.currency)}</td></>}</tr>)}</tbody></table></div>:<span className="muted">—</span>; }
     if(f.key==='status') return <StatusPill status={v}/>;
     return <span className="whitespace-pre-wrap break-words">{String(v)}</span>;
@@ -209,7 +213,9 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const sendButton = canSend&&<Button size="sm" variant="primary" icon="Send" onClick={()=>setSendOpen(true)}>Email to client</Button>;
   const sendFlow = canSend&&<SendDocument org={org} resource={def.id as 'estimates'|'changeOrders'|'arInvoices'} row={displayRow} open={sendOpen} onClose={()=>setSendOpen(false)} onEdit={onEdit}/>;
   const downloadLink = <a href={pdfHref} download><Button size="sm" icon="FileDown">Download PDF</Button></a>;
-  const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-xs muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
+  const step = canEdit&&data?.row&&!detailError?statusStep(def.id,data.row.status,meta?.role):null;
+  const stepButton = step&&<StatusStepButton org={org} resource={def.id} id={row.id} step={step} main={!canSend}/>;
+  const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-xs muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{stepButton}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend||step?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
   const inlineActions = <div className="flex flex-wrap gap-2">
     {convertButton}
     {previewButton}

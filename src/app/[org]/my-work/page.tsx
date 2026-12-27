@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { statusLabel } from '@/lib/labels';
-import type { LateInvoice } from '@/lib/late-invoices';
+import type { DraftInvoice, LateInvoice } from '@/lib/late-invoices';
 import { num, date } from '@/lib/format';
 import { WORKFLOW_RULES, type WorkItem } from '@/lib/workflow';
 import { daysLate, groupWork, isApproval, lateText, timesheetBatches, type SheetBatch } from '@/lib/my-work';
@@ -16,7 +16,7 @@ import { Button, Card, ConfirmDialog, Icon, Skeleton } from '@/components/ui';
 import { useDisplayMoney } from '@/components/DisplayCurrencyProvider';
 import { useToast } from '@/components/Providers';
 
-type Queue = { items: WorkItem[]; lateInvoices: LateInvoice[]; summary: { total: number; actionable: number } };
+type Queue = { items: WorkItem[]; lateInvoices: LateInvoice[]; draftInvoices?: DraftInvoice[]; summary: { total: number; actionable: number } };
 type Action = WorkItem['actions'][number];
 const SHOWN = 3;
 const BTN = 'h-11 min-w-[92px] flex-1 rounded-lg px-4 text-sm font-semibold sm:flex-none';
@@ -67,6 +67,7 @@ function MyWork() {
   const [batch, setBatch] = useState<SheetBatch | null>(null);
   const { data, isLoading, error, refetch } = useQuery<Queue>({ queryKey: ['work-items', org], queryFn: () => apiGet(orgApi(org, 'work-items')), staleTime: 15_000 });
   const late = data?.lateInvoices || [], lateCount = late.length;
+  const drafts = data?.draftInvoices || [];
   const items = useMemo(() => data?.items || [], [data]);
   const mine = items.filter(i => i.canAct), others = items.filter(i => !i.canAct);
   const approve = mine.filter(i => isApproval(i.resource)), todo = mine.filter(i => !isApproval(i.resource));
@@ -75,6 +76,7 @@ function MyWork() {
   const visible = (tab === 'all' ? mine : tab === 'approve' ? approve : tab === 'do' ? todo : others)
     .filter(i => hit(i.number, i.title, i.projectName, i.resourceLabel));
   const lateRows = tab === 'all' || tab === 'do' ? late.filter(i => hit(i.number, i.clientName, i.projectName, 'late invoices')) : [];
+  const draftRows = tab === 'all' || tab === 'do' ? drafts.filter(i => hit(i.number, i.clientName, i.projectName, 'invoices to send')) : [];
   const ready = !isLoading;
 
   // A link from Home opens the group it names.
@@ -122,8 +124,8 @@ function MyWork() {
   };
   const groups = groupWork(visible);
   const tabs = [
-    { id: 'all', label: 'All', count: mine.length + lateCount }, { id: 'approve', label: 'To approve', count: approve.length },
-    { id: 'do', label: 'To do', count: todo.length + lateCount }, { id: 'others', label: 'Waiting on others', count: others.length },
+    { id: 'all', label: 'All', count: mine.length + lateCount + drafts.length }, { id: 'approve', label: 'To approve', count: approve.length },
+    { id: 'do', label: 'To do', count: todo.length + lateCount + drafts.length }, { id: 'others', label: 'Waiting on others', count: others.length },
   ] as const;
 
   return <div data-testid="my-work-page">
@@ -136,12 +138,17 @@ function MyWork() {
     <div className="mt-5 space-y-4">
       {error ? <Card className="p-5"><p role="alert" className="mb-3 text-sm">Your work could not be loaded.</p><Button onClick={() => refetch()}>Try again</Button></Card>
         : !ready ? Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-40"/>)
-        : !groups.length && !lateRows.length ? <Card className="flex items-center gap-3 px-5 py-6 text-[15px]"><span data-testid="my-work-empty" className="flex items-center gap-3"><Icon name="CheckCircle2" size={20} className="text-emerald-600"/>{needle ? 'Nothing matches your search.' : tab === 'others' ? 'Nothing is waiting on anyone else.' : 'Nothing is waiting for you.'}</span></Card>
+        : !groups.length && !lateRows.length && !draftRows.length ? <Card className="flex items-center gap-3 px-5 py-6 text-[15px]"><span data-testid="my-work-empty" className="flex items-center gap-3"><Icon name="CheckCircle2" size={20} className="text-emerald-600"/>{needle ? 'Nothing matches your search.' : tab === 'others' ? 'Nothing is waiting on anyone else.' : 'Nothing is waiting for you.'}</span></Card>
         : <>
           {lateRows.length > 0 && <Group id="work-late-invoices" label="Late invoices" count={needle ? lateRows.length : lateCount} open={opened.has('late-invoices')} onToggle={lateRows.length > SHOWN ? () => toggle('late-invoices') : undefined}>
             {(opened.has('late-invoices') ? lateRows : lateRows.slice(0, SHOWN)).map(i => <Row key={i.id} testId="late-invoice" title={i.clientName || i.number} detail={[i.number, i.projectName, lateText(i.daysLate)].filter(Boolean).join(' · ')} amount={formatMoney(i.amount, i.currency)}>
               <Link href={`/${org}/m/arInvoices?open=${encodeURIComponent(i.id)}`} className={`btn-outline ${BTN}`}>Open</Link>
               <Link href={`/${org}/m/arInvoices?open=${encodeURIComponent(i.id)}&send=1`} className={`btn-outline ${BTN}`}>Remind</Link>
+            </Row>)}
+          </Group>}
+          {draftRows.length > 0 && <Group id="work-draft-invoices" label="Invoices to send" count={draftRows.length} open={opened.has('draft-invoices')} onToggle={draftRows.length > SHOWN ? () => toggle('draft-invoices') : undefined}>
+            {(opened.has('draft-invoices') ? draftRows : draftRows.slice(0, SHOWN)).map(i => <Row key={i.id} testId="draft-invoice" title={i.clientName || i.number} detail={[i.number, i.projectName, 'Not sent yet'].filter(Boolean).join(' · ')} amount={formatMoney(i.amount, i.currency)}>
+              <Link href={`/${org}/m/arInvoices?open=${encodeURIComponent(i.id)}`} className={`btn-outline ${BTN}`}>Open</Link>
             </Row>)}
           </Group>}
           {groups.map(g => {

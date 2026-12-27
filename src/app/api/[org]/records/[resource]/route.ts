@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { getResource } from '@/lib/resources';
 import { readGuard, createGuard, capabilityGuard, billingGuard, saveRefused } from '@/lib/guard';
-import { buildScope } from '@/lib/access';
+import { buildScope, rowsForScoped } from '@/lib/access';
+import { approvedByJob, contractWithVariations } from '@/lib/contract-value';
 import { listRecords, createRecord, refOptions } from '@/lib/records';
 import { validateWorkflowCreate } from '@/lib/workflow';
 import { listSummary } from '@/lib/list-summary';
@@ -75,6 +76,11 @@ export async function GET(req: Request, { params }: Ctx) {
       return [csvCell(value)];
     })].join(',')).join('\n');
     return new NextResponse(`${header}\n${body}`, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${resource}.csv"` } });
+  }
+  // The list shows the same contract value as the job page: the agreed sum and the approved variations.
+  if (resource === 'projects' && result.rows.length && !readGuard(a.config, a.role, 'changeOrders')) {
+    const approved = approvedByJob(await rowsForScoped(a, scope, 'changeOrders'));
+    return NextResponse.json({ ...result, rows: result.rows.map(r => approved.has(String(r.id)) ? { ...r, contractTotal: contractWithVariations(r, approved) } : r) });
   }
   return NextResponse.json(result);
 }

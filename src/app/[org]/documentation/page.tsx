@@ -183,12 +183,12 @@ const EVERYDAY: { title: string; icon: string; blurb: string; steps: Step[] }[] 
   },
   {
     title: 'Pay the team', icon: 'UsersRound',
-    blurb: 'Hours worked become wages, with the right deductions.',
+    blurb: 'Pay for each person, with a payslip.',
     steps: [
       { label: 'Record hours', sub: 'Time sheets per job' },
       { label: 'Approve', sub: 'Foreman signs off' },
-      { label: 'Work out wages', sub: 'Overtime included' },
-      { label: 'PAYE / NSSA', sub: 'Statutory deductions' },
+      { label: 'List the pay', sub: 'One line per person' },
+      { label: 'Enter deductions', sub: 'PAYE and NSSA, from your tables' },
       { label: 'Pay & payslips', sub: 'Take-home pay' },
     ],
   },
@@ -241,7 +241,7 @@ const GLOSSARY: [string, string][] = [
   ['Supplier', 'Vendor — the company you buy from'],
   ['Plant', 'Equipment / fleet — machines, tools and vehicles'],
   ['Time sheet', 'Timesheet — hours worked on a job'],
-  ['Wages', 'Payroll — payday, with PAYE and NSSA deducted'],
+  ['Wages', 'Payroll — pay per person, with the PAYE and NSSA you enter'],
   ['Invoice', 'A bill sent to the client for payment'],
   ['Payment certificate', 'The QS certificate saying how much work is due'],
   ['Stand', 'A plot of land; stands / units is what a developer sells'],
@@ -290,8 +290,8 @@ const SPECIAL_LINKS: Record<string, { label: string; href: string }[]> = {
   unitSales: [{ label: 'Stands & unit sales', href: 'm/units' }],
   rental: [{ label: 'Leases & rentals', href: 'm/rentalContracts' }],
   commissioning: [{ label: 'Handover packs', href: 'm/commissioning' }],
-  procurement: [{ label: 'Orders to suppliers', href: 'm/purchaseOrders' }, { label: 'Delivery notes', href: 'm/goodsReceipts' }, { label: 'Three-way match', href: 'three-way-match' }],
-  finance: [{ label: 'Supplier bills', href: 'm/apBills' }, { label: 'Three-way match', href: 'three-way-match' }],
+  procurement: [{ label: 'Orders to suppliers', href: 'm/purchaseOrders' }, { label: 'Delivery notes', href: 'm/goodsReceipts' }, { label: 'Bill checking', href: 'three-way-match' }],
+  finance: [{ label: 'Supplier bills', href: 'm/apBills' }, { label: 'Bill checking', href: 'three-way-match' }],
   wallets: [{ label: 'Client wallets', href: 'wallets' }],
   reports: [{ label: 'Reports', href: 'reports' }, { label: 'Job profitability', href: 'profitability' }, { label: 'Billing & subscription', href: 'billing' }],
   audit: [{ label: 'Settings → activity & alerts', href: 'settings' }],
@@ -405,7 +405,7 @@ export default function DocumentationPage() {
     <Section id="convert" title="Convert to… — one job, one continuous flow" kicker="You do not retype the same job at every stage. Open any record in the chain and press Convert to… to create the next linked draft with the details already filled in.">
       <Card className="p-4">
         <FlowStrip steps={CHAIN_STAGES.map(s => ({ label: s.short, sub: s.optional ? 'Optional step' : s.singular }))}/>
-        <p className="caption mt-3">A tender is optional — a quote can be awarded straight to a job. Every conversion creates a <strong>new</strong> record, links it back to the one you came from, and leaves the original intact. Each step can only be done once, so a double click will not create duplicates.</p>
+        <p className="caption mt-3">A tender is optional — a quote can be awarded straight to a job. Every next step creates a <strong>new</strong> record, links it back to the one you came from, and leaves the original intact. Each step can only be done once, so a double click will not create duplicates.</p>
         <div className="mt-3 grid gap-2 sm:grid-cols-3">
           {[
             ['Where the button is', 'In a record drawer footer, in the Actions column of any list, and on the project 360° record tab.'],
@@ -471,8 +471,8 @@ export default function DocumentationPage() {
             [5, 'Create new', 'The plus sign starts a job, invoice, order or time sheet from any page.'],
             [6, 'Your account', 'Your name at the foot of the menu, or More on a phone. Set the appearance (light, dark or system) and your display currency, or sign out. Reports and saved records keep their own currency.'],
             [7, 'My work', 'Approvals, late invoices, unanswered questions and open safety or quality actions in one list. Every approval is recorded under your name.'],
-            [8, 'Job profitability', 'See each job’s revised contract, actual cost, forecast final cost, margin, billing position and cash gap in one read-only cockpit.'],
-            [9, 'Three-way match', 'Compare purchase orders, delivery notes and supplier bills. Duplicate invoices, missing links and price variances are held before payment.'],
+            [8, 'Job profitability', 'See each job’s revised contract, actual cost, forecast final cost, margin, billing position and cash gap on one page.'],
+            [9, 'Bill checking', 'Compare purchase orders, delivery notes and supplier bills. Duplicate invoices, missing links and price differences are held before payment.'],
             [10, 'Myla Assistant', 'On a paid plan, the box at the top answers questions about your jobs and money, and reads a BOQ, quotation or bill you add.'],
           ].map(([n, t, d]) => <div key={n} className="flex items-start gap-2.5">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-500 text-xs font-bold text-white">{n}</span>
@@ -510,7 +510,7 @@ export default function DocumentationPage() {
         <div className="grid gap-3 sm:grid-cols-3">
           {[
             ['Add more when you grow', 'Need materials, wages, safety or plant? Switch that section on in Settings. Nothing already saved is lost.'],
-            ['Set up for Zimbabwe first', 'USD and ZWG, invoices, PAYE / NSSA, RTGS and mobile money, (Pvt) Ltd and CR14 numbers.'],
+            ['Set up for Zimbabwe first', 'USD and ZWG, invoices, wages, RTGS and mobile money, (Pvt) Ltd and CR14 numbers.'],
             ['Other African countries', 'Country, currency and document wording are settings, so the same system can be rolled out beyond Zimbabwe later.'],
           ].map(([t, d]) => <div key={t} className="rounded-md border border-slate-200 p-3 dark:border-ink-700">
             <p className="card-title">{t}</p><p className="mt-1 caption">{d}</p>

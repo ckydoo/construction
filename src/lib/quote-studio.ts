@@ -1,3 +1,4 @@
+import { round2 } from './round';
 import { recordInvariantErrors } from './record-invariants';
 import { quotePrice, round4, type ClientPriceView } from './quote-pricing';
 /* Quote Studio: one plain-language draft object shared by the full-page
@@ -57,7 +58,6 @@ export type QuoteTemplate = {
   updatedAt?: string;
 };
 
-const round2 = (v: number) => Math.round(v * 100) / 100;
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const text = (v: unknown, max = 3000) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));

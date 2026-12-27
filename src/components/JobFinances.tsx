@@ -12,7 +12,7 @@ import VariationDrawer from './VariationDrawer';
 import { useToast } from './Providers';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { dayMonth, money } from '@/lib/format';
-import { NO_SECTION, type ClaimSummary, type JobFinance } from '@/lib/job-finance';
+import { NO_SECTION, suggestedRelease, type ClaimSummary, type JobFinance } from '@/lib/job-finance';
 import { statusLabel } from '@/lib/labels';
 import { toneFor } from '@/lib/resources';
 import { userMessage } from '@/lib/user-message';
@@ -104,13 +104,13 @@ export function FinanceDrawers({ org, project, finance: f, markup, budgets, budg
 }
 function ReleaseRetention({ org, projectId, finance: f, open, onClose }: { org: string; projectId: string; finance: JobFinance; open: boolean; onClose: () => void }) {
   const r = f.retention, free = Math.max(0, Math.round((r.left - r.drafted) * 100) / 100), router = useRouter(), qc = useQueryClient(), toast = useToast();
-  const [amount, setAmount] = useState(String(r.due || free || '')), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [amount, setAmount] = useState(String(suggestedRelease(r) || '')), [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function save() {
     setBusy(true); setError('');
     try { const x: any = await apiSend(orgApi(org, `projects/${projectId}/retention`), 'POST', { amount: Number(amount) }); await qc.invalidateQueries(); onClose(); toast.push({ tone: 'success', title: 'Draft invoice created', description: `${x.row.number} is ready for you to check and send.` }); router.push(`/${org}/m/arInvoices?open=${x.row.id}`); }
     catch (e: any) { setError(userMessage(e, 'This could not be saved. Please try again.')); setBusy(false); }
   }
   return <Drawer open={open} onClose={() => !busy && onClose()} title="Release retention" subtitle={`${money(r.left, f.currency)} held`} footer={<div className="flex justify-end gap-2"><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} disabled={!(Number(amount) > 0)} onClick={() => void save()}>Create draft invoice</Button></div>}>
-    <div className="space-y-4 p-4 text-[14px]"><p className="muted">{r.due > 0 ? `${money(r.due, f.currency)} is due now.` : `Half is usually released when the work is complete, and the rest ${r.months} months later.`}</p>
+    <div className="space-y-4 p-4 text-[14px]"><p className="muted">{r.due > 0 ? `${money(r.due, f.currency)} is due now.` : `Half is usually released when the work is complete, and the rest ${r.months} months later.${suggestedRelease(r) < free ? ' The first half is filled in.' : ''}`}</p>
       <Field label={`Amount to release (${f.currency})`} fieldKey="amount" error={error}><input className="input text-[14px]" type="number" inputMode="decimal" min="0" max={free} step="any" value={amount} onChange={e => { setAmount(e.target.value); setError(''); }}/></Field></div></Drawer>;
 }

@@ -182,7 +182,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   return NextResponse.json({
     chain,
     options,
-    canRecordReceipt: visibleConversionResource(a.config,a.role,'payments') && !writeGuard(a.config,a.role,'payments') && !capabilityGuard(a.role,'records.create') && !billingGuard(a,{write:true}) && !a.temporaryPassword,
+    canRecordReceipt: ['ISSUED', 'OVERDUE', 'PARTIALLY_PAID'].includes(String(current.status || '').toUpperCase()) && visibleConversionResource(a.config,a.role,'payments') && !writeGuard(a.config,a.role,'payments') && !capabilityGuard(a.role,'records.create') && !billingGuard(a,{write:true}) && !a.temporaryPassword,
     convertedFrom: current.sourceId && current.sourceResource && visibleConversionResource(a.config,a.role,current.sourceResource) && await getRecord(a.orgId,current.sourceResource,current.sourceId,scope) ? {
       resource: current.sourceResource, id: current.sourceId,
       number: current.sourceNumber, label: current.sourceLabel,

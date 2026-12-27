@@ -7,7 +7,7 @@ import { fetchAll } from '@/lib/fetch';
 import { recordsClient } from '@/lib/supabase';
 import { toRow } from '@/lib/records';
 import { canRead, canWrite, isExternal } from '@/lib/catalog';
-import { lateInvoiceRows } from '@/lib/late-invoices';
+import { draftInvoiceRows, lateInvoiceRows } from '@/lib/late-invoices';
 import { billingGuard } from '@/lib/guard';
 import { buildScope, rowAllowed, scopePortal } from '@/lib/access';
 import { resourceFullyEnabled, hrefVisible } from '@/lib/module-visibility';
@@ -42,10 +42,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
   const scope = await buildScope(a);
   const enabled = WORKFLOW_RULES.filter(rule =>
     resourceFullyEnabled(a.config, rule.resource) && canRead(a.role, rule.resource));
-  // Whoever may edit client invoices is also reminded about the late ones.
+  // Whoever may edit client invoices is also reminded about the late ones and the ones not sent.
   const chase = !isExternal(a.role) && resourceFullyEnabled(a.config, 'arInvoices') && canRead(a.role, 'arInvoices') && canWrite(a.role, 'arInvoices');
   if (!enabled.length && !chase) {
-    return NextResponse.json({ items: [], lateInvoices: [], summary: { total: 0, overdue: 0, dueSoon: 0, escalated: 0, actionable: 0, lateInvoices: 0 } }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ items: [], lateInvoices: [], draftInvoices: [], summary: { draftInvoices: 0, total: 0, overdue: 0, dueSoon: 0, escalated: 0, actionable: 0, lateInvoices: 0 } }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   const resources = enabled.map(r => r.resource);
@@ -62,7 +62,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
       .eq('resource', 'projects')
       .is('deleted_at', null), '*', reader),
     chase ? fetchAll('records', q => q.eq('organization_id', a.orgId).eq('resource', 'arInvoices')
-      .not('status', 'in', '(DRAFT,VOID,PAID)').is('deleted_at', null), '*', reader) : Promise.resolve([]),
+      .not('status', 'in', '(VOID,PAID)').is('deleted_at', null), '*', reader) : Promise.resolve([]),
     chase ? fetchAll('records', q => q.eq('organization_id', a.orgId).eq('resource', 'clients')
       .is('deleted_at', null), 'id,title,number', reader) : Promise.resolve([]),
   ]);
@@ -138,19 +138,21 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
   });
 
   const clientNames = new Map<string, string>(clientRecs.map((c: any) => [c.id, c.title || c.number || '']));
-  const lateInvoices = lateInvoiceRows(
-    invoiceRecs.map((r: any) => toRow(r)).filter((row: any) => !scope.kind || rowAllowed(scope, 'arInvoices', row)),
-    { client: id => clientNames.get(id) || '', project: id => projectNames.get(id) || '' }, a.org?.baseCurrency || 'USD');
+  const invoices = invoiceRecs.map((r: any) => toRow(r)).filter((row: any) => !scope.kind || rowAllowed(scope, 'arInvoices', row));
+  const names = { client: (id: string) => clientNames.get(id) || '', project: (id: string) => projectNames.get(id) || '' };
+  const lateInvoices = lateInvoiceRows(invoices, names, a.org?.baseCurrency || 'USD');
+  const draftInvoices = draftInvoiceRows(invoices, names, a.org?.baseCurrency || 'USD');
 
   const summary = {
     lateInvoices: lateInvoices.length,
+    draftInvoices: draftInvoices.length,
     total: items.length,
     overdue: items.filter(i => i.overdue).length,
     dueSoon: items.filter(i => i.dueSoon).length,
     escalated: items.filter(i => i.escalated).length,
     actionable: items.filter(i => i.canAct).length,
   };
-  return NextResponse.json({ items, lateInvoices, summary, generatedAt: new Date().toISOString() }, {
+  return NextResponse.json({ items, lateInvoices, draftInvoices, summary, generatedAt: new Date().toISOString() }, {
     headers: { 'Cache-Control': 'no-store' },
   });
 }

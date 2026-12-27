@@ -1,5 +1,7 @@
 /* What a week of someone's time costs the job, worked out from their monthly pay.
  * Pure, so the form and the server give the same figure. */
+import { round2 } from './round';
+
 type Row = Record<string, any>;
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const blank = (v: unknown) => v === null || v === undefined || v === '';
@@ -14,7 +16,7 @@ export const LABOUR_COST_BASIS = 'monthly pay over a 44-hour week, with overtime
 export function labourCostFor(sheet: Row, employee: Row | null | undefined, jobCurrency: string): number | null {
   const pay = num(employee?.basicSalary), hours = num(sheet.regularHours) + num(sheet.overtimeHours) * OVERTIME_RATE;
   if (!(pay > 0) || !(hours > 0) || up(employee?.currency || 'USD') !== up(jobCurrency)) return null;
-  return Math.round(pay / MONTH_HOURS * hours * 100) / 100;
+  return round2(pay / MONTH_HOURS * hours);
 }
 
 /** The cost to save. A figure typed by hand is kept; one worked out before follows the hours and the person. */

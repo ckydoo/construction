@@ -98,16 +98,17 @@ export function layoutDocument(doc: DocumentModel, measure: Measure): Mark[][] {
   const lines = doc.rows.flatMap(r => (r.kind === 'line' ? [r.line] : []));
   const headings = doc.rows.flatMap(r => (r.kind === 'heading' && r.amount !== null ? [r.amount] : []));
   const widest = (least: number, head: string, values: string[], bold = false) => Math.max(least, w(head, 12) + 14, ...values.map(v => w(v, bold ? 14 : 13, bold) + 14));
-  const amountHead = `Amount, ${doc.symbol}`;
+  const amountHead = `${doc.pay ? 'Gross pay' : 'Amount'}, ${doc.symbol}`;
   const amountW = sums ? Math.max(widest(112, amountHead, priced ? lines.map(l => amount(l.total)) : []), widest(0, '', headings.map(amount), true)) : 0;
-  const rateW = priced ? widest(90, 'Rate', lines.map(l => rate(l.unitPrice))) : 0;
+  const rateW = priced && !doc.pay ? widest(90, 'Rate', lines.map(l => rate(l.unitPrice))) : 0;
   const unitText = (u?: string) => String(u || '').slice(0, 14);
-  const unitW = Math.min(110, widest(58, 'Unit', lines.map(l => unitText(l.unit))));
-  const rateX = RIGHT - amountW, unitX = rateX - rateW - unitW + 14, qtyX = unitX - 14, qtyW = widest(50, 'Qty', lines.map(l => quantity(l.qty)));
+  const unitW = doc.pay ? 0 : Math.min(110, widest(58, 'Unit', lines.map(l => unitText(l.unit))));
+  const rateX = RIGHT - amountW, unitX = rateX - rateW - unitW + 14, qtyX = unitX - 14, qtyW = doc.pay ? 0 : widest(50, 'Qty', lines.map(l => quantity(l.qty)));
   const workW = qtyX - qtyW - X;
   const tableHead = () => {
-    text('Work', X, y + 11, 12, { color: MUTED }); text('Qty', qtyX, y + 11, 12, { color: MUTED, right: true }); text('Unit', unitX, y + 11, 12, { color: MUTED });
-    if (priced) text('Rate', rateX, y + 11, 12, { color: MUTED, right: true });
+    text(doc.pay || 'Work', X, y + 11, 12, { color: MUTED });
+    if (!doc.pay) { text('Qty', qtyX, y + 11, 12, { color: MUTED, right: true }); text('Unit', unitX, y + 11, 12, { color: MUTED }); }
+    if (priced && !doc.pay) text('Rate', rateX, y + 11, 12, { color: MUTED, right: true });
     if (sums) text(amountHead, RIGHT, y + 11, 12, { color: MUTED, right: true });
     y += 24; rule(y, X, W, NAVY, 1.5); y += 2;
   };
@@ -126,8 +127,8 @@ export function layoutDocument(doc: DocumentModel, measure: Measure): Mark[][] {
     room(Math.min(10 + (name.length + detail.length) * 18, 200));
     if (!first) rule(y); first = false;
     const at = y + 18;
-    text(quantity(l.qty), qtyX, at, 13, { color: TEXT, right: true }); text(unitText(l.unit), unitX, at, 13, { color: TEXT });
-    if (r.priced) { text(rate(l.unitPrice), rateX, at, 13, { color: TEXT, right: true }); text(amount(l.total), RIGHT, at, 13, { color: TEXT, right: true }); }
+    if (!doc.pay) { text(quantity(l.qty), qtyX, at, 13, { color: TEXT, right: true }); text(unitText(l.unit), unitX, at, 13, { color: TEXT }); }
+    if (r.priced) { if (!doc.pay) text(rate(l.unitPrice), rateX, at, 13, { color: TEXT, right: true }); text(amount(l.total), RIGHT, at, 13, { color: TEXT, right: true }); }
     y += 5;
     for (const s of name) { room(18); text(s, X, y + 13, 13, { color: TEXT }); y += 18; }
     for (const s of detail) { room(18); text(s, X, y + 12, 12, { color: MUTED }); y += 18; }

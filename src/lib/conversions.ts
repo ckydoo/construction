@@ -1,3 +1,4 @@
+import { round2 } from './round';
 import { clientQuoteLines } from './client-pricing';
 import { taxVisibleFields } from './tax-settings';
 import { statusLabel } from './labels';
@@ -36,7 +37,6 @@ export type ConversionRule = {
   sourcePatch?: (src: any) => Record<string, any>;
 };
 
-const round2 = (v: number) => Math.round(v * 100) / 100;
 const amount = (v: any) => {
   const n = Number(v);
   return Number.isFinite(n) && n !== 0 ? n : null;

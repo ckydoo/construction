@@ -38,7 +38,7 @@ const REPORTS = [
   { group:'People & safety', items:[
     {title:'Staff register',desc:'Staff, teams, grades and contract status',resource:'employees',icon:'UsersRound'},
     {title:'Time sheets & labour cost',desc:'Hours, overtime and labour cost per job',resource:'timesheets',icon:'Clock'},
-    {title:'Wages history',desc:'Gross pay, PAYE / NSSA deductions and take-home pay',resource:'payRuns',icon:'Wallet'},
+    {title:'Wages history',desc:'Gross pay, deductions and take-home pay',resource:'payRuns',icon:'Wallet'},
     {title:'Trade certificate expiry',desc:'Trade tickets, licences and renewals',resource:'certifications',icon:'GraduationCap'},
     {title:'Incidents & follow-up',desc:'Incidents, severity, root cause and actions taken',resource:'incidents',icon:'ShieldCheck'},
     {title:'Site checks & faults',desc:'Check scores, findings and rework',resource:'inspections',icon:'BadgeCheck'},
@@ -68,7 +68,7 @@ export default function ReportsPage(){
       {isLoading?Array.from({length:4}).map((_,i)=><Skeleton key={i} className="h-24"/>):[
         ['Records kept',num(Object.entries(ov?.counts||{}).filter(([k])=>on(k)).reduce((a:number,[,b]:any)=>a+Number(b),0)),true],
         ['Value of jobs',money(ov?.kpis?.contractValue,base,true),on('projects')||on('estimates')],
-        ['Safety score',pct(ov?.kpis?.safetyScore),on('incidents')||on('inspections')],
+        ['Safety score',ov?.kpis?.safetyScore==null?'No scores yet':pct(ov.kpis.safetyScore),on('incidents')||on('inspections')],
         ['Open site queries',num(ov?.kpis?.openRfis),on('rfis')],
       ].filter((x:any)=>x[2]).map(([l,v]:any)=><Card key={String(l)} className="p-3.5"><p className="text-xs font-semibold uppercase tracking-wide muted">{l}</p><p className="mt-1.5 text-[20px] font-semibold tabular-nums">{v}</p></Card>)}
     </div>

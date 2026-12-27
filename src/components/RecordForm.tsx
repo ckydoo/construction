@@ -6,6 +6,7 @@ import { RESOURCE_MAP, type ResourceDef, type Field } from '@/lib/resources';
 import { useUnsavedGuard } from './useUnsavedGuard';
 import { Button, ConfirmDialog, Drawer, Field as FWrap, Icon, Toggle } from './ui';
 import SearchSelect from './SearchSelect';
+import PayLines from './PayLines';
 import LineItemsEditor from './LineItemsEditor';
 import { visibleFields, resourceFullyEnabled, type ConfigLike } from '@/lib/module-visibility';
 import { useQuery } from '@tanstack/react-query';
@@ -166,6 +167,8 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
     const f={...formField(def.id,raw)};
     if(f.key==='projectId'&&filledClient) f.hint=`The client is filled in: ${filledClient}`;
     if(isNew&&def.id==='arInvoices'&&f.key==='dueDate'&&values.dueDate===localDay(30)) f.hint='30 days from today';
+    // A label would press the list's first button, so the pay list has a heading instead.
+    if(def.id==='payRuns'&&f.type==='items') return <div key={f.key} data-field-key={f.key} role="group" aria-label={f.label} className="sm:col-span-2"><p className="label">{f.label}</p>{control(f)}{errors[f.key]&&<p className="mt-1 text-xs text-red-600 dark:text-red-400">{errors[f.key]}</p>}</div>;
     return <FWrap key={f.key} fieldKey={f.key} label={f.label} required={f.required} error={errors[f.key]} hint={f.hint} wide={f.wide||f.type==='tags'||f.type==='items'}>{control(f)}</FWrap>;
   }
 
@@ -185,7 +188,8 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
       }
       case 'boolean': return <div className="flex h-9 items-center"><Toggle checked={!!v} onChange={x=>set(f.key,x)} label={v?'Yes':'No'}/></div>;
       case 'tags': return <input className={common} value={Array.isArray(v)?v.join(', '):v??''} onChange={e=>set(f.key,e.target.value)} placeholder="Comma separated tags"/>;
-      case 'items': return <LineItemsEditor value={v} onChange={lines=>set(f.key,lines)} delivery={def.id==='goodsReceipts'}
+      case 'items': if(def.id==='payRuns') return <PayLines value={v} onChange={lines=>set(f.key,lines)} currency={String(values.currency||'USD')} staffOrg={canRead(meta?.role||'','employees')&&!!config&&resourceFullyEnabled(config,'employees')?org:undefined}/>;
+        return <LineItemsEditor value={v} onChange={lines=>set(f.key,lines)} delivery={def.id==='goodsReceipts'}
         stockOrg={def.id==='goodsReceipts'&&config&&resourceFullyEnabled(config,'inventory')&&canRead(meta?.role||'','inventory')?org:undefined}
         showTax={taxEnabled(config?.tax)} currency={String(values.currency||'USD')} vatPct={Number(values.vatPct)||0} markupPct={Number(values.markup)||0}/>;
       case 'date': return <input className={common} type="date" value={v??''} onChange={e=>set(f.key,e.target.value)}/>;
