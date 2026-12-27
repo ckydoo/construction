@@ -12,6 +12,7 @@ AUTH=$(command -v auth || command -v gotrue || true)
 for x in postgrest mailpit; do command -v $x >/dev/null || { echo "Missing: $x"; exit 1; }; done
 [ -n "$AUTH" ] || { echo "Missing: auth (Supabase Auth)"; exit 1; }
 "$HERE/stop.sh" >/dev/null 2>&1 || true
+! curl -s -o /dev/null http://localhost:3000 || { echo "Something is already running on port 3000. Stop it first, or the checks would test the wrong copy."; exit 1; }
 # Every start gets a new folder and nothing is deleted. $LAB is a link to the newest one.
 [ ! -e "$LAB" ] || [ -L "$LAB" ] || { echo "$LAB is a real folder, not a link. Choose another place with READY_LAB."; exit 1; }
 ln -sfn "$(mktemp -d /tmp/myla-ready-XXXXXX)" "$LAB"; LAB=$(readlink -f "$LAB")
@@ -86,6 +87,6 @@ NEXT_TELEMETRY_DISABLED=1
 C
 set -a; while IFS= read -r line; do export "${line?}"; done <"$LAB/app.env"; set +a
 [ "${1:-}" = --no-build ] || npx next build >"$LAB/build.log" 2>&1 || { tail -30 "$LAB/build.log"; exit 1; }
-run app npx next start -H 127.0.0.1 -p 3000
+run app node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
 wait_for http://127.0.0.1:9999/health; wait_for http://127.0.0.1:3001/; wait_for http://127.0.0.1:8025/; wait_for http://localhost:3000/login
 echo "Myla's private copy is running at http://localhost:3000 (caught email: http://127.0.0.1:8025)"
