@@ -2,6 +2,7 @@ import {computeJobProfitability} from '@/lib/profitability';
 import { budgetRows, orderedNotBilled, owedByClient, recordSummaries } from '@/lib/job-overview';
 import {payableSummary} from '@/lib/payables';
 import { normaliseLines } from '@/lib/financial';
+import { expiredPapers } from '@/lib/papers';
 import { isSubcontract, subcontractSummaries } from '@/lib/subcontracts';
 import { countedBudgets, jobFinance, pricedSource } from '@/lib/job-finance';
 import { taxDefault } from '@/lib/tax-settings';
@@ -114,7 +115,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     },
     markup: outside ? undefined : Number(source?.markup) || 0,
     finance: outside ? null : jobFinance({ project, source: pricedSource(sourceResource, source), grouped, cfg, today, showCost: seesProfit(a.role) && ['none', 'transactions'].includes(job.costSource), taxRate: taxDefault(a.config.tax) }),
-    subcontracts: subcontractSummaries(subs, grouped.apBills || [], new Map(firms.map(f => [String(f.id), String(f.name || f.title || '')]))),
+    subcontracts: subcontractSummaries(subs, grouped.apBills || [], new Map(firms.map(f => [String(f.id), String(f.name || f.title || '')]))).map(s => ({ ...s, papers: expiredPapers(firms.find(f => f.id === subs.find(c => c.id === s.id)?.counterparty), today) })),
     supplierPayables:isExternal(a.role)?null:payableSummary(grouped.apBills||[],cfg),
     sourceDocument: source ? {title:source.name||source.title||source.number,number:source.number,resource:sourceResource,href:`/${encodeURIComponent(org)}/m/${sourceResource}?open=${encodeURIComponent(source.id)}`,items:normaliseLines(source.items).slice(0,100).map(line=>({description:line.description,unit:line.unit,qty:line.qty,unitPrice:line.unitPrice,total:line.total}))} : null,
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,

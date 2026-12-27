@@ -7,6 +7,9 @@ import { toRow } from './records';
 import { WORKFLOW_RULES } from './workflow';
 import { finishedJobs, retentionNotice } from './retention-reminders';
 import { money } from './format';
+import { councilAlerts } from './council';
+import { jobPeople } from './job-alerts';
+import { JUST_EXPIRED_DAYS, PAPER_RESOURCES, SOON_DAYS, paperDateFilter, paperNotice, papersOf } from './papers';
 import { deliverPendingEmails } from './email';
 import { inAppAllowed, type NotificationPreferencesRow } from './notification-preferences';
 import {
@@ -123,6 +126,24 @@ async function retentionNotices(orgMap: Map<string, OrgRow>, now: Date) {
   return out;
 }
 
+/** Papers that run out soon or have just run out. */
+async function paperNotices(orgMap: Map<string, OrgRow>, now: Date) {
+  const today = dayKey(now), rows = await fetchAllAdmin('records', q => q.in('resource', PAPER_RESOURCES).is('deleted_at', null).or(paperDateFilter(dayKey(addDays(now, -JUST_EXPIRED_DAYS)), dayKey(addDays(now, SOON_DAYS)))), 'id,organization_id,project_id,resource,status,title,number,data,created_at,updated_at');
+  const live = rows.filter(r => orgMap.has(r.organization_id) && orgResources(orgMap.get(r.organization_id)!).has(String(r.resource)));
+  const people = Array.from(new Set(live.filter(r => r.resource === 'certifications').map(r => String(toRow(r).employeeId || '')).filter(Boolean)));
+  const names = new Map<string, string>();
+  for (let i = 0; i < people.length; i += 100) for (const e of await fetchAllAdmin('records', q => q.eq('resource', 'employees').in('id', people.slice(i, i + 100)).is('deleted_at', null), 'id,title')) names.set(String(e.id), String(e.title || ''));
+  return live.flatMap(r => papersOf(String(r.resource), toRow(r), today, names).flatMap(p => paperNotice(r.organization_id, p) || []));
+}
+
+/** A council visit that is close, or one whose result nobody recorded. Failures are told at once. */
+async function councilNotices(orgMap: Map<string, OrgRow>, now: Date) {
+  const today = dayKey(now), jobs = await fetchAllAdmin('records', q => q.eq('resource', 'projects').is('deleted_at', null).like('data->>council', '%"booked"%'), 'id,organization_id,project_id,resource,status,title,number,data,created_at,updated_at');
+  return jobs.filter(j => orgMap.has(j.organization_id)).flatMap(j => { const job = toRow(j); return councilAlerts(job, today).filter(x => x.kind !== 'failed').map(x => ({
+    orgId: String(j.organization_id), manager: job.manager, title: x.title, body: `${job.name || job.number}${x.detail ? `. ${x.detail}` : ''}.`, href: `/projects/${encodeURIComponent(String(j.id))}?tab=work`,
+    eventKey: `council:${x.kind === 'waiting' ? 'result' : 'visit'}:${j.id}:${x.stage.id}:${x.stage.booked}` })); });
+}
+
 export async function runReminderSweep(now = new Date()): Promise<{ created: number; candidates: number }> {
   const { orgMap, items, support, nowMs } = await collectState(now);
   let created = 0;
@@ -158,6 +179,15 @@ export async function runReminderSweep(now = new Date()): Promise<{ created: num
   for (const n of await retentionNotices(orgMap, now)) {
     const people = await rolesFor(n.orgId, 'retention', ['OWNER', 'ADMIN', 'FINANCE_MANAGER', 'ACCOUNTANT']);
     if (await notifyUsersByCategory(n.orgId, people, 'tasks', n.title, n.body, 'INFO', n.href, n.eventKey, { respectQuietHours: true, now })) created++;
+  }
+
+  for (const n of await paperNotices(orgMap, now)) {
+    const people = await rolesFor(n.orgId, `papers:${n.roles.join()}`, n.roles);
+    if (await notifyUsersByCategory(n.orgId, people, 'tasks', n.title, n.body, n.kind, n.href, n.eventKey, { respectQuietHours: true, now })) created++;
+  }
+
+  for (const n of await councilNotices(orgMap, now)) {
+    if (await notifyUsersByCategory(n.orgId, await jobPeople(n.orgId, n.manager), 'tasks', n.title, n.body, 'WARNING', n.href, n.eventKey, { respectQuietHours: true, now })) created++;
   }
 
   for (const ticket of support) {

@@ -26,6 +26,8 @@ import { withoutIds } from '@/lib/activity-text';
 import { jobInvoiceDraft } from '@/lib/job-invoice';
 import { ClaimsList, CostBySection, FinanceDrawers, FinanceFigures, VariationsList, type VariationTarget } from '@/components/JobFinances';
 import Subcontracts from '@/components/Subcontracts';
+import CouncilInspections from '@/components/CouncilInspections';
+import { councilAlerts } from '@/lib/council';
 import { extraDays } from '@/lib/extra-time-days';
 import type { JobFinance } from '@/lib/job-finance';
 import { localDay } from '@/lib/quote-studio';
@@ -142,7 +144,7 @@ function ProjectPage(){
     ...(canEdit&&closed?[{label:'Reopen job',icon:'RotateCcw',onSelect:()=>save.mutate({kind:'reopen',values:{status:'ACTIVE'}})}]:[]),
   ];
   const retentionDue=canInvoice||closed&&on('arInvoices')&&canWrite(role,'arInvoices')?finance?.retention.due||0:0;
-  const attention=[...(retentionDue>0?[{key:'retention',icon:'Wallet',title:`Release retention, ${formatMoney(retentionDue,finance!.currency)}`,detail:'The work is complete, so this can be invoiced',button:'Release',href:`/projects/${encodeURIComponent(id)}?tab=finances`}]:[]),...(closed?[]:jobAttention({grouped:g,role,currency:recordCur,today,format:(n,c)=>formatMoney(n,c),day:dayMonth}))];
+  const attention=[...(retentionDue>0?[{key:'retention',icon:'Wallet',title:`Release retention, ${formatMoney(retentionDue,finance!.currency)}`,detail:'The work is complete, so this can be invoiced',button:'Release',href:`/projects/${encodeURIComponent(id)}?tab=finances`}]:[]),...(outside||closed?[]:councilAlerts(p,localDay()).map(x=>({key:`council-${x.stage.id}`,icon:'Stamp',title:x.title,detail:x.detail,button:'Open',href:`/projects/${encodeURIComponent(id)}?tab=work`}))),...(closed?[]:jobAttention({grouped:g,role,currency:recordCur,today,format:(n,c)=>formatMoney(n,c),day:dayMonth}))];
   const overdue=owed?.daysOverdue>0?`${owed.daysOverdue} day${owed.daysOverdue===1?'':'s'} overdue`:'';
   const contractFigure=role!=='SUBCONTRACTOR_EXTERNAL'&&<Figure label="Contract value" value={data?.finance?formatMoney(data.finance.claim.contract,data.finance.currency):formatMoney(d?.contractValue,cur)} sub={on('arInvoices')?`${formatMoney(t?.billed,cur)} invoiced so far`:undefined}/>;
   const owedFigure=owed&&<Figure label={outside?'Still to pay':'Outstanding'} value={formatMoney(owed.outstanding,cur)} sub={overdue||(owed.outstanding>0?'None of it is overdue':'Nothing is owed')} alert={!!overdue}/>;
@@ -201,6 +203,7 @@ function ProjectPage(){
 
     {!list&&tab==='work'&&<div className="space-y-8">
       {['tasks','changeOrders'].filter(on).map(r=><ResourceTable key={r} org={org} resource={r} embedded fixedProjectId={id}/>)}
+      {!outside&&<CouncilInspections org={org} project={p} canEdit={canEdit&&!closed}/>}
       {data?.sourceDocument&&<Card className="p-4 sm:p-5"><h2 className="text-sm font-semibold">Original quotation</h2><Link className="mt-1 inline-block text-sm underline" href={data.sourceDocument.href}>{data.sourceDocument.number} · {data.sourceDocument.title}</Link><p className="mt-1 text-[13px] muted">These are the quotation’s current lines. They change if the quotation is edited.</p>{data.sourceDocument.items?.length>0&&<details className="mt-3"><summary className="cursor-pointer text-sm font-medium">View the lines</summary><ul className="mt-2 divide-y divider">{data.sourceDocument.items.map((line:any,i:number)=><li key={i} className="flex justify-between gap-4 py-2 text-sm"><span>{line.description}</span><span className="shrink-0 muted">{line.qty} {line.unit}</span></li>)}</ul></details>}</Card>}
     </div>}
 

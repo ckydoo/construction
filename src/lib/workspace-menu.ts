@@ -18,7 +18,7 @@ export const MENU_AREAS: AreaDef[] = [
     tab('Tenders', 'bids'), tab('Stands & unit sales', 'units'),
   ] },
   { id: 'jobs', label: 'Jobs', icon: 'HardHat', about: 'The work, from start to handover', tabs: [
-    tab('All jobs', 'projects'), tab('Tasks', 'tasks'), tab('Work reports', 'dailyLogs'), tab('Files', 'library'),
+    tab('All jobs', 'projects'), tab('Tasks', 'tasks'), tab('Work reports', 'dailyLogs'), tab('Files', 'library', 'papers'),
     tab('Contracts & variations', 'contracts', 'changeOrders'), tab('Queries & drawings', 'rfis', 'submittals'),
     tab('Meetings', 'meetings'), tab('Safety & permits', 'toolboxTalks', 'incidents', 'permits'),
     tab('Quality', 'inspections', 'ncrs', 'itps'), tab('Snags & handover', 'punchLists', 'commissioning'),

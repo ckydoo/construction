@@ -11,10 +11,11 @@ export function portalKind(role: string): PortalKind | null {
   return role === 'CLIENT_EXTERNAL' ? 'client' : role === 'SUBCONTRACTOR_EXTERNAL' ? 'subcontractor' : null;
 }
 
+// `council` holds notes on what an inspector wants fixed. Only the app leaves it out; the database function hides the money.
 const JOB_COST_FIELDS = ['budget', 'costToDate', 'proposedEstimateCost'];
 const PRIVATE_FIELDS: Record<PortalKind, Record<string, string[]>> = {
-  client: { projects: JOB_COST_FIELDS, changeOrders: ['approvalActorId', 'approvedBy'] },
-  subcontractor: { projects: [...JOB_COST_FIELDS, 'contractValue', 'fundedAmount', 'remainingToFund'] },
+  client: { projects: [...JOB_COST_FIELDS, 'council'], changeOrders: ['approvalActorId', 'approvedBy'] },
+  subcontractor: { projects: [...JOB_COST_FIELDS, 'council', 'contractValue', 'fundedAmount', 'remainingToFund'] },
 };
 
 const text = (v: unknown) => String(v ?? '').toUpperCase();
