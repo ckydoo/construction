@@ -35,6 +35,7 @@ const SPECIAL = [
   { id:'my-work', label:'My work', group:'Overview', icon:'Inbox', href:'/my-work', module:'dashboard', teamOnly:true },
   { id:'ai-assistant', label:'Myla Assistant', group:'Overview', icon:'Sparkles', href:'/ai-assistant' },
   { id:'library', label:'Document library', group:'Jobs & sites', icon:'FolderOpen', href:'/library', module:'documents', resource:'documents' },
+  { id:'papers', label:'Papers that expire', group:'Jobs & sites', icon:'Clock', href:'/papers', module:'documents', resource:'documents', teamOnly:true },
   { id:'three-way-match', label:'Bill checking', group:'Materials & suppliers', icon:'ClipboardCheck', href:'/three-way-match', module:'procurement', alsoModule:'finance', resource:'purchaseOrders', teamOnly:true },
   { id:'wallets', label:'Client wallets', group:'Money & invoices', icon:'CreditCard', href:'/wallets', module:'wallets', cap:'wallet.read' },
   { id:'reports', label:'Reports', group:'Reports & extras', icon:'BarChart3', href:'/reports', module:'reports' },

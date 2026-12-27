@@ -18,6 +18,7 @@ export function subcontractWork(bill: Row): number {
 export type SubcontractSummary = {
   id: string; number: string; name: string; company: string; status: string; value: number; retentionPct: number;
   claimed: number; held: number; /** Checked and not paid yet. */ toPay: number; paid: number; claims: number; section: string;
+  /** Papers of theirs that have run out, in words. */ papers?: string;
 };
 export function subcontractSummaries(contracts: Row[], bills: Row[], companies: Map<string, string>): SubcontractSummary[] {
   return contracts.filter(c => isSubcontract(c) && up(c.status) !== 'TERMINATED').map(c => {

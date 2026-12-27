@@ -4,6 +4,9 @@ import { pipelineRows, moneyByCurrency } from '@/lib/commercial-summary';
 import {payableSummary, billOutstanding} from '@/lib/payables';
 import {lateInvoiceRows} from '@/lib/late-invoices';
 import {computeJobProfitability,profitabilityCostBreakdown} from '@/lib/profitability';
+import { councilAlerts } from '@/lib/council';
+import { needsRenewal, paperHeadline } from '@/lib/papers';
+import { loadPapers } from '@/lib/papers-data';
 import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -42,7 +45,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const data: Record<string, any[]> = {};
   await Promise.all(ids.map(async r => { data[r] = await rowsForScoped(a, scope, r); }));
   const sb = await supabase();
-  const [notifications, audit, allCounts, walletRows, txns] = await Promise.all([
+  const [papers, notifications, audit, allCounts, walletRows, txns] = await Promise.all([
+    loadPapers(a, scope).then(rows => rows.filter(needsRenewal)).catch(() => []),
     isExternal(a.role) ? Promise.resolve({ data: [] }) : sb.from('notifications').select('*').eq('organization_id', a.orgId).order('created_at', { ascending: false }).limit(12),
     isExternal(a.role) ? Promise.resolve({ data: [] }) : sb.from('audit_logs').select('*').eq('organization_id', a.orgId).order('created_at', { ascending: false }).limit(10),
     scope.kind ? Promise.resolve({}) : countsByResource(a.orgId, visible),
@@ -118,8 +122,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   if (overdueRfis.length) push('Site queries', `${overdueRfis.length} site ${n(overdueRfis,'query','queries')} waiting for a late answer`, overdueRfis.slice(0, 2).map(r => r.subject).join(' · '), '/m/rfis', 'red');
   const pendingCo = (data.changeOrders || []).filter(c => ['SUBMITTED', 'UNDER_REVIEW'].includes(c.status));
   if (pendingCo.length) push('Variations', `${pendingCo.length} ${n(pendingCo,'variation','variations')} waiting for approval`, `Worth ${money(sumBase(pendingCo, 'amount'), cfg.base)}`, '/m/changeOrders', 'amber');
-  const expiring = (data.certifications || []).filter(c => ['EXPIRING', 'EXPIRED'].includes(c.status));
-  if (expiring.length) push('Certificates', `${expiring.length} trade ${n(expiring,'certificate','certificates')} expiring or expired`, 'Renew before the person goes back on site', '/m/certifications', 'amber');
+  if (papers.length) push('Papers', paperHeadline(papers), papers.slice(0, 2).map(x => `${x.paper}${x.holder ? `, ${x.holder}` : ''}`).join(' · '), a.role === 'HR_MANAGER' ? '/m/certifications' : '/papers', papers.some(x => x.state === 'expired') ? 'red' : 'amber');
+  const failed = outside ? [] : projects.flatMap(p => councilAlerts(p, todayKey).filter(x => x.kind === 'failed').map(x => ({ p, x })));
+  if (failed.length) push('Council', `${failed.length} council ${n(failed,'inspection','inspections')} failed`, failed.slice(0, 2).map(({ p, x }) => `${x.stage.name}, ${p.name}`).join(' · '), new Set(failed.map(f => f.p.id)).size === 1 ? `/projects/${encodeURIComponent(failed[0].p.id)}?tab=work` : '/m/projects', 'red');
   const lowStock = (data.inventory || []).filter(s => ['LOW', 'OUT_OF_STOCK'].includes(s.status));
   if (lowStock.length) push('Stores', `${lowStock.length} stock ${n(lowStock,'item','items')} running low`, 'Send a material request to restock', '/m/inventory', 'amber');
   const openInc = (data.incidents || []).filter(i => i.status !== 'CLOSED');

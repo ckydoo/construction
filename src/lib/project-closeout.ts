@@ -13,6 +13,7 @@ import { unbilledWork } from './job-finance';
 import { loadJobFinance } from './job-finance-data';
 import { resourceFullyEnabled } from './module-visibility';
 import { money } from './format';
+import { councilOf, passedCount } from './council';
 import { billOutstanding } from './payables';
 
 export const CLOSURE_TYPES = ['COMPLETION', 'CANCELLATION', 'ADMINISTRATIVE'] as const;
@@ -89,6 +90,8 @@ export async function projectCloseout(orgId: string, id: string, a: AuthCtx, sco
   const issues: CloseoutIssue[] = [];
   if (finance && unbilled > 0.004) issues.push({ key: 'unbilled', label: 'Work not invoiced yet', detail: `${money(unbilled, finance.currency)} of the ${money(finance.claim.contract, finance.currency)} contract has not been claimed or invoiced.` });
   if (incompleteTasks > 0) issues.push({ key: 'tasks', label: 'Unfinished tasks', detail: `${incompleteTasks} task${incompleteTasks === 1 ? '' : 's'} not complete or cancelled.` });
+  const council = councilOf(project);
+  if (council && passedCount(council) < council.stages.length) issues.push({ key: 'council', label: 'Council inspections not passed', detail: `${passedCount(council)} of ${council.stages.length} stages passed. Next: ${council.stages.find(s => s.result !== 'PASSED')?.name}.` });
   if (progress < 100) issues.push({ key: 'progress', label: 'Work below 100%', detail: `Physical progress is recorded at ${progress}%.` });
   if (pendingChangeOrders > 0) issues.push({ key: 'variations', label: 'Variations awaiting decision', detail: `${pendingChangeOrders} variation${pendingChangeOrders === 1 ? ' is' : 's are'} submitted or under review.` });
   if (draftInvoices > 0) issues.push({ key: 'drafts', label: 'Unissued invoices', detail: `${draftInvoices} draft invoice${draftInvoices === 1 ? '' : 's'} has never been issued.` });

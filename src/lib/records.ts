@@ -19,6 +19,7 @@ import { listView, rowInView, viewFilter } from './list-views';
 import { refusalReason } from './save-refusal';
 import { syncExtraTime } from './extra-time';
 import { duplicateBillWarning } from './duplicate-bill';
+import { subcontractPaperWarning } from './papers-data';
 import { labourCostWarning, withLabourCost, withPayBasis } from './labour-cost-data';
 import { jobManagerRule, linkOwnStaffRecord } from './own-staff';
 
@@ -324,7 +325,7 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
   if (error) dbError(error);
   await logActivity(orgId, userId, actor, 'CREATE', def.id, `Created ${def.singular.toLowerCase()} “${title}” (${number})`);
   const row = toRow(rec);
-  return { ok:true as const, row, warning: labourCostWarning(def.id, row) || await duplicateBillWarning(orgId, def.id, row) };
+  return { ok:true as const, row, warning: labourCostWarning(def.id, row) || await duplicateBillWarning(orgId, def.id, row) || await subcontractPaperWarning(orgId, def.id, row) };
 }
 
 export async function updateRecord(orgId:string, userId:string|undefined, actor:string, def:ResourceDef, id:string, input:Record<string,any>, opts?:{ expectedStatus?:string; expectedUpdatedAt?:string }) {
@@ -394,7 +395,7 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   const row = toRow(rec);
   const time = def.id === 'changeOrders' ? await syncExtraTime(orgId, row, existing.status, row.status) : {};
   if (time.log) await logActivity(orgId, userId, actor, 'UPDATE', 'projects', time.log);
-  return { ok:true as const, row, warning: time.warning || labourCostWarning(def.id, row) || await duplicateBillWarning(orgId, def.id, row) };
+  return { ok:true as const, row, warning: time.warning || labourCostWarning(def.id, row) || await duplicateBillWarning(orgId, def.id, row) || await subcontractPaperWarning(orgId, def.id, row) };
 }
 
 /** The database refuses to delete invoices, receipts and approvals that others rely on. */
