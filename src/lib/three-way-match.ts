@@ -6,6 +6,8 @@
  * saved records, PDFs and CSV exports keep their original currency.
  */
 import { toBase, hasRate, type CurrencyConfig } from './currency';
+import { normaliseLines, type DocLine } from './financial';
+import { lineName } from './linked-draft';
 
 export type MatchTone = 'green' | 'amber' | 'red' | 'slate';
 export type MatchStatus = 'MATCHED' | 'REVIEW' | 'BLOCKED' | 'AWAITING';
@@ -42,6 +44,11 @@ export type MatchGroup = {
   orderedQty: number | null;
   receivedQty: number | null;
   quantityVariance: number | null;
+  /** Order lines, and how many of them have fully arrived. Null when quantities were not captured. */
+  lineCount: number | null;
+  fullLines: number | null;
+  /** What was billed for goods that have not arrived, in the workspace currency. */
+  billedNotReceived: number;
   receiptCount: number;
   acceptedReceiptCount: number;
   disputedReceiptCount: number;
@@ -139,6 +146,31 @@ const titleOf = (row: any, fallback: string) => str(row?.name || row?.title || r
 function parseQty(text: unknown): number | null {
   const match = /Qty\s*([0-9]+(?:\.[0-9]+)?)/i.exec(str(text));
   return match ? Number(match[1]) : null;
+}
+type LineMatch = { ordered: number; received: number | null; lines: number; full: number | null; /** Share of the order's value that has not arrived. */ missing: number; differs: boolean; /** Value billed beyond the delivery, at order prices. Null when the bills name no lines of this order. */ overBilled: number | null };
+/** Order, delivery and bill quantities compared line by line. Lines are matched by name, as deliveries are everywhere else. */
+function matchLines(po: any, receipts: any[], bills: any[]): LineMatch | null {
+  const lines = (row: any) => Array.isArray(row?.items) ? normaliseLines(row.items).filter(l => l.qty > 0) : [];
+  const byName = (list: DocLine[]) => list.reduce((m, l) => m.set(lineName(l.description), (m.get(lineName(l.description)) || 0) + l.qty), new Map<string, number>());
+  const orderLines = lines(po); if (!orderLines.length) return null;
+  const ordered = byName(orderLines), arrived = byName(receipts.flatMap(lines)), billed = byName(bills.flatMap(lines));
+  const value = new Map<string, number>();
+  for (const l of orderLines) value.set(lineName(l.description), (value.get(lineName(l.description)) || 0) + l.total);
+  const total = [...value.values()].reduce((t, v) => t + v, 0), sumOf = (m: Map<string, number>) => round2([...m.values()].reduce((t, v) => t + v, 0));
+  // A delivery that names other things cannot be compared with this order.
+  const known = arrived.size > 0 && [...arrived.keys()].every(k => ordered.has(k));
+  const base = { ordered: sumOf(ordered), lines: ordered.size };
+  if (!known) return { ...base, received: null, full: null, missing: 0, differs: false, overBilled: null };
+  const near = (qty: number) => qty * (THREE_WAY_TOLERANCE_PCT / 100) + 1e-6;
+  let full = 0, missing = 0, differs = false, over = 0;
+  for (const [name, qty] of ordered) {
+    const got = arrived.get(name) || 0, rate = (value.get(name) || 0) / qty, extra = (billed.get(name) || 0) - got;
+    if (got >= qty - near(qty)) full++; else missing += (qty - got) * rate;
+    if (Math.abs(got - qty) > near(qty)) differs = true;
+    if (extra > near(qty)) over += extra * rate;
+  }
+  const comparable = billed.size > 0 && bills.every(b => lines(b).length > 0) && [...billed.keys()].every(k => ordered.has(k));
+  return { ...base, received: sumOf(arrived), full, missing: total ? missing / total : 0, differs, overBilled: comparable && total ? over / total : null };
 }
 function cleanDiscrepancy(text: unknown): string {
   const s = str(text).trim();
@@ -247,16 +279,23 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
         cleanDiscrepancy(receipt.discrepancies) || str(receipt.deliveryNote || '')));
     }
 
-    const orderedQty = parseQty(po.items);
-    const parsedReceiptQty = receipts.map(r => parseQty(r.items)).filter((x): x is number => x !== null);
-    const receivedQty = parsedReceiptQty.length ? parsedReceiptQty.reduce((t, q) => t + q, 0) : null;
-    const quantityVariance = orderedQty !== null && receivedQty !== null ? receivedQty - orderedQty : null;
+    // Lines are compared one by one. Older records hold "Qty 10" as text instead.
+    const match = matchLines(po, acceptedReceipts, postedBills);
+    const parsedReceiptQty = match ? [] : receipts.map(r => parseQty(r.items)).filter((x): x is number => x !== null);
+    const orderedQty = match ? match.ordered : parseQty(po.items);
+    const receivedQty = match ? match.received : parsedReceiptQty.length ? parsedReceiptQty.reduce((t, q) => t + q, 0) : null;
+    const quantityVariance = orderedQty !== null && receivedQty !== null ? round2(receivedQty - orderedQty) : null;
     const quantityTolerance = orderedQty !== null ? Math.max(1, orderedQty * (THREE_WAY_TOLERANCE_PCT / 100)) : 0;
 
     const tolerance = Math.max(0, orderValue * (THREE_WAY_TOLERANCE_PCT / 100));
     const priceVariance = postedBills.length ? billedAmount - orderValue : 0;
     const variancePct = orderValue ? (priceVariance / orderValue) * 100 : 0;
     const outstandingAmount = Math.max(0, billedAmount - paidAmount);
+    // Bills that list the order's lines are compared by quantity. Others are
+    // compared by value, and only when part of the order has not arrived.
+    const billedNotReceived = !match || match.received === null || !postedBills.length ? 0
+      : round2(match.overBilled !== null ? match.overBilled * orderValue : Math.min(match.missing * orderValue, Math.max(0, billedAmount - (1 - match.missing) * orderValue)));
+    const billedTooSoon = billedNotReceived > (match?.overBilled ? 0.004 : tolerance);
 
     const flags: string[] = [];
     const add = (flag: string) => { if (!flags.includes(flag)) flags.push(flag); };
@@ -268,6 +307,7 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
     if (!postedBills.length && (acceptedReceipts.length || ['RECEIVED', 'PARTIALLY_RECEIVED'].includes(upper(po.status)))) add('No supplier bill linked');
     if (postedBills.length && ['DRAFT', 'PENDING_APPROVAL'].includes(upper(po.status))) add('Unapproved purchase order billed');
     if (draftBills.length) add('Draft supplier bill linked');
+    if (billedTooSoon) add('Billed for more than was delivered');
     if (disputedReceipts.length) add('Delivery dispute recorded');
     if (partialReceipts.length) add('Partial delivery recorded');
     if (overdueBills.length) add('Overdue supplier bill');
@@ -277,12 +317,13 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
     }
     if (postedBills.length && !orderValue) add('No purchase order value to match');
     if (paidAmount > billedAmount + tolerance) add('Overpaid supplier bill');
-    if (quantityVariance !== null && Math.abs(quantityVariance) > quantityTolerance) add('Quantity variance');
+    if (match ? match.differs : quantityVariance !== null && Math.abs(quantityVariance) > quantityTolerance) add('Quantity variance');
     if ((orderedQty === null || receivedQty === null) && (postedBills.length || acceptedReceipts.length)) add('Line quantities not captured');
     if ([...billCurrencies].some(c => c !== poCurrency)) add('Bill currency differs from purchase order');
     if (localMissing.size) add('Missing manual FX rate');
 
     const blocking = [
+      'Billed for more than was delivered',
       'Duplicate supplier invoice number', 'Billed before goods receipt',
       'Unapproved purchase order billed', 'Delivery dispute recorded',
       'Overpaid supplier bill', 'Missing manual FX rate',
@@ -307,6 +348,7 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
     const recommendation = hasDuplicate ? 'Hold payment: possible duplicate supplier invoice.'
       : flags.includes('Billed before goods receipt') ? 'Hold payment until an accepted goods receipt is linked.'
         : flags.includes('Unapproved purchase order billed') ? 'Do not pay: approve the purchase order first.'
+          : billedTooSoon ? `Hold payment: ${round2(billedNotReceived).toLocaleString('en-GB', { minimumFractionDigits: 2 })} ${cfg.base} is billed for goods that have not arrived. Ask the supplier to deliver the rest or correct the bill.`
           : flags.includes('Delivery dispute recorded') ? 'Resolve the delivery discrepancy before payment.'
             : flags.includes('Overbilled against purchase order') ? 'Request a corrected invoice or credit note from the supplier.'
               : flags.includes('Price variance over tolerance') ? 'Buyer to review the price variance before payment.'
@@ -334,7 +376,7 @@ export function buildThreeWayMatch(input: ThreeWayInput): ThreeWayResponse {
       projectName: nameFrom(projects, po.projectId), currency: poCurrency,
       href: docHref(org, 'purchaseOrders', poId),
       stage, stageLabel, orderValue: round2(orderValue),
-      orderedQty, receivedQty, quantityVariance,
+      orderedQty, receivedQty, quantityVariance, lineCount: match?.lines ?? null, fullLines: match?.full ?? null, billedNotReceived: billedTooSoon ? billedNotReceived : 0,
       receiptCount: receipts.length, acceptedReceiptCount: acceptedReceipts.length,
       disputedReceiptCount: disputedReceipts.length, billCount: bills.length,
       postedBillCount: postedBills.length, draftBillCount: draftBills.length,

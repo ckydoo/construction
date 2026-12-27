@@ -1,6 +1,7 @@
 /* One job's money, by section: what was priced, what it costs, what has been
  * claimed and what is held back. Pure, so every figure can be checked without a
  * page. All amounts are in the job's own currency. */
+import { isUncosted } from './labour-cost';
 import { normaliseLines, type DocLine } from './financial';
 import { clientQuoteLines } from './client-pricing';
 import { recognisedBill } from './payables';
@@ -100,6 +101,13 @@ export function claimBasis(input: { project: Row; work: WorkRow[]; contracts: Ro
   };
 }
 
+/** How much of the work the client has been asked to pay for, as a whole percentage. Draft claims do not count. */
+export function claimedProgress(finance: { claim: Pick<ClaimBasis, 'contract' | 'otherCurrency'>; currency: string }, invoices: Row[], certificates: Row[]): number {
+  if (!(finance.claim.contract > 0)) return 0;
+  const sent = claimRecords(invoices, certificates).filter(r => !['DRAFT', 'REJECTED'].includes(up(r.status)) && up(r.currency || finance.currency) === up(finance.currency));
+  return Math.min(100, Math.max(0, Math.floor(sent.reduce((t, r) => t + workClaimed(r), 0) / finance.claim.contract * 100 + 0.001)));
+}
+
 /** Contract value that no claim or other sent invoice covers yet. */
 export const unbilledWork = (c: Pick<ClaimBasis, 'contract' | 'depositLeft' | 'earlierLeft' | 'otherCurrency'>, claimed: number) =>
   // Invoices in another currency cannot be compared with the contract, so nothing is said.
@@ -163,7 +171,7 @@ export function workOutClaim(basis: ClaimBasis, entry: ClaimEntry, opts: { reten
 /* ---------- Retention ---------- */
 export type Retention = { held: number; released: number; /** On a release invoice that is not sent yet. Still held, but not free to release again. */ drafted: number; left: number; pct: number; finalDate: string | null; due: number; months: number };
 /** Usually half is released when the work is complete and the rest when the defects period ends. */
-export function retentionState(project: Row, contracts: Row[], invoices: Row[], certificates: Row[], today: string): Retention {
+export function retentionState(project: Row, contracts: Row[], invoices: Row[], certificates: Row[], today: string, quotation?: Row | null): Retention {
   const live = invoices.filter(i => up(i.status) !== 'VOID');
   const held = round2(claimRecords(live, certificates).reduce((t, r) => t + retentionHeldOn(r), 0));
   const releases = (draft: boolean) => sum(live.filter(i => i.kind === 'RETENTION' && (up(i.status) === 'DRAFT') === draft), i => num(i.amount ?? i.total));
@@ -178,7 +186,7 @@ export function retentionState(project: Row, contracts: Row[], invoices: Row[], 
     finalDate = new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
   }
   const due = !complete ? 0 : finalDate && finalDate <= today ? held : round2(held / 2);
-  return { held, released, drafted, left: Math.max(0, round2(held - released)), pct: num(prime?.retentionPct), finalDate, due: Math.max(0, round2(due - released - drafted)), months };
+  return { held, released, drafted, left: Math.max(0, round2(held - released)), pct: num(prime?.retentionPct ?? quotation?.retentionPct), finalDate, due: Math.max(0, round2(due - released - drafted)), months };
 }
 
 /* ---------- Cost by section ---------- */
@@ -238,6 +246,7 @@ export type ClaimSummary = { id: string; resource: string; title: string; number
 export const opensAsClaim = (resource: string, r: Row) => up(r.status) === 'DRAFT' && !!r.projectId && r.sourceResource !== 'paymentApps' && ['arInvoices', 'paymentApps'].includes(resource) && normaliseLines(r.items).some(isClaimLine);
 export type JobFinance = {
   currency: string; work: WorkRow[]; claim: ClaimBasis; claimed: number; retention: Retention; costs: SectionCost[] | null; claims: ClaimSummary[];
+  /** Approved time sheets that add nothing to the cost. */ uncosted: number;
   variations: { approved: number; count: number; waiting: number };
 };
 const TITLES: Record<string, string> = { DEPOSIT: 'Deposit', RETENTION: 'Retention release' };
@@ -264,8 +273,9 @@ export function jobFinance({ project, source, grouped: g, cfg, today, showCost, 
   const claim = claimBasis({ project, work, contracts, quotation: quote, invoices, certificates, currency, taxRate, editing });
   return {
     currency, work, claim, claimed: round2(claim.rows.reduce((t, r) => t + r.previous, 0)),
-    retention: retentionState(project, contracts, invoices, certificates, today),
+    retention: retentionState(project, contracts, invoices, certificates, today, quote),
     costs: showCost ? costBySection({ project, work, budgets: g.budgets || [], changeOrders, quotedCost: normaliseLines(quote?.items), purchaseOrders: g.purchaseOrders || [], apBills: g.apBills || [], expenses: g.expenses || [], timesheets: g.timesheets || [], workOrders: g.workOrders || [], currency, cfg }) : null,
+    uncosted: showCost ? (g.timesheets || []).filter(isUncosted).length : 0,
     claims: claimSummaries(invoices, certificates),
     variations: { approved: sum(changeOrders.filter(approvedVariation), v => num(v.amount)), count: changeOrders.filter(approvedVariation).length, waiting: changeOrders.filter(v => ['SUBMITTED', 'UNDER_REVIEW'].includes(up(v.status))).length },
   };

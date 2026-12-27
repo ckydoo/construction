@@ -5,6 +5,7 @@ import { getResource } from '@/lib/resources';
 import { readGuard, writeGuard, deleteGuard, capabilityGuard, billingGuard, saveRefused } from '@/lib/guard';
 import { buildScope } from '@/lib/access';
 import { getRecord, updateRecord, deleteRecord } from '@/lib/records';
+import { recordClaimProgress } from '@/lib/claim-progress';
 import { commentView, attachmentView } from '@/lib/views';
 import { validateWorkflowTransition } from '@/lib/workflow';
 
@@ -48,6 +49,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   try { result = await updateRecord(a.orgId, a.userId, a.name, def, id, body); }
   catch (e) { return saveRefused(e); }
   if (!result.ok) return NextResponse.json({ error: 'Validation failed', errors: result.errors }, { status: (result as any).status || 400 });
+  if (result.row.status !== prior.status) await recordClaimProgress(a, resource, result.row);
   return NextResponse.json({ row: result.row, warning: result.warning });
 }
 

@@ -7,6 +7,7 @@ import { apiAuth } from '@/lib/auth';
 import { getResource } from '@/lib/resources';
 import { billingGuard, capabilityGuard, writeGuard } from '@/lib/guard';
 import { buildScope } from '@/lib/access';
+import { recordClaimProgress } from '@/lib/claim-progress';
 import { getRecord, logActivity, updateRecord } from '@/lib/records';
 import { notifyUsersByCategory, roleUserIds } from '@/lib/notification-service';
 import { resolveWorkflowAction } from '@/lib/workflow';
@@ -50,6 +51,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ org: st
   const result = await updateRecord(a.orgId, a.userId, a.name, def, id, patch, { expectedStatus: String(src.status || '') });
   if (!result.ok) return NextResponse.json({ error: result.errors?._ || 'Validation failed', errors: result.errors }, { status: (result as any).status || 400 });
 
+  await recordClaimProgress(a, resource, result.row);
+
   const label = `${src.number || resource} · ${src.title || src.name || src.subject || ''}`.trim();
   const detail = `${action.note}: ${label}${note ? ` — ${note}` : ''}`;
   await logActivity(a.orgId, a.userId, a.name, 'APPROVE', resource, detail);
@@ -63,5 +66,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ org: st
     `${label} moved to ${statusLabel(action.to).toLowerCase()}${note ? ` — ${note}` : ''}`,
     'SUCCESS', `/m/${resource}?open=${encodeURIComponent(id)}`, `workflow-action:${fingerprint}`);
 
-  return NextResponse.json({ ok: true, row: result.row, action: { id: action.id, label: action.label, to: action.to } });
+  return NextResponse.json({ ok: true, row: result.row, warning: result.warning, action: { id: action.id, label: action.label, to: action.to } });
 }

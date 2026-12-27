@@ -48,6 +48,7 @@ export function CostBySection({ finance: f, action }: { finance: JobFinance; act
         <span className="min-w-0 flex-1 break-words text-[15px] font-semibold">{r.name}{r.note && <span className="block text-[13px] font-normal muted">{r.note}</span>}</span><span className="shrink-0 text-right text-[14px] tabular-nums">{r.remaining < -0.004 ? left(r.remaining) : `${plain(r.remaining)} left`}</span></summary>
       <dl className="space-y-1.5 px-4 pb-3 pl-11 text-[14px]">{[['Price', r.price], ['Budget', r.budget], ['Cost to date', r.cost], ['On order', r.onOrder]].map(([k, v]) => <div key={k} className="flex justify-between"><dt className="muted">{k}</dt><dd className="tabular-nums">{plain(Number(v))}</dd></div>)}</dl></details>)}
       <p className="flex justify-between px-4 py-3 text-[15px] font-semibold"><span>Total, {f.currency}</span><span className="tabular-nums">{total('remaining') < -0.004 ? left(total('remaining')) : `${plain(total('remaining'))} left`}</span></p></Card>
+    {f.uncosted > 0 && <p className="mt-2.5 text-[13px] text-amber-700 dark:text-amber-300">{f.uncosted === 1 ? 'One approved time sheet has' : `${f.uncosted} approved time sheets have`} no labour cost, so the cost above is too low. Return {f.uncosted === 1 ? 'it' : 'them'} to draft, enter the labour cost, then approve again.</p>}
     {loose && (loose.cost > 0 || loose.onOrder > 0) && <p className="mt-2.5 text-[13px] muted">“{NO_SECTION}” holds costs that name no part of the job. Open the bill, order, claim or time sheet and choose one.</p>}
   </section>;
 }

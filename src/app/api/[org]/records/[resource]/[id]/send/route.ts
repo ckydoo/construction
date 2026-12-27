@@ -7,6 +7,7 @@ import { buildScope } from '@/lib/access';
 import { supabaseAdmin } from '@/lib/supabase';
 import { buildDocumentPdf } from '@/lib/document-pdf';
 import { validateWorkflowTransition } from '@/lib/workflow';
+import { recordClaimProgress } from '@/lib/claim-progress';
 import { isSmtpConfigured, sendDocumentEmail } from '@/lib/email';
 import { variationLink } from '@/lib/variation-link';
 import { DAILY_DOCUMENT_EMAILS, DOCUMENT_WORDS, EMAILABLE, defaultDocumentEmail, emailState, renderDocumentEmail, validEmail } from '@/lib/document-email';
@@ -107,6 +108,7 @@ export async function POST(req: Request, ctx: Ctx) {
       return fail('Please complete the missing details first.', (saved as any).status || 422, { errors: saved.errors });
     }
     row = saved.row; statusChanged = true;
+    await recordClaimProgress(a, resource, row);
   }
 
   const { kind, sent } = DOCUMENT_WORDS[resource];

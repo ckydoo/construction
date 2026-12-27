@@ -6,6 +6,7 @@ import { isExternal } from '@/lib/catalog';
 import { billingGuard, capabilityGuard, readGuard, writeGuard } from '@/lib/guard';
 import { claimRecords, workOutClaim, type ClaimEntry } from '@/lib/job-finance';
 import { loadJobFinance } from '@/lib/job-finance-data';
+import { recordClaimProgress } from '@/lib/claim-progress';
 import { createRecord, updateRecord } from '@/lib/records';
 import { getResource } from '@/lib/resources';
 import { validateWorkflowCreate, validateWorkflowTransition } from '@/lib/workflow';
@@ -75,5 +76,6 @@ export async function POST(req: Request, { params }: Ctx) {
     saved = await createRecord(a.orgId, a.userId, a.name, def, values, a.config.limits, a.config.tax);
   }
   if (!saved.ok) return fail(Object.values(saved.errors || {}).join(' ') || 'This claim could not be saved.', saved.status || 422, { errors: saved.errors });
+  await recordClaimProgress(a, resource, saved.row);
   return NextResponse.json({ row: saved.row, resource }, { status: editing ? 200 : 201 });
 }

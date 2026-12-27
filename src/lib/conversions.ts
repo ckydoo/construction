@@ -194,7 +194,9 @@ export const CONVERSION_RULES: ConversionRule[] = [
         status: 'DRAFT',
       }),
     }],
-    sourcePatch: () => ({ status: 'AWARDED' }),
+    // The agreed terms stay on the quotation too, because a company without the
+    // Contracts section has no contract to hold them.
+    sourcePatch: (s) => ({ status: 'AWARDED', ...(s.depositPct != null ? { depositPct: s.depositPct } : {}), ...(s.retentionPct != null ? { retentionPct: s.retentionPct } : {}) }),
   },
   {
     id: 'tender-to-job', from: 'bids', to: 'projects',
