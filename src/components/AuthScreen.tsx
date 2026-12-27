@@ -131,7 +131,7 @@ export default function AuthScreen({configured=true,demo=false}:{configured?:boo
         {!authTab&&<button type="button" onClick={()=>switchView('login')} className="mt-5 flex items-center gap-1.5 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"><Lucide.ArrowLeft size={14}/>Back to sign in</button>}
 
         <footer className="auth-legal mt-7 border-t divider pt-4">
-          {view==='register'&&<p className="mb-2 text-xs leading-relaxed muted">Read the legal information before creating your workspace. </p>}
+          {view==='register'&&<p className="mb-2 text-xs leading-relaxed muted">By creating an account, you accept the terms of use and confirm that you have read the privacy notice.</p>}
           <nav aria-label="Legal information" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium">
             <a href="/legal/terms" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-brand-800 underline underline-offset-4 dark:text-brand-300">Terms of use <span className="sr-only">(opens in a new tab)</span></a>
             <a href="/legal/privacy" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-brand-800 underline underline-offset-4 dark:text-brand-300">Privacy notice <span className="sr-only">(opens in a new tab)</span></a>

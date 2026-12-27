@@ -12,7 +12,7 @@ Checked 2026-12-21 against the code on `main`, the live site, Supabase and Verce
 | Restore test | BUILT | Owner, then engineering | The check passes on a stand-in database. It needs one passing run against live. |
 | Accountant sign-off | OPEN | Accountant | Answers to the eight questions in the review pack. |
 | "Tax invoice" heading | OPEN | Accountant, then engineering | Invoices print "TAX INVOICE" when VAT is on, but do not come from a fiscal device. See below. |
-| Terms and privacy notice | OPEN | Lawyer | Short pages are live at `/legal/terms` and `/legal/privacy`. They do not cover fees, refunds, liability, data ownership or transfers abroad. |
+| Terms, privacy and refunds | PARTIAL | Owner, lawyer | Full versions, approved by the owner on 2026-12-27, are in `src/lib/legal.ts`. No lawyer has reviewed them. They still need the registered business name, legal status and physical address, which section 52 of the Consumer Protection Act asks online sellers to publish. |
 | Data protection registration | OPEN | Owner | Confirm with POTRAZ what registration or licence applies. Data is held in Ireland. |
 | Paynow | Marked working by the owner | Owner | No successful payment is recorded in the database yet. Check the first customer payment. |
 | Security review | OPEN | Independent reviewer | Scope is in [SECURITY_REVIEW_BACKUP_PLAN.md](SECURITY_REVIEW_BACKUP_PLAN.md). |
