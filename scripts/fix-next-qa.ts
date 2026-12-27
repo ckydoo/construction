@@ -20,7 +20,7 @@ const keys = (r: string, row: any, prior?: any) => Object.keys(impossibleEntries
 function rules() {
   assert.equal(canRead('HR_MANAGER', 'payRuns') && canWrite('HR_MANAGER', 'payRuns'), true);
   for (const r of ['accounts', 'journals', 'arInvoices', 'apBills', 'payments', 'paymentApps', 'budgets', 'expenses']) assert.equal(canRead('HR_MANAGER', r) || canWrite('HR_MANAGER', r), false, r);
-  assert.deepEqual(Object.keys(ROLE_RULES).filter(r => !seesProfit(r)).sort(), ['CLIENT_EXTERNAL', 'PROCUREMENT', 'SAFETY_OFFICER', 'SUBCONTRACTOR_EXTERNAL']);
+  assert.deepEqual(Object.keys(ROLE_RULES).filter(r => !seesProfit(r)).sort(), ['CLIENT_EXTERNAL', 'ESTIMATOR', 'HR_MANAGER', 'PLANT_MANAGER', 'PROCUREMENT', 'PROJECT_MANAGER', 'SAFETY_OFFICER', 'SITE_ENGINEER', 'SUBCONTRACTOR_EXTERNAL']);
 
   const back = { startDate: '2026-05-10', endDate: '2026-05-01' };
   assert.deepEqual(keys('projects', back), ['endDate']); assert.deepEqual(keys('leaveRequests', back), ['endDate']);

@@ -101,6 +101,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const total = contract + (project.contractValue === undefined ? 0 : totals.variations);
   const today = new Date().toISOString().slice(0, 10), own = project.currency || cfg.base;
   const outside = isExternal(a.role);
+  // A total without the supplier bills and expenses in it is wrong, so people who cannot open those
+  // see no job cost at all. A cost typed on the job itself is whole and stays.
+  const costKnown = !outside && (job.costSource === 'project' || seesProfit(a.role));
   const subs = !outside && grouped.apBills ? (grouped.contracts || []).filter(isSubcontract) : [];
   const firms = subs.length && canRead(a.role, 'subcontractors') ? await rowsForScoped(a, scope, 'subcontractors') : [];
   const { payments: _receipts, ...onJob } = grouped;
@@ -108,7 +111,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     records: recordSummaries(onJob, cfg, own, today),
     owed: grouped.arInvoices ? owedByClient(allInvoices, cfg, own, today) : null,
     // The builder's own cost figures never leave the server for a client or subcontractor.
-    cost: outside ? null : {
+    cost: !costKnown ? null : {
       budget: job.budget, actual: job.actualCost, source: job.costSource, categories: job.categories,
       forecast: totals.forecast, committed: grouped.purchaseOrders ? orderedNotBilled(grouped.purchaseOrders, grouped.apBills || [], cfg, own) : 0,
       lines: budgetRows(grouped.budgets || [], cfg, own, job.costSource === 'budget lines', grouped.changeOrders || []),
@@ -121,7 +124,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,
     display: {
       currency: cfg.base, originalCurrency,
-      contractValue: total, ...(isExternal(a.role) ? {} : { costToDate: job.actualCost, costNotIncluded: job.costNotIncluded, ...(seesProfit(a.role) ? { margin: total - job.actualCost } : {}) }),
+      contractValue: total, ...(!costKnown ? {} : { costToDate: job.actualCost, costNotIncluded: job.costNotIncluded, ...(seesProfit(a.role) ? { margin: total - job.actualCost } : {}) }),
     },
     wallet: walletsOn ? {
       clientId: walletClientId, clientName: clientRec?.name || clientRec?.title || null,

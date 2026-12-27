@@ -1,0 +1,57 @@
+name: Ready checks
+
+# The ten everyday jobs a builder must be able to finish, at computer and phone
+# size, on a private copy of Myla with made-up data. It never touches the live
+# site or its database, and needs no secrets. See scripts/ready/README.md.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ready-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ten-jobs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Browser and PDF reader
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y poppler-utils nix-bin
+      - name: Database API, sign-in and email catcher
+        # Exact builds from cache.nixos.org, which checks their signatures.
+        run: |
+          for x in mmh1w8w1dqpb40nnd1jrssp3bkvnyasz-postgrest-16.8-bin 2q6239dc71las191bm86z065db093ss3-auth-2.188.1 ikqb1andw27j75w80ablkmcxvx0wf4b1-mailpit-1.34.1; do
+            sudo nix-store -r "/nix/store/$x" >/dev/null
+            echo "/nix/store/$x/bin" >> "$GITHUB_PATH"
+          done
+      - name: Start the private copy
+        run: scripts/ready/start.sh
+      - name: Run the ten jobs
+        run: |
+          set -o pipefail
+          node scripts/ready/run.mjs | tee ready.txt
+      - name: Show the result on the run's page
+        if: always()
+        run: |
+          if [ -f ready.txt ]; then { echo '```'; cat ready.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ready-pictures
+          path: |
+            /tmp/myla-ready/shots
+            /tmp/myla-ready/*.log
+            /tmp/myla-ready/results.json
+          if-no-files-found: ignore

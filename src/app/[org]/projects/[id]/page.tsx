@@ -183,7 +183,7 @@ function ProjectPage(){
       </Card>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
         {contractFigure}
-        {!outside&&<Figure label="Cost to date" value={formatMoney(d?.costToDate,cur)} sub={cost?.budget>0?(cost.actual>cost.budget?`${formatMoney(cost.actual-cost.budget,cur)} over the budget`:`${formatMoney(cost.budget-cost.actual,cur)} left in the budget`):'No budget set'} alert={cost?.budget>0&&cost.actual>cost.budget}/>}
+        {!outside&&cost&&<Figure label="Cost to date" value={formatMoney(d?.costToDate,cur)} sub={cost?.budget>0?(cost.actual>cost.budget?`${formatMoney(cost.actual-cost.budget,cur)} over the budget`:`${formatMoney(cost.budget-cost.actual,cur)} left in the budget`):'No budget set'} alert={cost?.budget>0&&cost.actual>cost.budget}/>}
         {!outside&&cost?.committed>0&&<Figure label="Ordered, not yet billed" value={formatMoney(cost.committed,cur)} sub="Placed with suppliers"/>}
         {owedFigure}
       </div>

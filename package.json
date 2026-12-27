@@ -13,6 +13,7 @@
     "db:reset": "supabase db reset && npm run db:seed",
     "db:local": "supabase start && supabase db reset && npm run db:seed",
     "rbac:generate": "tsx scripts/audit-defs.ts > /tmp/defs.json && python3 scripts/gen-supabase-rbac.py",
+    "ready": "node scripts/ready/run.mjs",
     "preview": "npm run build && npm run start",
     "start:prod": "node scripts/prod-start.mjs",
     "audit": "tsx scripts/audit-defs.ts > /tmp/defs.json && python3 scripts/audit.py && tsx scripts/audit-core.ts && python3 scripts/report.py",

@@ -271,6 +271,11 @@ export function computeJobProfitability(input: ProfitabilityInput): Profitabilit
     costToComplete = 0;
     forecastFinalCost = 0;
   }
+  // A closed job has nothing left to spend, so its profit rests on what it really cost.
+  if (str(p.status).toUpperCase() === 'CLOSED' && actualCost > 0) {
+    costToComplete = 0;
+    forecastFinalCost = actualCost;
+  }
   const costVariance = budget ? budget - forecastFinalCost : 0;
 
   const billed = sumRows(issuedInvoices, 'total');
