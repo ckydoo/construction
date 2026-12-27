@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { apiGet, orgApi } from '@/lib/client';
+import { apiGet, orgApi, PAGE_META } from '@/lib/client';
 import { money, num, pct, date } from '@/lib/format';
 import {
   Badge, Button, Card, CardHead, EmptyState, Icon, ProgressBar,
@@ -34,7 +34,7 @@ export default function ProfitabilityPage() {
     queryFn: () => apiGet(orgApi(org, 'profitability')),
     staleTime: 30_000,
   });
-  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, 'meta')) });
+  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, PAGE_META)) });
   const showTax = taxEnabled(meta?.config?.tax);
   const jobs = data?.jobs || [];
   const summary = data?.summary;

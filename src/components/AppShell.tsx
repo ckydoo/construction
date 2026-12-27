@@ -5,9 +5,10 @@ import Link from '@/components/AppLink';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { canRead, canCreate, canWrite, canCapability, isExternal, seesProfit, ROLES, navGroupsFor, resourceNavGroup } from '@/lib/catalog';
 import { moduleEnabled, resourceFullyEnabled, hrefVisible } from '@/lib/module-visibility';
+import { RESOURCES, RESOURCE_MAP } from '@/lib/resources';
 import {mylaResources} from '@/lib/ask-myla';
 import { visibleAIModes } from '@/lib/ai-assistant';
 import { aiSubscriptionAllowed } from '@/lib/ai-entitlement';
@@ -25,8 +26,7 @@ import { buildMenu, findPlace, pageForPath, phoneBar } from '@/lib/workspace-men
 
 type Meta = {
   org:any; config:{modules:string[];resources:string[];flags:Record<string,boolean>;limits:any;plan:string;localePack:string};
-  modules:any[]; resources:any[]; roles:any[]; role:string; user:any; memberships:any[];
-  users:any[]; notifications:any[]; audit:any[]; counts:Record<string,number>; companyTypes:any[]; sizes:any[];
+  role:string; user:any; memberships:any[]; notifications:any[];
   permissions?:any; walletEnabled?:boolean; entityId?:string|null; billing?:any;
 };
 
@@ -65,7 +65,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
   const userRef=useRef<HTMLDivElement>(null);
   const display=useDisplayCurrency();
   const { setWorkspaceConfig }=display;
-  const { data:meta, isLoading } = useQuery<Meta>({ queryKey:['meta',orgSlug], queryFn:()=>apiGet(orgApi(orgSlug,'meta')) });
+  const { data:meta, isLoading } = useQuery<Meta>({ queryKey:['meta',orgSlug], queryFn:()=>apiGet(orgApi(orgSlug,PAGE_META)) });
 
   useEffect(()=>{ const apply=()=>applyAppearance(); apply(); const device=window.matchMedia('(prefers-color-scheme: dark)'); device.addEventListener('change',apply); return ()=>device.removeEventListener('change',apply); },[]);
   useEffect(()=>{ if(meta?.org) setWorkspaceConfig(meta.org.currency, meta.org.baseCurrency||'USD'); },[meta,setWorkspaceConfig]);
@@ -101,7 +101,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
       if((s as any).adminOnly && !['OWNER','ADMIN'].includes(role)) continue;
       (groups[s.group] ||= []).push({...s});
     }
-    for(const r of meta.resources){
+    for(const r of RESOURCES){
       if(!allowed.has(r.group)) continue;
       if(HIDDEN_RESOURCE_NAV.has(r.id)) continue;
       if(!resourceFullyEnabled(meta.config,r.id)) continue;
@@ -119,7 +119,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
   const team=!!meta&&!isExternal(meta.role);
   const { data:work } = useQuery<any>({ queryKey:['work-items',orgSlug], queryFn:()=>apiGet(orgApi(orgSlug,'work-items')), staleTime:30_000, enabled:team&&meta?.billing?.access!==false&&menu.main.some(a=>a.id==='my-work') });
   const waiting=Number(work?.summary?.actionable||0)+Number(work?.summary?.lateInvoices||0)+Number(work?.summary?.draftInvoices||0);
-  const creatable=QUICK_CREATE.filter(id=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},id)&&canCreate(meta?.role||'VIEWER',id)&&new Set(navGroupsFor(meta?.role||'VIEWER')).has(resourceNavGroup(id)||'')).flatMap(id=>meta?.resources.find(x=>x.id===id)||[]);
+  const creatable=QUICK_CREATE.filter(id=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},id)&&canCreate(meta?.role||'VIEWER',id)&&new Set(navGroupsFor(meta?.role||'VIEWER')).has(resourceNavGroup(id)||'')).filter(id=>canRead(meta?.role||'VIEWER',id)).flatMap(id=>RESOURCE_MAP[id]||[]);
   const { data:search } = useQuery<any>({ queryKey:['search',orgSlug,pq], queryFn:()=>apiGet(orgApi(orgSlug,`search?q=${encodeURIComponent(pq)}`)), enabled:palette&&pq.trim().length>=2 });
   const searchResults=((search?.results||[]) as any[]).filter(r=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},r.resource)&&hrefVisible(r.href,meta?.config||{modules:[],resources:[]}));
   const unread=(meta?.notifications||[]).filter(n=>!n.read&&hrefVisible(n.href,meta?.config||{modules:[],resources:[]})).length;
@@ -210,7 +210,7 @@ export default function AppShell({children,orgSlug,userName,userEmail,role,start
         <div className="flex items-center gap-3 border-b divider px-4 py-3"><Lucide.Search size={18} className="text-slate-400"/><input autoFocus value={pq} onChange={e=>setPq(e.target.value)} placeholder="Search jobs, clients, invoices, site queries…" className="flex-1 bg-transparent text-[13px] outline-none placeholder:text-slate-400"/><kbd className="rounded border divider px-1.5 py-0.5 text-xs muted">ESC</kbd></div>
         <div className="max-h-[55vh] overflow-y-auto p-2">
           {pq.trim().length<2&&<><p className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wider muted">Jump to</p>{navGroups.flatMap(g=>g.items).slice(0,9).map((it:any)=><Link key={it.id} href={`/${orgSlug}${it.href}`} onClick={()=>setPalette(false)} className="flex items-center gap-3 rounded-md px-3 py-2.5 text-[13px] hover:bg-slate-100 dark:hover:bg-ink-800"><Icon name={it.icon} size={16} className="text-slate-400"/><span className="flex-1">{it.label}</span><span className="text-xs muted">{it.group}</span></Link>)}</>}
-          {pq.trim().length>=2&&<>{!search?<div className="flex justify-center py-8"><Spinner/></div>:searchResults.length===0?<p className="py-8 text-center text-xs muted">No records match “{pq}”</p>:<><p className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wider muted">{searchResults.length} results</p>{searchResults.map((r:any)=><Link key={r.id} href={`/${orgSlug}${r.href}`} onClick={()=>setPalette(false)} className="flex items-center gap-3 rounded-md px-3 py-2.5 hover:bg-slate-100 dark:hover:bg-ink-800"><Icon name={meta?.resources.find(x=>x.id===r.resource)?.icon||'FileText'} size={16} className="text-slate-400"/><div className="min-w-0 flex-1"><p className="truncate text-[13px] font-medium">{r.title}</p><p className="text-xs muted">{r.resourceLabel} · {r.number}</p></div>{r.status&&<Badge tone="slate">{statusLabel(r.status)}</Badge>}</Link>)}</>}</>}
+          {pq.trim().length>=2&&<>{!search?<div className="flex justify-center py-8"><Spinner/></div>:searchResults.length===0?<p className="py-8 text-center text-xs muted">No records match “{pq}”</p>:<><p className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wider muted">{searchResults.length} results</p>{searchResults.map((r:any)=><Link key={r.id} href={`/${orgSlug}${r.href}`} onClick={()=>setPalette(false)} className="flex items-center gap-3 rounded-md px-3 py-2.5 hover:bg-slate-100 dark:hover:bg-ink-800"><Icon name={RESOURCE_MAP[r.resource]?.icon||'FileText'} size={16} className="text-slate-400"/><div className="min-w-0 flex-1"><p className="truncate text-[13px] font-medium">{r.title}</p><p className="text-xs muted">{r.resourceLabel} · {r.number}</p></div>{r.status&&<Badge tone="slate">{statusLabel(r.status)}</Badge>}</Link>)}</>}</>}
         </div>
         <div className="flex items-center justify-between border-t divider bg-slate-50 px-4 py-2 text-xs muted dark:bg-ink-950/40"><span>⌘K to toggle · Enter to open</span><span/></div>
       </div>

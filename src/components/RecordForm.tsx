@@ -11,7 +11,7 @@ import { basisOf, normalisePay, PAY_UNIT, startingBasis } from '@/lib/pay-settin
 import LineItemsEditor from './LineItemsEditor';
 import { visibleFields, resourceFullyEnabled, type ConfigLike } from '@/lib/module-visibility';
 import { useQuery } from '@tanstack/react-query';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { financialTotalsPatch, withNetPay, normaliseLines } from '@/lib/financial';
 import { validateFields } from '@/lib/field-validation';
 import { impossibleEntries, recordInvariantErrors } from '@/lib/record-invariants';
@@ -54,7 +54,7 @@ export default function RecordForm({def,open,onClose,onSubmit,initial,refs,defau
   const isNew=!initial&&!reviewOnly;
   const [touched,setTouched]=useState(false);
   const guard=useUnsavedGuard(open&&touched,onClose);
-  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const config:ConfigLike|undefined=meta?.config;
   // Until workspace settings arrive, keep every non-hidden field visible. A
   // blank fallback config would hide required ref fields such as Job / project.

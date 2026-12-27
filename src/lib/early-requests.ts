@@ -32,7 +32,7 @@ export function earlyRequestsScript(org: string, access: StartAccess): string {
   const home = [needs.overview && 'overview', needs.work && 'work-items', needs.profitability && 'profitability', needs.threeWay && 'three-way-match']
     .filter((x): x is string => !!x).map(url);
   const list = (urls: string[]) => JSON.stringify(urls).replace(/</g, '\\u003c');
-  return `(function(){var u=${list([url('meta')])};if(/\\/dashboard\\/?$/.test(location.pathname))u=u.concat(${list(home)});var e=window.__mylaEarly={};u.forEach(function(p){var r=fetch(p,{headers:{'Content-Type':'application/json'}});r.catch(function(){});e[p]={at:Date.now(),response:r}})})()`;
+  return `(function(){var u=${list([url('meta?scope=page')])};if(/\\/dashboard\\/?$/.test(location.pathname))u=u.concat(${list(home)});var e=window.__mylaEarly={};u.forEach(function(p){var r=fetch(p,{headers:{'Content-Type':'application/json'}});r.catch(function(){});e[p]={at:Date.now(),response:r}})})()`;
 }
 
 /** The answer already on its way for this address, if there is a fresh one. */

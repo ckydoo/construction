@@ -11,7 +11,7 @@ import { OFFERED_MODULES } from '@/lib/catalog';
 import { RESOURCES, RESOURCE_MAP } from '@/lib/resources';
 import { CHAIN_STAGES } from '@/lib/conversion-chain';
 import { moduleEnabled, hrefVisible } from '@/lib/module-visibility';
-import { apiGet, orgApi } from '@/lib/client';
+import { apiGet, orgApi, PAGE_META } from '@/lib/client';
 
 const C = {
   box: 'fill-white stroke-slate-200 dark:fill-ink-900 dark:stroke-ink-700',
@@ -302,7 +302,7 @@ const SPECIAL_LINKS: Record<string, { label: string; href: string }[]> = {
 function ModuleDirectory({ org }: { org: string }) {
   const [search, setSearch] = useState('');
   const [group, setGroup] = useState('ALL');
-  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, 'meta')) });
+  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, PAGE_META)) });
   const config = meta?.config || { modules: [], resources: [] };
   const groups = useMemo(() => Array.from(new Set(OFFERED_MODULES.map(m => m.group))), []);
   const enabledCount = useMemo(() => OFFERED_MODULES.filter(m => moduleEnabled(config, m.id)).length, [config]);

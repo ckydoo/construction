@@ -7,7 +7,7 @@ import Link from '@/components/AppLink';
 import type { ResourceDef } from '@/lib/resources';
 import { normaliseLines } from '@/lib/financial';
 import { visibleFields, resourceFullyEnabled, moduleEnabled, hrefVisible } from '@/lib/module-visibility';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { Button, Card, CardHead, Drawer, StatusPill, Badge, Skeleton, Icon } from './ui';
 import { num, date } from '@/lib/format';
@@ -46,7 +46,7 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const [receiptOpen,setReceiptOpen]=useState(false);
   const [sendOpen,setSendOpen]=useState(initialSend);
   const canConvert=canEdit&&!!row?.id&&CONVERTIBLE_RESOURCE_IDS.has(def.id);
-  const {data:meta,error:metaError}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta,error:metaError}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const config=meta?.config||{modules:[],resources:[]};
   const fields=visibleFields(def,config);
   const {data,isLoading,dataUpdatedAt,error:detailError,refetch:reloadDetail}=useQuery({ queryKey:['record',org,def.id,row?.id], queryFn:()=>apiGet(orgApi(org,`records/${def.id}/${row.id}`)), enabled:active&&!!row?.id });

@@ -4,7 +4,7 @@ import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { canRead, isExternal, canCreate, canWrite } from '@/lib/catalog';
-import { apiGet, orgApi } from '@/lib/client';
+import { apiGet, orgApi, PAGE_META } from '@/lib/client';
 import { num, pct } from '@/lib/format';
 import { toBase } from '@/lib/currency';
 import { resourceFullyEnabled, moduleEnabled, hrefVisible } from '@/lib/module-visibility';
@@ -39,7 +39,7 @@ function Figure({label,value,note,late,href,phone=true,testId}:{label:string;val
 export default function DashboardPage(){
   const formatMoney=useDisplayMoney(); const display=useDisplayCurrency();
   const {org}=useParams<{org:string}>(); const {demo}=usePlatformPublic();
-  const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta')),staleTime:30_000});
+  const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META)),staleTime:30_000});
   const dashboardDataAllowed=!!meta && meta.billing?.access!==false;
   // Until `meta` arrives, go by what the server knew when it drew the page, so nothing waits in line.
   const start=useStartAccess();

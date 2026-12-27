@@ -5,7 +5,7 @@ import { ROLES } from '@/lib/catalog';
 import Link from '@/components/AppLink';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { money, num, date, ago } from '@/lib/format';
 import { Button, Card, CardHead, Icon, Badge, StatusPill, Field, Tabs, Skeleton, EmptyState, ProgressBar, Drawer, ConfirmDialog } from '@/components/ui';
@@ -46,7 +46,7 @@ function Inner(){
   const [confirm,setConfirm]=useState<null|{tx:LedgerTx}>(null);
   const [topup,setTopup]=useState({amount:'',reference:'',method:'Bank transfer (USD)',note:''});
   const [alloc,setAlloc]=useState({amount:'',projectId:'',note:''});
-  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const {data,isLoading,refetch}=useQuery<WalletsData>({queryKey:['wallets',org],queryFn:()=>apiGet(orgApi(org,'wallets'))});
   const {data:detail,isLoading:detailLoading}=useQuery<Detail>({queryKey:['wallet',org,selected],queryFn:()=>apiGet(orgApi(org,`wallets/${selected}`)),enabled:!!selected});
   const caps:string[]=meta?.permissions?.capabilities||[];

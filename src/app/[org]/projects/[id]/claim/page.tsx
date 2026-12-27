@@ -10,7 +10,7 @@ import SendDocument from '@/components/SendDocument';
 import { textLink } from '@/components/QuoteSections';
 import { useToast } from '@/components/Providers';
 import { useUnsavedGuard } from '@/components/useUnsavedGuard';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, PAGE_META } from '@/lib/client';
 import { normaliseLines } from '@/lib/financial';
 import { date, money } from '@/lib/format';
 import { lineKey, MAX_DONE, pctOf, rowKey, workOutClaim, type ClaimBasis, type ClaimEntry } from '@/lib/job-finance';
@@ -48,7 +48,7 @@ function Claim() {
   const back = `/${org}/projects/${encodeURIComponent(id)}?tab=finances`;
   // Kept out of the shared cache so a refresh in the background cannot change figures under the person's hands.
   const { data, error, isFetching, refetch } = useQuery<Loaded>({ queryKey: ['claim', org, id, editing], queryFn: () => apiGet(orgApi(org, `projects/${id}/claims${editing ? `?editing=${encodeURIComponent(editing)}` : ''}`)), staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false });
-  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, 'meta')) });
+  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, PAGE_META)) });
   const problem = (title: string, text: string) => <Card><EmptyState icon="FileText" title={title} description={text} action={<Link className="btn-primary btn-md" href={back}>Back to the job</Link>}/></Card>;
   if (error) return problem('This claim could not be opened', userMessage(error, 'Please try again.'));
   if (!data || !meta) return <div className="space-y-4"><Skeleton className="h-10 w-1/3"/><Skeleton className="h-96"/></div>;

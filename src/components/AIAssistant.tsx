@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
-import {apiGet,orgApi} from '@/lib/client';
+import {apiGet,orgApi, PAGE_META } from '@/lib/client';
 import {AI_MODES,visibleAIModes,type AIMode,type WritingMode,type WritingDraft} from '@/lib/ai-assistant';
 import {canCapability,canWrite,isExternal} from '@/lib/catalog';
 import {Button,Card,Drawer,Icon} from './ui';
@@ -16,7 +16,7 @@ import {aiSubscriptionAllowed} from '@/lib/ai-entitlement';
 type AssistantTab=AIMode|'ask';
 const TAB_LABELS:Record<string,string>={...Object.fromEntries(Object.entries(AI_MODES).map(([k,v])=>[k,v.label])),ask:'Ask',quotation:'Draft a quotation'};
 export default function AIAssistant({org}:{org:string}){
-  const {data:meta,error}=useQuery<any>({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta,error}=useQuery<any>({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const [selected,setSelected]=useState<AssistantTab|null>(null),[opened,setOpened]=useState<AssistantTab[]>([]);
   const chatId=useSearchParams().get('chat'),[history,setHistory]=useState(false),[fresh,setFresh]=useState(0);
   // Each chat has its own address, so Back, refresh and bookmarks work.

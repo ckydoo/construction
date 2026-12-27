@@ -1,12 +1,12 @@
 'use client';
 import {useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {apiGet,orgApi} from '@/lib/client';
+import {apiGet,orgApi, PAGE_META } from '@/lib/client';
 import {canCreateAITasks,reviewedTask} from '@/lib/ai-tasks';
 import {Button} from './ui';
 type Item={requestId:string;name:string;plannedStart:string;plannedEnd:string;selected:boolean;id?:string};
 export default function AIPlanTasks({org,tasks,onBusyChange}:{org:string;tasks:{name:string}[];onBusyChange:(v:boolean)=>void}){
-  const {data:meta}=useQuery<any>({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta'))});
+  const {data:meta}=useQuery<any>({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,PAGE_META))});
   const allowed=!!meta&&canCreateAITasks(meta.role,meta.config);
   const {data:projects,error:projectError}=useQuery<{options:{value:string;label:string}[]}>({queryKey:['ai-project-refs',org],queryFn:()=>apiGet(orgApi(org,'records/projects?mode=refs&limit=300')),enabled:allowed});
   const [items,setItems]=useState<Item[]>(()=>tasks.map(t=>({...t,requestId:crypto.randomUUID(),plannedStart:'',plannedEnd:'',selected:true})));

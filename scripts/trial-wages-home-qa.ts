@@ -1,7 +1,7 @@
-/* Wages in the free trial, and Home asking for its data at once.
+/* Wages and Buying in the free trial, and Home asking for its data at once.
  * Run: npx tsx scripts/trial-wages-home-qa.ts */
 import assert from 'node:assert/strict';
-import { statSync, readFileSync } from 'node:fs';
+import { statSync, readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 import { resolveWorkspace, MODULES } from '../src/lib/catalog';
 import { entitledModules, entitledResources, planModuleIds, planResourceIds } from '../src/lib/billing-plans';
@@ -11,10 +11,13 @@ import { earlyRequestsScript, homeNeeds, takeEarly } from '../src/lib/early-requ
 for (const status of ['trial_required', 'trialing']) {
   assert.ok(planModuleIds('STARTER', status).includes('payroll'));
   for (const r of ['payRuns', 'expenses']) assert.ok(planResourceIds('STARTER', status).includes(r));
-  assert.ok(!planModuleIds('STARTER', status).includes('procurement'), 'nothing else is added');
+  for (const m of ['vendors', 'procurement']) assert.ok(planModuleIds('STARTER', status).includes(m), 'Buying is open in the trial');
+  for (const r of ['vendors', 'purchaseOrders', 'requisitions', 'goodsReceipts']) assert.ok(planResourceIds('STARTER', status).includes(r));
+  for (const m of ['inventory', 'equipment', 'jobCosting']) assert.ok(!planModuleIds('STARTER', status).includes(m), 'nothing else is added');
 }
 for (const status of ['active', 'past_due', 'grace', 'locked', 'cancelled', 'comped', undefined]) {
   assert.ok(!planModuleIds('STARTER', status).includes('payroll'), `${status}: Starter has no Wages`);
+  assert.ok(!planModuleIds('STARTER', status).includes('procurement') && !planResourceIds('STARTER', status).includes('purchaseOrders'), `${status}: Starter has no Buying`);
   assert.ok(!planResourceIds('STARTER', status).includes('payRuns'));
 }
 assert.equal(planModuleIds('PRO', 'trialing').length, MODULES.length);
@@ -34,8 +37,8 @@ assert.deepEqual([client.overview, client.work, client.threeWay], [true, false, 
 const run = (pathname: string) => { const asked: string[] = [], window: any = {};
   vm.runInNewContext(earlyRequestsScript('co</script>', { role: 'OWNER', config, allowed: true }), { window, location: { pathname }, Date, fetch: (u: string) => { asked.push(u.split('/').pop()!); return Promise.resolve(u); } });
   return { asked, window }; };
-assert.deepEqual(run('/co/dashboard').asked, ['meta', 'overview', 'work-items', 'profitability', 'three-way-match']);
-assert.deepEqual(run('/co/m/clients').asked, ['meta']);
+assert.deepEqual(run('/co/dashboard').asked, ['meta?scope=page', 'overview', 'work-items', 'profitability', 'three-way-match']);
+assert.deepEqual(run('/co/m/clients').asked, ['meta?scope=page']);
 assert.ok(!earlyRequestsScript('co</script>', { role: 'OWNER', config, allowed: true }).includes('<'));
 
 // Each early answer is used once, and never when old.
@@ -44,4 +47,8 @@ assert.ok(takeEarly('/a')); assert.equal(takeEarly('/a'), null); assert.equal(ta
 
 // Logos are on every page, so they stay small.
 for (const [, file] of readFileSync('src/components/Logo.tsx', 'utf8').matchAll(/'\/brand\/([^']+)'/g)) assert.ok(statSync(`public/brand/${file}`).size < 100_000, file);
+// Pages ask for the short company answer; only Settings asks for the full one.
+const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(f => f.isDirectory() ? files(`${dir}/${f.name}`) : f.name.endsWith('.tsx') ? [`${dir}/${f.name}`] : []);
+for (const f of [...files('src/components'), ...files('src/app')]) assert.ok(!/orgApi\([^)]*'meta'\)/.test(readFileSync(f, 'utf8')), `${f} should ask for PAGE_META`);
+
 console.log('Trial wages and Home speed checks passed');
