@@ -7,6 +7,7 @@ import { supabase, supabaseAdmin, hasServiceKey } from '@/lib/supabase';
 import { resolveWorkspace, isOfferedModule, MODULES, STARTER_MODULE_IDS, SOLO_MODULE_IDS, SOLO_RESOURCE_IDS, ROLES, type WorkspaceConfig } from '@/lib/catalog';
 import { CURRENCY_CODES, normaliseCurrencyConfig } from '@/lib/currency';
 import { normaliseCompanyProfile } from '@/lib/company';
+import { normalisePay, paySettingsErrors } from '@/lib/pay-settings';
 import { getResource } from '@/lib/resources';
 import { createRecord, logActivity } from '@/lib/records';
 import { writeGuard, capabilityGuard, billingGuard } from '@/lib/guard';
@@ -70,6 +71,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ org: s
     if (error) return NextResponse.json({ error: error.message }, { status: 403 });
     await logActivity(a.orgId, a.userId, a.name, 'UPDATE', 'settings', `Updated tax defaults: ${tax.enabled ? `${tax.rate}%` : 'off'}`);
     return NextResponse.json({ ok: true, tax, message: 'Tax defaults saved for new records. Existing records are unchanged.' });
+  }
+  if (b.action === 'updatePay') {
+    const wrong = paySettingsErrors({ basis: b.basis, weekHours: b.weekHours, overtimeRate: b.overtimeRate });
+    if (wrong) return NextResponse.json({ error: wrong }, { status: 400 });
+    const pay = normalisePay(b);
+    const cfg: WorkspaceConfig = { ...a.config, ...(a.org.config || {}), pay };
+    const { error } = await sb.from('organizations').update({ config: cfg }).eq('id', a.orgId);
+    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    await logActivity(a.orgId, a.userId, a.name, 'UPDATE', 'settings', `Updated pay: ${pay.basis.toLowerCase()}, ${pay.weekHours} hours a week, overtime at ${pay.overtimeRate} times`);
+    return NextResponse.json({ ok: true, pay, message: 'Pay settings saved. Staff already added keep how they are paid.' });
   }
   if (b.action === 'updateCompany') {
     const company = normaliseCompanyProfile(b.company, a.org);

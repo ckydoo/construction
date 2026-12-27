@@ -6,7 +6,7 @@ import { taxVisibleFields } from './tax-settings';
 import { MODULES, type ModuleDef } from './catalog';
 import { RESOURCES, RESOURCE_MAP, type ResourceDef, type Field } from './resources';
 
-export type ConfigLike = { modules?: string[]; resources?: string[]; tax?: unknown };
+export type ConfigLike = { modules?: string[]; resources?: string[]; tax?: unknown; pay?: unknown };
 export const EMPTY_CONFIG: ConfigLike = { modules: [], resources: [] };
 
 export const SPECIAL_ROUTE_MODULES: Record<string, string> = {
