@@ -18,7 +18,7 @@ import { taxDefault } from './tax-settings';
 import { listView, rowInView, viewFilter } from './list-views';
 import { refusalReason } from './save-refusal';
 import { duplicateBillWarning } from './duplicate-bill';
-import { labourCostWarning, withLabourCost } from './labour-cost-data';
+import { labourCostWarning, withLabourCost, withPayBasis } from './labour-cost-data';
 import { jobManagerRule, linkOwnStaffRecord } from './own-staff';
 
 export type Row = Record<string, any> & { id:string; number?:string; title?:string; status?:string; projectId?:string; createdAt:string; updatedAt:string };
@@ -294,7 +294,7 @@ export async function createRecord(orgId:string, userId:string|undefined, actor:
     input = { ...input, manager: null };
   }
   const lifecyclePrepared = applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, input));
-  const prepared = await withLabourCost(orgId, def.id, lifecyclePrepared, null);
+  const prepared = await withLabourCost(orgId, def.id, await withPayBasis(orgId, def.id, lifecyclePrepared, null), null);
   const v = validate(def, withNetPay(def.id, withBillTotal(def.id, { ...prepared, ...financialTotalsPatch(def.id, prepared, normaliseLines(prepared.items)) })));
   const invariantErrors = { ...recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null }), ...impossibleEntries(def.id, v.clean) };
   const refErrors = v.ok && !Object.keys(invariantErrors).length ? await validateRefs(orgId, def, v.clean) : {};
@@ -351,7 +351,7 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   // older records with no structured lines keep their stored amounts.
   const suppliedLines = normaliseLines(input.items);
   const derived = suppliedLines.length ? financialTotalsPatch(def.id, { ...prior, ...input }, suppliedLines) : {};
-  const prepared = await withLabourCost(orgId, def.id, applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, { ...prior, ...input, ...derived })), prior);
+  const prepared = await withLabourCost(orgId, def.id, await withPayBasis(orgId, def.id, applyTaskLifecycle(def.id, await deriveInvoiceClient(orgId, def, { ...prior, ...input, ...derived })), prior), prior);
   const v = validate(def, withNetPay(def.id, withBillTotal(def.id, prepared), input));
   const invariantErrors = recordInvariantErrors(def.id, { ...v.clean, status: v.clean.status || def.statusOptions?.[0] || null }, existing.status);
   Object.assign(invariantErrors, impossibleEntries(def.id, v.clean, prior));

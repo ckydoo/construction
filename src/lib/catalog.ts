@@ -1,5 +1,6 @@
 /* Declarative module catalogue + onboarding derivation engine.
    Single source of truth for sidebar, route guards, seed generation and Settings > Sections. */
+import type { PaySettings } from './pay-settings';
 import type { CompanyProfile } from './company';
 
 export const COMPANY_TYPES = [
@@ -158,6 +159,7 @@ export type WorkspaceConfig = {
   };
   company?: CompanyProfile;
   tax?: { enabled: boolean; rate: number };
+  pay?: PaySettings;
 };
 
 export function resolveWorkspace(input: OnboardingInput): WorkspaceConfig {

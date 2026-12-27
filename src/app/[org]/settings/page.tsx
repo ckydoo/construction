@@ -18,6 +18,7 @@ import DeletedRecords from '@/components/DeletedRecords';
 import NotificationSettings from '@/components/NotificationSettings';
 import CompanyControls from '@/components/CompanyControls';
 import { date, num, money } from '@/lib/format';
+import { normalisePay, PAY_BASES } from '@/lib/pay-settings';
 
 const CAP_LABELS:Record<string,string> = {
   'records.create':'Add records','records.update':'Edit records','records.delete':'Delete records',
@@ -50,6 +51,7 @@ export default function SettingsPage(){
   const config=meta?.config||{modules:[],resources:[]};
   const csvDefs=(meta?.resources||[]).filter((r:any)=>resourceFullyEnabled(config,r.id));
   const [currencyForm,setCurrencyForm]=useState<any>(null);
+  const [payForm,setPayForm]=useState({basis:'MONTHLY',weekHours:'44',overtimeRate:'1.5'});
   const [taxForm,setTaxForm]=useState<{enabled:boolean;rate:string}>({enabled:false,rate:''});
   const [fxExample,setFxExample]=useState('1000');
   useEffect(()=>{
@@ -64,6 +66,7 @@ export default function SettingsPage(){
     setType(meta.org.companyType||'GENERAL_CONTRACTOR');setSize(meta.org.size||'SMALL');
     setCurrencyForm(normaliseCurrencyConfig(meta.org.currency, meta.org.baseCurrency));
     setCompanyForm(meta.org.company||{});
+    const pay=normalisePay(meta.config?.pay);setPayForm({basis:pay.basis,weekHours:String(pay.weekHours),overtimeRate:String(pay.overtimeRate)});
     setTaxForm({enabled:meta.config?.tax?.enabled===true,rate:meta.config?.tax?.rate ? String(meta.config.tax.rate) : ''});
   } },[meta]);
   const grouped=useMemo(()=>{const g:Record<string,any[]>={};for(const m of (meta?.modules||[]).filter((m:any)=>isOfferedModule(m.id)))(g[m.group]||=[]).push(m);
@@ -109,7 +112,7 @@ export default function SettingsPage(){
     {!usersPage&&<div className="hidden lg:block"><Tabs tabs={visibleTabs} active={tab} onChange={setTab}/></div>}
     {!usersPage&&!mobileSection&&<nav aria-label="Settings sections" className="grid gap-3 lg:hidden">
       {visibleTabs.map(t=>{
-        const info:Record<string,[string,string]>={general:['Building2','Company details and tax defaults'],branding:['FileText','Logo and wording on your documents'],currency:['Banknote','Currencies and exchange rates'],modules:['LayoutGrid','Choose the sections your team uses'],users:['Users','Invite people and manage access'],setup:['Briefcase','Business type and size'],data:['Database','Import, export and manage records'],notifications:['Bell','Choose which updates you receive'],system:['ShieldCheck','Plan details and recent activity'],company:['Building2','Export data and manage company access']};
+        const info:Record<string,[string,string]>={general:['Building2','Company details, tax and pay'],branding:['FileText','Logo and wording on your documents'],currency:['Banknote','Currencies and exchange rates'],modules:['LayoutGrid','Choose the sections your team uses'],users:['Users','Invite people and manage access'],setup:['Briefcase','Business type and size'],data:['Database','Import, export and manage records'],notifications:['Bell','Choose which updates you receive'],system:['ShieldCheck','Plan details and recent activity'],company:['Building2','Export data and manage company access']};
         return <MobileActionTile key={t.id} onClick={()=>{setTab(t.id);setMobileSection(true);}} icon={info[t.id][0]} label={t.label} description={info[t.id][1]}/>;
       })}
     </nav>}
@@ -122,6 +125,16 @@ export default function SettingsPage(){
         <Toggle checked={taxForm.enabled} onChange={enabled=>setTaxForm(v=>({...v,enabled}))} label="Enable tax"/>
         {taxForm.enabled&&<Field label="Default tax rate (%)"><input className="input" type="number" min="0" max="100" step="any" value={taxForm.rate} onChange={e=>setTaxForm(v=>({...v,rate:e.target.value}))}/></Field>}
         <Button type="submit" variant="primary" loading={busy}>Save tax defaults</Button>
+      </form></Card>
+      <Card><CardHead title="How you pay people" subtitle="New staff start with this choice. You can change it for one person on their staff record."/>
+      <form className="space-y-4 p-4" onSubmit={e=>{e.preventDefault();send('updatePay',{basis:payForm.basis,weekHours:Number(payForm.weekHours),overtimeRate:Number(payForm.overtimeRate)});}}>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Pay people"><select className="select" value={payForm.basis} onChange={e=>setPayForm(v=>({...v,basis:e.target.value}))}>{PAY_BASES.map(b=><option key={b} value={b}>{statusLabel(b)}</option>)}</select></Field>
+          <Field label="Normal hours in a week"><input className="input" type="number" min="1" max="84" step="any" required value={payForm.weekHours} onChange={e=>setPayForm(v=>({...v,weekHours:e.target.value}))}/></Field>
+          <Field label="Overtime rate (times normal pay)"><input className="input" type="number" min="1" max="5" step="any" required value={payForm.overtimeRate} onChange={e=>setPayForm(v=>({...v,overtimeRate:e.target.value}))}/></Field>
+        </div>
+        <p className="caption">Myla uses these to work out hourly wages and what each time sheet costs a job.</p>
+        <Button type="submit" variant="primary" loading={busy}>Save pay settings</Button>
       </form></Card><Card><CardHead title="Company details" subtitle="Used on invoices, reports and documents"/>
       <form onSubmit={saveGeneral} className="grid gap-4 p-4 sm:grid-cols-2">
         <Field label="Trading name" required><input className="input" value={form.name||''} onChange={e=>setForm({...form,name:e.target.value})}/></Field>

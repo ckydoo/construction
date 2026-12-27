@@ -54,10 +54,10 @@ export const FORM_LAYOUTS: Record<string, FormLayout> = {
     labels: { direction: 'In or out', paymentDate: 'Payment date', method: 'Payment method' },
   },
   employees: {
-    first: ['name', 'jobTitle', 'phone', 'employmentType', 'startDate'],
+    first: ['name', 'jobTitle', 'phone', 'startDate', 'payBasis', 'basicSalary'],
     labels: { phone: 'Phone' },
     groups: [
-      { label: 'Pay and contract', keys: ['basicSalary', 'currency', 'grade', 'contractExpiry', 'status'] },
+      { label: 'Contract', keys: ['employmentType', 'currency', 'grade', 'contractExpiry', 'status'] },
       { label: 'Team and skills', keys: ['department', 'trade', 'reportsTo', 'employeeNo'] },
       { label: 'Personal', keys: ['email', 'nationalId', 'emergencyContact'] },
     ],
@@ -66,7 +66,7 @@ export const FORM_LAYOUTS: Record<string, FormLayout> = {
   payRuns: {
     first: ['name', 'periodStart', 'periodEnd', 'currency', 'items'],
     peek: ['paymentDate', 'grossPay', 'deductions', 'netPay'],
-    note: 'List each person. The totals add up by themselves.',
+    note: 'Enter the period first, then list each person. The totals add up by themselves.',
   },
   timesheets: {
     first: ['employeeId', 'projectId', 'section', 'weekStart', 'regularHours', 'overtimeHours'],
