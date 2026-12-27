@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
 import * as Lucide from '@/components/lucide';
 import { Button, Drawer, Badge, Card, Icon, Skeleton } from './ui';
+import TenderAwarded from './TenderAwarded';
+import { resourceFullyEnabled } from '@/lib/module-visibility';
 import { useToast } from './Providers';
 import { apiGet, apiSend, orgApi } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
@@ -49,9 +51,11 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
   const qc = useQueryClient();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [awarding, setAwarding] = useState(false);
+  const { data: meta }: any = useQuery({ queryKey: ['meta', org], queryFn: () => apiGet(orgApi(org, 'meta')) });
   const [partialHref,setPartialHref]=useState('');
   const [actionError,setActionError]=useState('');const actionErrorRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{setActionError('');setPartialHref('');},[open,row?.id]);
+  useEffect(()=>{setActionError('');setPartialHref('');setAwarding(false);},[open,row?.id]);
   useEffect(()=>{if(actionError)actionErrorRef.current?.focus();},[actionError]);
   const url = orgApi(org, `records/${resource}/${row?.id}/convert`);
   const { data, isLoading, error, refetch } = useQuery<FlowData>({
@@ -168,9 +172,11 @@ export default function ConvertFlow({ org, resource, row, open, onClose, onRecor
                   : o.blockedReason ? <p className="text-xs text-amber-800 dark:text-amber-200">{o.blockedReason}</p>
                   : o.awardIssues?.length ? <Link href={`/${org}/quotes/${encodeURIComponent(row?.id||'')}/edit?step=review`} className="btn-primary btn-sm whitespace-nowrap"><Lucide.Pencil size={13} />Finish quotation</Link>
                   : o.id==='quote-to-job' ? <Link href={`/${org}/quotes/${encodeURIComponent(row?.id||'')}/edit?next=accept`} className="btn-primary btn-sm whitespace-nowrap"><Lucide.Check size={13} />{o.label}</Link>
+                  : o.id==='tender-to-job' ? !awarding&&<Button size="sm" variant="primary" icon="Check" onClick={() => setAwarding(true)}>{o.label}</Button>
                   : <Button size="sm" variant="primary" icon="ArrowRightLeft" loading={busy === o.id} disabled={!!busy||!!partialHref} onClick={() => submit(o.id)}>{o.label}</Button>}
               </div>
               {!o.existing&&!o.blockedReason&&!!o.awardIssues?.length&&<div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"><p className="font-semibold">Finish these on the quotation first</p><ul className="mt-1 list-disc pl-4">{o.awardIssues.map(x=><li key={x}>{x}</li>)}</ul></div>}
+              {o.id==='tender-to-job'&&awarding&&!o.existing&&<TenderAwarded org={org} tender={row} uses={r=>resourceFullyEnabled(meta?.config||{modules:[],resources:[]},r)} onCancel={()=>setAwarding(false)}/>}
               <div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
                 {o.preview.map((p, i) => <div key={`${p.label}-${i}`} className="flex min-w-0 items-baseline gap-1.5 text-xs">
                   <span className="shrink-0 muted">{p.label}</span>

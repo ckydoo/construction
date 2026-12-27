@@ -17,6 +17,7 @@ import { impossibleEntries, recordInvariantErrors } from './record-invariants';
 import { taxDefault } from './tax-settings';
 import { listView, rowInView, viewFilter } from './list-views';
 import { refusalReason } from './save-refusal';
+import { syncExtraTime } from './extra-time';
 import { duplicateBillWarning } from './duplicate-bill';
 import { labourCostWarning, withLabourCost, withPayBasis } from './labour-cost-data';
 import { jobManagerRule, linkOwnStaffRecord } from './own-staff';
@@ -96,8 +97,9 @@ export async function validateRefs(orgId:string, def:ResourceDef, clean:Record<s
     // Many roles cannot open staff records. A person already named on the record stays as they are.
     if (!data && f.ref === 'employees' && prior && String(prior[f.key] ?? '') === String(clean[f.key])) return;
     if (!data) errors[f.key] = `${f.label} must link to an existing ${f.ref} record`;
-    else if(def.id==='apBills'&&['purchaseOrderId','goodsReceiptId'].includes(f.key)){
+    else if(def.id==='apBills'&&['purchaseOrderId','goodsReceiptId','contractId'].includes(f.key)){
       if(clean.projectId&&data.project_id&&clean.projectId!==data.project_id)errors[f.key]='The linked record belongs to another job.';
+      if(f.key==='contractId'&&data.data?.kind!=='Subcontract')errors[f.key]='Choose a subcontract. A client’s contract cannot be billed to you.';
       if(clean.vendorId&&data.data?.vendorId&&clean.vendorId!==data.data.vendorId)errors[f.key]='The linked record uses another supplier.';
       if(f.key==='goodsReceiptId'&&clean.purchaseOrderId&&data.data?.purchaseOrderId&&clean.purchaseOrderId!==data.data.purchaseOrderId)errors[f.key]='The delivery note belongs to another purchase order.';
     }
@@ -390,7 +392,9 @@ export async function updateRecord(orgId:string, userId:string|undefined, actor:
   if (!rec) return { ok:false as const, errors:{ _:'This record changed while you were editing. Refresh and try again.' }, status:409 as const };
   await logActivity(orgId, userId, actor, 'UPDATE', def.id, `Updated ${def.singular.toLowerCase()} “${title}” (${existing.number})`);
   const row = toRow(rec);
-  return { ok:true as const, row, warning: labourCostWarning(def.id, row) || await duplicateBillWarning(orgId, def.id, row) };
+  const time = def.id === 'changeOrders' ? await syncExtraTime(orgId, row, existing.status, row.status) : {};
+  if (time.log) await logActivity(orgId, userId, actor, 'UPDATE', 'projects', time.log);
+  return { ok:true as const, row, warning: time.warning || labourCostWarning(def.id, row) || await duplicateBillWarning(orgId, def.id, row) };
 }
 
 /** The database refuses to delete invoices, receipts and approvals that others rely on. */

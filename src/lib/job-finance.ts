@@ -4,7 +4,7 @@
 import { isUncosted } from './labour-cost';
 import { normaliseLines, type DocLine } from './financial';
 import { clientQuoteLines } from './client-pricing';
-import { recognisedBill } from './payables';
+import { billCost, recognisedBill } from './payables';
 import { groupSections, OTHER_WORK, round2, sectionTitle } from './quote-pricing';
 import { toBase, type CurrencyConfig } from './currency';
 
@@ -44,7 +44,7 @@ export function pricedWork(project: Row, contracts: Row[], changeOrders: Row[], 
   const gap = round2(value - rows.reduce((t, r) => t + r.price, 0));
   if (gap && rows.length) { const big = rows.reduce((a, b) => b.price > a.price ? b : a); big.price = round2(big.price + gap); }
   const approved = changeOrders.filter(approvedVariation).sort((a, b) => String(a.number || '').localeCompare(String(b.number || '')));
-  return [...rows, ...approved.map((v, i) => ({ key: `var:${v.id}`, name: String(v.name || v.title || v.number), note: `Variation ${i + 1}`, price: round2(num(v.amount)), lines: [] }))];
+  return [...rows, ...approved.map((v, i) => ({ key: `var:${v.id}`, name: String(v.name || v.title || v.number), note: `Variation ${i + 1}${num(v.amount) < 0 ? ', work taken out' : ''}`, price: round2(num(v.amount)), lines: [] }))];
 }
 
 /* ---------- Claims ---------- */
@@ -121,6 +121,9 @@ export const rowKey = (r: { key: string; name: string }) => r.key === 'work' ? `
 export const lineKey = (index: number) => `line:${index}`;
 export const pctOf = (part: number, whole: number) => whole ? Math.round(part / whole * 10000) / 100 : 0;
 const cleanPct = (v: unknown) => Math.min(100, Math.max(0, num(v)));
+/** Work measured again on site can come to more than was priced, so progress may pass 100%. */
+export const MAX_DONE = 1000;
+const donePct = (v: unknown) => Math.min(MAX_DONE, Math.max(0, num(v)));
 
 export type ClaimResult = {
   rows: { key: string; name: string; note?: string; price: number; previous: number; done: number; claim: number }[];
@@ -128,13 +131,17 @@ export type ClaimResult = {
 };
 /** An untouched percentage claims exactly nothing, whatever it was rounded to. */
 const doneValue = (price: number, previous: number, pct: number | undefined) =>
-  pct === undefined || cleanPct(pct) === pctOf(previous, price) ? previous : round2(price * cleanPct(pct) / 100);
+  pct === undefined || donePct(pct) === pctOf(previous, price) ? previous : round2(price * donePct(pct) / 100);
 
 export function workOutClaim(basis: ClaimBasis, entry: ClaimEntry, opts: { retentionPct?: number; vatPct?: number } = {}): ClaimResult {
   const lines: DocLine[] = [];
   const add = (description: string, detail: string, total: number, source: string, section?: string) =>
     lines.push({ description, detail, qty: 1, unit: 'sum', unitPrice: total, total, ...(section ? { section } : {}), source });
-  const rows = basis.rows.map(r => {
+  // Work taken out comes off in step with the rest, so it cannot be forgotten on the last claim.
+  const step = () => { const work = basis.rows.map((r, i) => ({ r, done: made[i]?.done ?? 0 })).filter(x => x.r.key === 'work'); return Math.min(100, pctOf(work.reduce((t, x) => t + x.done, 0), work.reduce((t, x) => t + x.r.price, 0))); };
+  const made: ClaimResult['rows'] = [];
+  for (const r of basis.rows) made.push(workOutRow(r));
+  function workOutRow(r: ClaimRow): ClaimResult['rows'][number] {
     const byLine = r.lines.some(l => entry[lineKey(l.index)] !== undefined);
     let done: number;
     if (byLine) {
@@ -144,17 +151,18 @@ export function workOutClaim(basis: ClaimBasis, entry: ClaimEntry, opts: { reten
         if (now) add(l.description, `${pctOf(to, l.price)}% done to date, ${pctOf(l.previous, l.price)}% claimed before`, now, `work:${l.index}`, r.name);
       }
       done = round2(done);
-      if (r.lines.every(l => cleanPct(entry[lineKey(l.index)] ?? pctOf(l.previous, l.price)) === 100) && Math.abs(done - r.price) < 1 && done !== r.price) {
+      if (r.lines.every(l => donePct(entry[lineKey(l.index)] ?? pctOf(l.previous, l.price)) === 100) && Math.abs(done - r.price) < 1 && done !== r.price) {
         const last = [...lines].reverse().find(l => l.section === r.name); // the rounding of the section
         if (last) { last.total = round2(last.total + r.price - done); last.unitPrice = last.total; done = r.price; }
       }
     } else {
-      done = doneValue(r.price, r.previous, entry[rowKey(r)]);
+      done = doneValue(r.price, r.previous, entry[rowKey(r)] ?? (r.price < 0 ? Math.max(step(), pctOf(r.previous, r.price)) : undefined));
       const now = round2(done - r.previous);
       if (now) add(r.name, `${pctOf(done, r.price)}% done to date, ${pctOf(r.previous, r.price)}% claimed before`, now, r.key, r.key === 'work' ? r.name : undefined);
     }
     return { key: rowKey(r), name: r.name, note: r.note, price: r.price, previous: r.previous, done, claim: round2(done - r.previous) };
-  });
+  }
+  const rows = made;
   const total = (pick: (r: typeof rows[number]) => number) => round2(rows.reduce((t, r) => t + pick(r), 0));
   const done = total(r => r.done), previous = total(r => r.previous), claim = round2(done - previous);
   const retentionPct = cleanPct(opts.retentionPct ?? basis.retentionPct);
@@ -202,7 +210,7 @@ export const NO_SECTION = 'Not given a section';
 /** A record names one section, or its lines do, or it follows the order it belongs to. */
 function split(row: Row, amount: number, order?: Row): { name: string; amount: number }[] {
   if (row.section) return [{ name: String(row.section), amount }];
-  const lines = normaliseLines(row.items), total = lines.reduce((t, l) => t + l.total, 0);
+  const lines = normaliseLines(row.items).filter(l => l.source !== 'retention'), total = lines.reduce((t, l) => t + l.total, 0);
   if (total > 0 && lines.some(l => l.section)) return groupSections(lines).map(g => ({ name: g.name, amount: amount * g.rows.reduce((t, r) => t + r.line.total, 0) / total }));
   return order ? split(order, amount) : [{ name: '', amount }];
 }
@@ -231,7 +239,7 @@ export function costBySection(input: { project: Row; work: WorkRow[]; budgets: R
   const bills = input.apBills.filter(recognisedBill), claims = input.expenses.filter(e => ['APPROVED', 'REIMBURSED'].includes(up(e.status)));
   const billed = new Map<string, number>();
   for (const b of bills) {
-    post('cost', split(b, own(b.total, b), orders.get(String(b.purchaseOrderId || ''))));
+    post('cost', split(b, own(billCost(b), b), orders.get(String(b.purchaseOrderId || ''))));
     if (b.purchaseOrderId) billed.set(String(b.purchaseOrderId), (billed.get(String(b.purchaseOrderId)) || 0) + own(b.total, b));
   }
   for (const e of claims) post('cost', split(e, own(e.amount, e)));
@@ -248,9 +256,21 @@ export function costBySection(input: { project: Row; work: WorkRow[]; budgets: R
 }
 
 /* ---------- The job page ---------- */
-export type ClaimSummary = { id: string; resource: string; title: string; number: string; date: string | null; dueDate: string | null; work: number | null; amount: number; status: string; kind: string; paid: number; replaced: boolean; editable: boolean };
+export type ClaimSummary = { id: string; resource: string; title: string; number: string; date: string | null; dueDate: string | null; work: number | null; amount: number; status: string; kind: string; paid: number; replaced: boolean; editable: boolean; /** The work asked for, when less or more was certified. */ asked: number | null };
 /** A draft claim is changed on the claim screen. An invoice made from a certificate repeats a claim that is already agreed. */
 export const opensAsClaim = (resource: string, r: Row) => up(r.status) === 'DRAFT' && !!r.projectId && r.sourceResource !== 'paymentApps' && ['arInvoices', 'paymentApps'].includes(resource) && normaliseLines(r.items).some(isClaimLine);
+const CERTIFIED_KEYS = ['workValue', 'variationsValue', 'previousCertified', 'grossCertified', 'retentionHeld', 'advanceRecoupment', 'netCertified'];
+/** The next claim and the invoice are worked out from a claim's lines, so its totals cannot be typed over. Null when this edit leaves them alone. */
+export function claimAmountsEdited(resource: string, prior: Row, input: Row): Record<string, string> | null {
+  if (resource !== 'paymentApps' || !normaliseLines(prior.items).some(isClaimLine)) return null;
+  const sums = (raw: unknown) => JSON.stringify(normaliseLines(raw).map(l => [l.source || '', l.section || '', l.total]));
+  const changed = CERTIFIED_KEYS.filter(k => k in input && Math.abs(num(input[k]) - num(prior[k])) > 0.004);
+  if ('items' in input && sums(input.items) !== sums(prior.items)) changed.push('items');
+  if (!changed.length) return null;
+  const how = up(prior.status) === 'SUBMITTED' ? 'Use “Certify a different amount” on this certificate, so the invoice and the next claim follow.'
+    : up(prior.status) === 'DRAFT' ? 'Open this claim from the job’s Finances to change what is claimed.' : 'Return this certificate to draft, then change the claim from the job’s Finances.';
+  return Object.fromEntries(changed.map(k => [k, how]));
+}
 export type JobFinance = {
   currency: string; work: WorkRow[]; claim: ClaimBasis; claimed: number; retention: Retention; costs: SectionCost[] | null; claims: ClaimSummary[];
   /** Approved time sheets that add nothing to the cost. */ uncosted: number;
@@ -266,11 +286,15 @@ export function claimSummaries(invoices: Row[], certificates: Row[]): ClaimSumma
       title: resource === 'paymentApps' ? `${claim ? 'Claim' : 'Payment certificate'} ${no || ''}`.trim() : TITLES[r.kind] || (claim ? `Claim ${no || ''}`.trim() : String(r.name || r.title || 'Invoice')),
       date: r.invoiceDate || r.periodEnd || null, dueDate: r.dueDate || null, work: claim ? workClaimed(r) : null,
       amount: num(resource === 'paymentApps' ? r.netCertified : r.total ?? r.amount), status: up(r.status), paid: num(r.amountPaid), replaced: resource === 'paymentApps' && billed.has(String(r.id)), editable: opensAsClaim(resource, r),
+      asked: resource === 'paymentApps' && num(r.claimedAmount) && Math.abs(num(r.claimedAmount) - workClaimed(r)) > 0.004 ? num(r.claimedAmount) : null,
     };
   };
   return [...invoices.map(r => of(r, 'arInvoices')), ...certificates.map(r => of(r, 'paymentApps')).filter(c => !c.replaced)]
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.number.localeCompare(a.number));
 }
+/** The priced document a job came from. A tender's lines are already the client's prices. */
+export const pricedSource = (resource: unknown, row: Row | null | undefined): Row | null => !row ? null
+  : resource === 'estimates' ? row : resource === 'bids' ? { ...row, total: row.bidValue, markup: 0, contingencyPct: 0 } : null;
 export type FinanceInput = { project: Row; source?: Row | null; grouped: Record<string, Row[]>; cfg: CurrencyConfig; today: string; showCost: boolean; taxRate: number; editing?: string };
 export function jobFinance({ project, source, grouped: g, cfg, today, showCost, taxRate, editing }: FinanceInput): JobFinance {
   const currency = up(project.currency || cfg.base);

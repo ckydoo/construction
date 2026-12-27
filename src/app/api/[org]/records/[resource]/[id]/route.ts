@@ -7,6 +7,7 @@ import { buildScope } from '@/lib/access';
 import { getRecord, updateRecord, deleteRecord } from '@/lib/records';
 import { recordClaimProgress } from '@/lib/claim-progress';
 import { commentView, attachmentView } from '@/lib/views';
+import { claimAmountsEdited } from '@/lib/job-finance';
 import { validateWorkflowTransition } from '@/lib/workflow';
 
 type Ctx = { params: Promise<{ org: string; resource: string; id: string }> };
@@ -45,6 +46,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const nextStatus = body && typeof body === 'object' ? String(body.status || '') : '';
   const transition = validateWorkflowTransition(resource, String(prior.status || ''), nextStatus, a.role);
   if (!transition.ok) return NextResponse.json({ error: transition.error, workflowGuarded: true }, { status: transition.status });
+  const locked = body && typeof body === 'object' ? claimAmountsEdited(resource, prior, body) : null;
+  if (locked) return NextResponse.json({ error: Object.values(locked)[0], errors: locked }, { status: 409 });
   let result: Awaited<ReturnType<typeof updateRecord>>;
   try { result = await updateRecord(a.orgId, a.userId, a.name, def, id, body); }
   catch (e) { return saveRefused(e); }

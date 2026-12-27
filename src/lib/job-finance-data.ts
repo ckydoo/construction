@@ -3,7 +3,7 @@ import type { AuthCtx } from './auth';
 import { buildScope, rowsForScoped } from './access';
 import { canRead } from './catalog';
 import { normaliseCurrencyConfig } from './currency';
-import { jobFinance } from './job-finance';
+import { jobFinance, pricedSource } from './job-finance';
 import { resourceFullyEnabled } from './module-visibility';
 import { getRecord } from './records';
 import { taxDefault } from './tax-settings';
@@ -14,7 +14,8 @@ export async function loadJobFinance(a: AuthCtx, projectId: string, editing?: st
   const project = await getRecord(a.orgId, 'projects', projectId, scope);
   if (!project) return null;
   const on = (r: string) => resourceFullyEnabled(a.config, r) && canRead(a.role, r);
-  const source = project.sourceResource === 'estimates' && project.sourceId && on('estimates') ? await getRecord(a.orgId, 'estimates', String(project.sourceId), scope) : null;
+  const from = String(project.sourceResource || '');
+  const source = pricedSource(from, project.sourceId && ['estimates', 'bids'].includes(from) && on(from) ? await getRecord(a.orgId, from, String(project.sourceId), scope) : null);
   const grouped: Record<string, any[]> = {};
   await Promise.all(NEEDED.filter(on).map(async r => { grouped[r] = (await rowsForScoped(a, scope, r, projectId)).filter(x => x.projectId === projectId); }));
   const cfg = normaliseCurrencyConfig(a.config.currency, a.org.baseCurrency);

@@ -37,7 +37,7 @@ export function defaultDocumentEmail(d: Doc): { subject: string; message: string
     lines.push('', 'Please reply to this email if you have any questions or would like to go ahead.');
   } else if (d.resource === 'changeOrders') {
     const days = Number(d.row?.timeExtension) || 0;
-    lines.push(`Please find attached variation ${d.documentNo}${job ? `: ${job}` : ''}. The price is ${money(d.total, d.currency)}${days ? `, and it adds ${days} ${days === 1 ? 'day' : 'days'} to the job` : ''}.`);
+    lines.push(`Please find attached variation ${d.documentNo}${job ? `: ${job}` : ''}. ${d.total < 0 ? `It takes ${money(-d.total, d.currency)} off the contract` : `The price is ${money(d.total, d.currency)}`}${days ? `, and it adds ${days} ${days === 1 ? 'day' : 'days'} to the job` : ''}.`);
     if (d.approvalLink) lines.push('', 'You can approve or decline it here:', d.approvalLink);
   } else if (String(d.row?.status) === 'PAID') {
     lines.push(`Please find attached invoice ${d.documentNo}${job ? ` for ${job}` : ''}, which is fully paid. Thank you.`);

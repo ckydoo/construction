@@ -145,7 +145,7 @@ export async function GET(_req: Request, { params }: Ctx) {
     // advertise this conversion until allocation and reconciliation exist.
     .filter(r => r.id !== 'invoice-to-receipt')
     .map(r => workspaceConversionRule(r, a.config))
-    .filter(r => r.from === resource && ruleAvailable(a, r))
+    .filter(r => r.from === resource && ruleAvailable(a, r) && (!r.when || r.when(src)))
     .map(r => {
       const existing = children.find(c => c.resource === r.to);
       return {
@@ -220,15 +220,21 @@ export async function POST(req: Request, { params }: Ctx) {
   const scope = await buildScope(a);
   const src = await getRecord(a.orgId, resource, id, scope);
   if (!src) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  const deal = rule.id === 'quote-to-job' && body.deal && typeof body.deal === 'object' ? {
-    depositPct: Number(body.deal.depositPct) || 0, retentionPct: Number(body.deal.retentionPct) || 0, startDate: String(body.deal.startDate || ''),
+  if (rule.when && !rule.when(src)) return deny('This step is only for a contract with a client.', 409);
+  const dealAsked = ['quote-to-job', 'tender-to-job'].includes(rule.id) && body.deal && typeof body.deal === 'object';
+  const deal = dealAsked ? {
+    depositPct: Number(body.deal.depositPct) || 0, retentionPct: Number(body.deal.retentionPct) || 0, startDate: String(body.deal.startDate || ''), endDate: String(body.deal.endDate || ''),
+    defectsPeriod: body.deal.defectsPeriod === '' || body.deal.defectsPeriod == null ? null : Number(body.deal.defectsPeriod),
   } : null;
-  if(rule.id==='quote-to-job'){
-    const errors=quoteAwardErrors(src,body.acceptance);
+  if(rule.id==='quote-to-job'||deal){
+    const errors:Record<string,string>=rule.id==='quote-to-job'?quoteAwardErrors(src,body.acceptance):{};
     if(deal){
       if(deal.depositPct<0||deal.depositPct>100)errors.depositPct='Enter a deposit from 0% to 100%.';
       if(deal.retentionPct<0||deal.retentionPct>100)errors.retentionPct='Enter a retention from 0% to 100%.';
       if(deal.startDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(deal.startDate)||Number.isNaN(Date.parse(deal.startDate))))errors.startDate='Enter a valid start date.';
+      if(deal.endDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(deal.endDate)||Number.isNaN(Date.parse(deal.endDate))))errors.endDate='Enter a valid completion date.';
+      else if(deal.endDate&&deal.startDate&&deal.endDate<deal.startDate)errors.endDate='Planned completion cannot be before the start date.';
+      if(deal.defectsPeriod!==null&&(!Number.isInteger(deal.defectsPeriod)||deal.defectsPeriod<0))errors.defectsPeriod='Enter the defects period in whole months.';
     }
     if(Object.keys(errors).length)return NextResponse.json({error:Object.values(errors).join(' '),code:'QUOTE_AWARD_INVALID',errors},{status:422});
   }
@@ -245,15 +251,19 @@ export async function POST(req: Request, { params }: Ctx) {
   }, { status: 409 });
 
   const ctx = buildContext(a.config.tax);
-  const sourceRow = { ...src, ...(deal ? { depositPct: deal.depositPct, retentionPct: deal.retentionPct } : {}), id, resource, title: src.title || src.name || src.subject };
+  const sourceRow = { ...src, ...(deal ? { depositPct: deal.depositPct, retentionPct: deal.retentionPct, ...(deal.defectsPeriod !== null ? { defectsPeriod: deal.defectsPeriod } : {}) } : {}), id, resource, title: src.title || src.name || src.subject };
+  // A tender carries the client's prices. What the work costs is on the quotation it was made from.
+  const priced = rule.id !== 'tender-to-job' ? sourceRow : src.sourceResource === 'estimates' && src.sourceId && visibleConversionResource(a.config, a.role, 'estimates') ? await getRecord(a.orgId, 'estimates', String(src.sourceId), scope) : null;
   const targetDef = getResource(rule.to)!;
   const payload = { ...rule.build(sourceRow, ctx), ...provenance(resource, sourceRow) };
   if(rule.id==='quote-to-job')payload.scope=quoteAwardScope(sourceRow,body.acceptance,a.name,a.userId,new Date().toISOString());
+  if (rule.id === 'tender-to-job' && priced) Object.assign(payload, { type: (priced as Record<string, any>).workType || null, proposedEstimateCost: proposedEstimateCost(priced) });
+  if (deal?.endDate) payload.endDate = deal.endDate;
   if (deal?.startDate) Object.assign(payload, { startDate: deal.startDate, ...(deal.startDate <= ctx.today ? { status: 'ACTIVE' } : {}) });
   // Without the budgets register, the job itself holds the budget. Its sections
   // are still read from the quotation it came from.
   const budgetsOn = resourceFullyEnabled(a.config, 'budgets');
-  if (deal && !budgetsOn && !writeGuard(a.config, a.role, 'projects')) payload.budget = proposedEstimateCost(sourceRow);
+  if (deal && !budgetsOn && !writeGuard(a.config, a.role, 'projects')) payload.budget = priced ? proposedEstimateCost(priced) : null;
   const created = await createRecord(a.orgId, a.userId, a.name, targetDef, payload, a.config.limits, a.config.tax);
   if (!created.ok) return NextResponse.json({ error: 'Could not create the next record', errors: created.errors }, { status: created.status || 400 });
 
@@ -263,7 +273,7 @@ export async function POST(req: Request, { params }: Ctx) {
     const stepPayload = {
       ...step.build(sourceRow, created.row, ctx),
       ...provenance(rule.to, { ...created.row, title: created.row.title || created.row.name }),
-      ...(deal && step.resource === 'contracts' ? { status: 'ACTIVE', signedDate: ctx.today } : {}),
+      ...(deal && step.resource === 'contracts' ? { status: 'ACTIVE', signedDate: ctx.today, ...(deal.endDate ? { completionDate: deal.endDate } : {}) } : {}),
     };
     const made = await createRecord(a.orgId, a.userId, a.name, stepDef, stepPayload, a.config.limits, a.config.tax);
     if (!made.ok) {
@@ -287,14 +297,14 @@ export async function POST(req: Request, { params }: Ctx) {
         if (made.ok) rows.push(made.row); else missed.push(name);
       } catch { missed.push(name); }
     };
-    await extra('budget', 'budgets', canReviewJobBudget(a.role, a.config), budgetsOn ? acceptedBudget(sourceRow, created.row) : null, initialBudgetId(a.orgId, created.row.id));
+    await extra('budget', 'budgets', canReviewJobBudget(a.role, a.config), budgetsOn && priced ? acceptedBudget(priced, created.row) : null, initialBudgetId(a.orgId, created.row.id));
     await extra('deposit invoice', 'arInvoices', visibleConversionResource(a.config, a.role, 'arInvoices') && !writeGuard(a.config, a.role, 'arInvoices'),
-      depositInvoice(sourceRow, created.row, rows[1], deal.depositPct, ctx));
+      depositInvoice(rule.id === 'tender-to-job' ? { ...sourceRow, total: src.bidValue } : sourceRow, created.row, rows[1], deal.depositPct, ctx));
   }
 
   // The document this price came from belongs with the job from now on.
   if (deal) {
-    const from = parseSource((sourceRow as Record<string, unknown>).boqSource), ids = [...new Set([from?.fileId, ...(from?.fileIds || [])])].filter((x): x is string => typeof x === 'string').slice(0, 10);
+    const from = parseSource((priced as Record<string, unknown> | null)?.boqSource), ids = [...new Set([from?.fileId, ...(from?.fileIds || [])])].filter((x): x is string => typeof x === 'string').slice(0, 10);
     await fileDocs(a, ids, created.row.id).catch(() => 0);
   }
 
@@ -303,12 +313,18 @@ export async function POST(req: Request, { params }: Ctx) {
     const patched = await updateRecord(a.orgId, a.userId, a.name, def, id, rule.sourcePatch(sourceRow));
     sourceUpdated = patched.ok;
   }
+  // The quotation behind the tender is won too. Its own checks may still refuse, and then the person is told.
+  let quoteOpen: string | null = null;
+  if (rule.id === 'tender-to-job' && deal && priced && ['DRAFT', 'INTERNAL_REVIEW', 'SUBMITTED'].includes(String(priced.status))) {
+    const won = writeGuard(a.config, a.role, 'estimates') ? null : await updateRecord(a.orgId, a.userId, a.name, getResource('estimates')!, String(priced.id), { status: 'AWARDED' }).catch(() => null);
+    if (!won?.ok) quoteOpen = String(priced.number || 'behind this tender');
+  }
   await logActivity(a.orgId, a.userId, a.name, 'CONVERT', rule.to,
     `Converted ${sourceRow.number || resource} → ${rows.map(r => r.number).join(' + ')}`);
 
   return NextResponse.json({
     ok: true,
-    rows, missed,
+    rows, missed, quoteOpen,
     primary: created.row,
     href: hrefFor(org, { id: created.row.id, resource: rule.to }),
     sourceUpdated,

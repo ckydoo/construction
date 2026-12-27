@@ -101,9 +101,9 @@ export function financialDocConfig(resourceId: string, showTax = true): Financia
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const s = (v: unknown, max = 500) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
-/** Lines a claim takes off the work done. They are the only ones that may be below zero. */
+/** Lines a claim takes off the work done. Only these, the work itself and work taken out by a variation ("omit") may be below zero. */
 export const DEDUCTIONS = ['retention', 'deposit', 'earlier'];
-const LINE_SOURCE = /^(\d+:\d+|work(:\d+)?|var:[\w-]{1,50}|retention|deposit|earlier)$/;
+const LINE_SOURCE = /^(\d+:\d+|work(:\d+)?|var:[\w-]{1,50}|retention|deposit|earlier|omit)$/;
 export const mayBeNegative = (source: unknown) => typeof source === 'string' && !/^\d/.test(source) && LINE_SOURCE.test(source);
 const normaliseLine = (raw: any): DocLine | null => {
   if (typeof raw === 'string') {

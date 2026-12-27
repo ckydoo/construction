@@ -20,6 +20,7 @@ import SendDocument, { SentHistory } from './SendDocument';
 import { emailState } from '@/lib/document-email';
 import StatusStepButton from './StatusStepButton';
 import ApprovalButtons, { approvalActions } from './ApprovalButtons';
+import { workClaimed } from '@/lib/job-finance';
 import { statusStep } from '@/lib/status-step';
 import { deductionOf, isPerPerson, netOf } from '@/lib/payslip';
 import LinkedNext from './LinkedNext';
@@ -219,7 +220,8 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const step = canEdit&&data?.row&&!detailError?statusStep(def.id,data.row.status,meta?.role):null;
   const stepButton = step&&<StatusStepButton org={org} resource={def.id} id={row.id} step={step} main={!canSend}/>;
   const approvals = canEdit&&data?.row&&!detailError?approvalActions(def.id,data.row.status,meta?.role):[];
-  const approvalButtons = approvals.length>0&&<ApprovalButtons org={org} resource={def.id} id={row.id} actions={approvals}/>;
+  const approvalButtons = approvals.length>0&&<><ApprovalButtons org={org} resource={def.id} id={row.id} actions={approvals}/>
+    {def.id==='paymentApps'&&approvals[0].id==='certify'&&data?.row?.projectId&&workClaimed(data.row)>0&&<Link href={`/${org}/projects/${encodeURIComponent(data.row.projectId)}/claim?editing=${encodeURIComponent(row.id)}&certify=1`} className="btn-outline btn-sm">Certify a different amount</Link>}</>;
   const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-xs muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{stepButton}{approvalButtons}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend||step||approvals.length?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
   const inlineActions = <div className="flex flex-wrap gap-2">
     {convertButton}
