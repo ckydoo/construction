@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { canRead, isExternal, canCreate, canWrite } from '@/lib/catalog';
+import { canRead, isExternal,seesProfit, canCreate, canWrite } from '@/lib/catalog';
 import { apiGet, orgApi } from '@/lib/client';
 import { num, pct } from '@/lib/format';
 import { toBase } from '@/lib/currency';
@@ -53,7 +53,7 @@ export default function DashboardPage(){
   const showReceipts=!outside&&reads('payments');
   const showWallets=client&&mod('wallets')&&canRead(role,'arInvoices');
   // Ask only for what this company has switched on; anything else answers 403.
-  const showProfitability=!outside&&mod('reports')&&on('projects')&&canRead(role,'projects');
+  const showProfitability=seesProfit(role)&&mod('reports')&&on('projects')&&canRead(role,'projects');
   const showThreeWay=!outside&&mod('procurement')&&mod('finance')&&on('purchaseOrders')&&on('apBills')&&canRead(role,'purchaseOrders')&&canRead(role,'apBills');
   const {data:work}:any=useQuery({queryKey:['work-items',org],queryFn:()=>apiGet(orgApi(org,'work-items')),staleTime:30_000,enabled:dashboardDataAllowed&&!outside&&mod('dashboard')});
   const {data:profitability}:any=useQuery({queryKey:['profitability',org],queryFn:()=>apiGet(orgApi(org,'profitability')),staleTime:60_000,enabled:dashboardDataAllowed&&showProfitability});

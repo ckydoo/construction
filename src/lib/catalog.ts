@@ -367,8 +367,9 @@ export const ROLE_RULES: Record<string, RoleRule> = {
   ACCOUNTANT:       { read:readFor('ACCOUNTANT'), write:'*', writeDeny:[...HSE_REGISTERS,'employees','dailyLogs','projects','contracts'],
                       delete:false, scoped:false,
                       capabilities:caps(['records.create','records.update','files.upload','integrity']) },
-  HR_MANAGER:       { read:readFor('HR_MANAGER'), readDeny:FINANCE_REGISTERS, write:'*',
-                      writeDeny:[...FINANCE_REGISTERS,'projects','contracts','purchaseOrders'], delete:true, scoped:false,
+  // HR runs the wages, but not the rest of the company's money.
+  HR_MANAGER:       { read:readFor('HR_MANAGER'), readDeny:FINANCE_REGISTERS.filter(r=>r!=='payRuns'), write:'*',
+                      writeDeny:[...FINANCE_REGISTERS.filter(r=>r!=='payRuns'),'projects','contracts','purchaseOrders'], delete:true, scoped:false,
                       capabilities:caps(['records.create','records.update','records.delete','files.upload','files.delete']) },
   PROCUREMENT:      { read:readFor('PROCUREMENT'), write:'*', writeDeny:[...FINANCE_REGISTERS,'employees'], delete:true, scoped:false,
                       capabilities:caps(['records.create','records.update','records.delete','files.upload','files.delete']) },
@@ -451,6 +452,8 @@ export function canDelete(role: string, resource?: string): boolean {
   return resource ? canWrite(role, resource) : true;
 }
 export function isExternal(role: string): boolean { return ruleFor(role).scoped; }
+/** Margin and profit on a job. Safety officers and buyers work on jobs without needing to know what they earn. */
+export function seesProfit(role: string): boolean { return !isExternal(role) && !['SAFETY_OFFICER', 'PROCUREMENT'].includes(role); }
 
 /** Snapshot of what the current role may do — sent to the UI by /meta. */
 export function permissionsFor(role: string, resources: string[]) {

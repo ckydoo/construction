@@ -161,12 +161,13 @@ export function workOutClaim(basis: ClaimBasis, entry: ClaimEntry, opts: { reten
 }
 
 /* ---------- Retention ---------- */
-export type Retention = { held: number; released: number; left: number; pct: number; finalDate: string | null; due: number; months: number };
+export type Retention = { held: number; released: number; /** On a release invoice that is not sent yet. Still held, but not free to release again. */ drafted: number; left: number; pct: number; finalDate: string | null; due: number; months: number };
 /** Usually half is released when the work is complete and the rest when the defects period ends. */
 export function retentionState(project: Row, contracts: Row[], invoices: Row[], certificates: Row[], today: string): Retention {
   const live = invoices.filter(i => up(i.status) !== 'VOID');
   const held = round2(claimRecords(live, certificates).reduce((t, r) => t + retentionHeldOn(r), 0));
-  const released = sum(live.filter(i => i.kind === 'RETENTION'), i => num(i.amount ?? i.total));
+  const releases = (draft: boolean) => sum(live.filter(i => i.kind === 'RETENTION' && (up(i.status) === 'DRAFT') === draft), i => num(i.amount ?? i.total));
+  const released = releases(false), drafted = releases(true);
   const prime = contracts.find(c => c.kind === 'Prime contract' && !['DRAFT', 'TERMINATED'].includes(up(c.status)));
   const months = prime?.defectsPeriod != null && prime.defectsPeriod !== '' ? num(prime.defectsPeriod) : 6;
   const complete = up(project.status) === 'CLOSED' || up(project.status) === 'COMPLETED' || num(project.progress) >= 100;
@@ -177,7 +178,7 @@ export function retentionState(project: Row, contracts: Row[], invoices: Row[], 
     finalDate = new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
   }
   const due = !complete ? 0 : finalDate && finalDate <= today ? held : round2(held / 2);
-  return { held, released, left: Math.max(0, round2(held - released)), pct: num(prime?.retentionPct), finalDate, due: Math.max(0, round2(due - released)), months };
+  return { held, released, drafted, left: Math.max(0, round2(held - released)), pct: num(prime?.retentionPct), finalDate, due: Math.max(0, round2(due - released - drafted)), months };
 }
 
 /* ---------- Cost by section ---------- */

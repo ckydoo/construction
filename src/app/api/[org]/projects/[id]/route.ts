@@ -8,7 +8,7 @@ import { NextResponse } from 'next/server';
 import { apiAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { readGuard, capabilityGuard } from '@/lib/guard';
-import { canRead, isExternal } from '@/lib/catalog';
+import { canRead, isExternal, seesProfit } from '@/lib/catalog';
 import { portalDef } from '@/lib/portal';
 import { getResource } from '@/lib/resources';
 import { getRecord } from '@/lib/records';
@@ -109,13 +109,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       lines: budgetRows(grouped.budgets || [], cfg, own, job.costSource === 'budget lines', grouped.changeOrders || []),
     },
     markup: outside ? undefined : Number(source?.markup) || 0,
-    finance: outside ? null : jobFinance({ project, source: sourceResource === 'estimates' ? source : null, grouped, cfg, today, showCost: ['none', 'transactions'].includes(job.costSource), taxRate: taxDefault(a.config.tax) }),
+    finance: outside ? null : jobFinance({ project, source: sourceResource === 'estimates' ? source : null, grouped, cfg, today, showCost: seesProfit(a.role) && ['none', 'transactions'].includes(job.costSource), taxRate: taxDefault(a.config.tax) }),
     supplierPayables:isExternal(a.role)?null:payableSummary(grouped.apBills||[],cfg),
     sourceDocument: source ? {title:source.name||source.title||source.number,number:source.number,resource:sourceResource,href:`/${encodeURIComponent(org)}/m/${sourceResource}?open=${encodeURIComponent(source.id)}`,items:normaliseLines(source.items).slice(0,100).map(line=>({description:line.description,unit:line.unit,qty:line.qty,unitPrice:line.unitPrice,total:line.total}))} : null,
     project: { ...project, clientName: clientRec?.name || clientRec?.title || null }, grouped, totals, currency: cfg.base,
     display: {
       currency: cfg.base, originalCurrency,
-      contractValue: contract, ...(isExternal(a.role) ? {} : { costToDate: job.actualCost, costNotIncluded: job.costNotIncluded, margin: contract - job.actualCost }),
+      contractValue: contract, ...(isExternal(a.role) ? {} : { costToDate: job.actualCost, costNotIncluded: job.costNotIncluded, ...(seesProfit(a.role) ? { margin: contract - job.actualCost } : {}) }),
     },
     wallet: walletsOn ? {
       clientId: walletClientId, clientName: clientRec?.name || clientRec?.title || null,

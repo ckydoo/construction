@@ -30,7 +30,7 @@ export function FinanceFigures({ finance: f, owed, today, format }: { finance: J
     ['Contract value', format(f.claim.contract), v.count ? `${format(base)} plus ${v.count} ${v.count === 1 ? 'variation' : 'variations'}` : v.waiting ? `${v.waiting} ${v.waiting === 1 ? 'variation' : 'variations'} waiting for approval` : 'No variations', false],
     ['Claimed to date', format(f.claimed), f.claim.contract ? `${Math.round(f.claimed / f.claim.contract * 100)}% of the contract` : 'No contract value yet', false],
     ...(owed ? [['Outstanding', format(owed.outstanding), owed.daysOverdue > 0 ? `${owed.daysOverdue} ${owed.daysOverdue === 1 ? 'day' : 'days'} overdue` : owed.outstanding > 0 && next ? `Due ${dayMonth(next)}` : 'Nothing is owed', owed.daysOverdue > 0] as [string, string, string, boolean]] : []),
-    ['Retention held', format(r.left), r.due > 0 ? `${format(r.due)} is due for release` : r.left > 0 ? r.finalDate && r.released > 0 ? `Due ${dayMonth(r.finalDate)}` : `Half at completion, half after ${r.months} months` : r.pct || f.claim.retentionPct ? `${r.pct || f.claim.retentionPct}% is held from each claim` : 'No retention on this job', false],
+    ['Retention held', format(r.left), r.drafted > 0 ? `${format(r.drafted)} is on a draft invoice, not sent yet` : r.due > 0 ? `${format(r.due)} is due for release` : r.left > 0 ? r.finalDate && r.released > 0 ? `Due ${dayMonth(r.finalDate)}` : `Half at completion, half after ${r.months} months` : r.pct || f.claim.retentionPct ? `${r.pct || f.claim.retentionPct}% is held from each claim` : 'No retention on this job', false],
   ];
   return <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{items.map(([label, value, sub, alert]) => <Card key={label} className="p-4 sm:p-5"><p className="text-[13px] muted sm:text-sm">{label}</p>
     <p className="mt-1.5 break-words text-xl font-semibold tabular-nums tracking-tight text-ink-900 dark:text-white sm:text-[26px]">{value}</p><p className={`mt-1.5 text-[13px] ${alert ? 'font-medium text-red-700 dark:text-red-300' : 'muted'}`}>{sub}</p></Card>)}</div>;
@@ -102,8 +102,8 @@ export function FinanceDrawers({ org, project, finance: f, markup, budgets, budg
     <ReleaseRetention key={releasing ? 'open' : 'shut'} org={org} projectId={project.id} finance={f} open={releasing} onClose={() => setReleasing(false)}/></>;
 }
 function ReleaseRetention({ org, projectId, finance: f, open, onClose }: { org: string; projectId: string; finance: JobFinance; open: boolean; onClose: () => void }) {
-  const r = f.retention, router = useRouter(), qc = useQueryClient(), toast = useToast();
-  const [amount, setAmount] = useState(String(r.due || r.left || '')), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const r = f.retention, free = Math.max(0, Math.round((r.left - r.drafted) * 100) / 100), router = useRouter(), qc = useQueryClient(), toast = useToast();
+  const [amount, setAmount] = useState(String(r.due || free || '')), [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function save() {
     setBusy(true); setError('');
     try { const x: any = await apiSend(orgApi(org, `projects/${projectId}/retention`), 'POST', { amount: Number(amount) }); await qc.invalidateQueries(); onClose(); toast.push({ tone: 'success', title: 'Draft invoice created', description: `${x.row.number} is ready for you to check and send.` }); router.push(`/${org}/m/arInvoices?open=${x.row.id}`); }
@@ -111,5 +111,5 @@ function ReleaseRetention({ org, projectId, finance: f, open, onClose }: { org: 
   }
   return <Drawer open={open} onClose={() => !busy && onClose()} title="Release retention" subtitle={`${money(r.left, f.currency)} held`} footer={<div className="flex justify-end gap-2"><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} disabled={!(Number(amount) > 0)} onClick={() => void save()}>Create draft invoice</Button></div>}>
     <div className="space-y-4 p-4 text-[14px]"><p className="muted">{r.due > 0 ? `${money(r.due, f.currency)} is due now.` : `Half is usually released when the work is complete, and the rest ${r.months} months later.`}</p>
-      <Field label={`Amount to release (${f.currency})`} fieldKey="amount" error={error}><input className="input text-[14px]" type="number" inputMode="decimal" min="0" max={r.left} step="any" value={amount} onChange={e => { setAmount(e.target.value); setError(''); }}/></Field></div></Drawer>;
+      <Field label={`Amount to release (${f.currency})`} fieldKey="amount" error={error}><input className="input text-[14px]" type="number" inputMode="decimal" min="0" max={free} step="any" value={amount} onChange={e => { setAmount(e.target.value); setError(''); }}/></Field></div></Drawer>;
 }

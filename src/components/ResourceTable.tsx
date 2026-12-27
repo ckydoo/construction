@@ -47,14 +47,14 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
   const v=col==='outstanding'&&def.id==='arInvoices'?outstandingOf(row):row[col];
   if(col==='number') return <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-ink-600 dark:bg-ink-800 dark:text-slate-300">{v||'—'}</span>;
   // A bill can name a supplier who is not in the supplier list yet.
-  if(!v&&col==='vendorId'&&row.supplierName) return <span className="block max-w-[170px] truncate" title={String(row.supplierName)}>{row.supplierName}</span>;
+  if(!v&&col==='vendorId'&&row.supplierName) return <span className="block list-text truncate" title={String(row.supplierName)}>{row.supplierName}</span>;
   if(v===null||v===undefined||v==='') return <span className="muted">—</span>;
   if(col==='status') return <span className="inline-flex flex-wrap gap-1.5"><StatusPill status={shownStatus(def.id,row,isoToday())}/>{def.id==='projects'&&row.health&&!['ON_TRACK','ON_HOLD'].includes(row.health)&&!['CLOSED','COMPLETED'].includes(row.status)&&<Badge tone={row.health==='AT_RISK'?'amber':'red'}>{statusLabel(row.health)}</Badge>}</span>;
   if(col==='outstanding') return <span className="tabular-nums">{formatMoney(v,row.currency||'USD')}</span>;
   if(col==='direction') return <span>{v==='RECEIPT'?'Money in':v==='PAYMENT'?'Money out':statusLabel(v)}</span>;
   if(!f){
-    if(col===def.titleKey) return <span className="block max-w-[190px] truncate font-medium text-ink-900 dark:text-white" title={String(v)}>{v}</span>;
-    return <span className="block max-w-[200px] truncate">{String(v)}</span>;
+    if(col===def.titleKey) return <span className="block list-text truncate font-medium text-ink-900 dark:text-white" title={String(v)}>{v}</span>;
+    return <span className="block list-text truncate">{String(v)}</span>;
   }
   if(f.type==='currency') return <span className={`tabular-nums ${row.status==='VOID'?'muted line-through':''}`} title={`Original amount: ${baseMoney(v,row.currency||'USD')}`}>{formatMoney(v,row.currency||'USD')}</span>;
   if(f.type==='number') return <span className="tabular-nums">{num(v)}</span>;
@@ -69,13 +69,13 @@ function Cell({def,col,row,refs,org,refsLoading}:{def:ResourceDef;col:string;row
     if(!label && refsLoading) return <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-slate-200 align-middle dark:bg-ink-700" aria-label="Loading…" title="Loading…"/>;
     // A record can name something this person may not open. Never show its internal id.
     if(!label) return <span className="muted">Not available</span>;
-    if(f.key==='projectId') return <Link href={`/${org}/projects/${encodeURIComponent(String(v))}`} onClick={e=>e.stopPropagation()} title={label} className="block max-w-[220px] truncate hover:underline">{label}</Link>;
-    return <span title={label} className="block max-w-[220px] truncate">{label}</span>;
+    if(f.key==='projectId') return <Link href={`/${org}/projects/${encodeURIComponent(String(v))}`} onClick={e=>e.stopPropagation()} title={label} className="block list-text truncate hover:underline">{label}</Link>;
+    return <span title={label} className="block list-text truncate">{label}</span>;
   }
   if(f.key==='health') return <Badge tone={v==='ON_TRACK'?'green':v==='AT_RISK'?'amber':'red'}>{statusLabel(v)}</Badge>;
-  if(f.type==='textarea') return <span className="block max-w-[210px] truncate muted">{String(v)}</span>;
-  if(col===def.titleKey) return <span title={String(v)} className="block max-w-[190px] truncate font-medium text-ink-900 dark:text-white">{String(v)}</span>;
-  return <span className="block max-w-[190px] truncate">{statusLabel(v)}</span>;
+  if(f.type==='textarea') return <span className="block list-text truncate muted">{String(v)}</span>;
+  if(col===def.titleKey) return <span title={String(v)} className="block list-text truncate font-medium text-ink-900 dark:text-white">{String(v)}</span>;
+  return <span className="block list-text truncate">{statusLabel(v)}</span>;
 }
 
 export default function ResourceTable({org,resource,embedded=false,fixedProjectId,initialOpenId,initialNew=false,initialSend=false,initialProjectId}:{
@@ -326,7 +326,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
             </button></div>;})}
         {totals.map(([currency,t])=><div key={currency} className="flex items-center justify-between px-4 py-3 text-[13px]"><span className="font-semibold">Outstanding</span><span className="font-semibold tabular-nums">{formatMoney(t.outstanding,currency)}</span></div>)}
       </div>
-      <div className="hidden overflow-x-auto md:block">
+      <div className="relative hidden overflow-x-auto md:block">
         <table className="w-full min-w-[640px] border-collapse">
           <thead><tr className="border-b divider">
             {selecting&&<th className="w-10 px-3 py-3"><input type="checkbox" aria-label="Select all on this page" checked={allSelected} onChange={toggleAll} className="h-4 w-4 accent-brand-500"/></th>}
@@ -341,7 +341,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
             rows.length===0?<tr><td colSpan={cols.length+3}>{empty}</td></tr>:
             rows.map(r=><tr key={r.id} onClick={()=>selecting?toggleOne(r.id):openRow(r)} className={`group cursor-pointer transition hover:bg-slate-50 dark:hover:bg-ink-800/60 ${r._optimistic?'opacity-60':''}`}>
               {selecting&&<td className="px-3" onClick={e=>e.stopPropagation()}><input type="checkbox" aria-label={`Select ${nameOf(r)}`} checked={selected.has(r.id)} onChange={()=>toggleOne(r.id)} className="h-4 w-4 accent-brand-500"/></td>}
-              <td className="list-td"><button type="button" className="block max-w-[280px] text-left" onClick={e=>{e.stopPropagation();selecting?toggleOne(r.id):openRow(r);}}><span className="block truncate font-semibold text-ink-900 dark:text-white" title={papers?undefined:nameOf(r)}>{papers?r.number||nameOf(r):nameOf(r)}</span><span className="mt-0.5 block truncate text-[13px] muted" title={papers?nameOf(r):undefined}>{papers?nameOf(r):r.number}</span></button></td>
+              <td className="list-td"><button type="button" className="list-name block text-left" onClick={e=>{e.stopPropagation();selecting?toggleOne(r.id):openRow(r);}}><span className="block truncate font-semibold text-ink-900 dark:text-white" title={papers?undefined:nameOf(r)}>{papers?r.number||nameOf(r):nameOf(r)}</span><span className="mt-0.5 block truncate text-[13px] muted" title={papers?nameOf(r):undefined}>{papers?nameOf(r):r.number}</span></button></td>
               {cols.map(c=><td key={c.key} className={`list-td ${numericCols.has(c.key)?'text-right':''}`}>
                 {!c.second?cell(r,c.key):refLabel(def,c.key,r,mergedRefs)||refsLoading&&r[c.key]?<>{cell(r,c.key)}{r[c.second]&&(refsLoading||typeOf(c.second)!=='ref'||refLabel(def,c.second,r,mergedRefs))&&<div className="mt-0.5 text-[13px] muted">{cell(r,c.second)}</div>}</>:cell(r,c.second)}
               </td>)}

@@ -64,8 +64,11 @@ body {
   .table-th { @apply whitespace-nowrap px-2.5 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400; }
   .table-td { @apply whitespace-nowrap px-2.5 py-2.5 text-[13px] text-ink-700 dark:text-slate-200; }
   /* Lists: quiet headings, two-line rows. */
-  .list-th { @apply whitespace-nowrap px-4 py-3 text-[13px] font-medium muted; }
-  .list-td { @apply px-4 py-3 text-sm text-ink-900 dark:text-slate-100; }
+  .list-th { @apply px-3 py-3 align-bottom text-[13px] font-medium muted 2xl:whitespace-nowrap 2xl:px-4; }
+  .list-td { @apply px-3 py-3 text-sm text-ink-900 dark:text-slate-100 2xl:px-4; }
+  /* Long names give way first, so the status and the actions stay on a laptop screen. */
+  .list-name { max-width: clamp(150px, 26vw - 160px, 280px); }
+  .list-text { max-width: clamp(100px, 17vw - 98px, 220px); }
   .divider { @apply border-slate-200 dark:border-ink-800; }
   .muted { @apply text-ink-500 dark:text-slate-400; }
 

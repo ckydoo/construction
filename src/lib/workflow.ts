@@ -5,6 +5,8 @@
  * ordinary edits keep working exactly as before. No new database table is
  * needed — work items are derived from the existing record registers.
  */
+import { statusLabel } from './labels';
+
 export type WorkflowTone = 'green' | 'red' | 'amber' | 'blue' | 'slate';
 export type WorkflowAction = {
   id: string;
@@ -318,7 +320,7 @@ export function validateWorkflowTransition(resource: string, from: string, to: s
     if (!action) {
       return {
         ok: false as const, guarded: true as const, status: 400 as const,
-        error: `A ${rule.singular.toLowerCase()} in ${from} can only move to ${rule.actions.map(a => a.to).join(', ')}. Use an action button in My work.`,
+        error: 'This is waiting for a decision. Use My work to approve it, reject it or return it to draft.',
       };
     }
     if (!action.roles.includes(role)) {
@@ -333,10 +335,9 @@ export function validateWorkflowTransition(resource: string, from: string, to: s
   // allows (e.g. DRAFT straight to APPROVED). Otherwise keep legacy freedom.
   const allowed = workflowAllowedTargets(resource, from);
   if (allowed && !allowed.includes(target)) {
-    const ruleName = rule?.singular?.toLowerCase() || resource;
     return {
       ok: false as const, guarded: true as const, status: 400 as const,
-      error: `A ${ruleName} in ${String(from || '').toUpperCase()} can only move to ${allowed.join(', ')}. Submit it for approval first.`,
+      error: `This is marked ${statusLabel(from)}, so it cannot be changed to ${statusLabel(target)}.${rule && needsNoApproval(rule, from) && !needsNoApproval(rule, target) ? ' Submit it for approval first.' : ''}`,
     };
   }
   // A draft or rejected record cannot step over the approver to an approved state.
