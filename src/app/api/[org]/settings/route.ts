@@ -106,10 +106,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ org: s
   if (b.action === 'toggleModule') {
     const cfg: WorkspaceConfig = { ...a.config, ...(a.org.config || {}) };
     const mod = MODULES.find(m => m.id === b.moduleId); if (!mod) return NextResponse.json({ error: 'Unknown module' }, { status: 404 });
-    if (b.enabled && a.billing && !planModuleIds(a.billing.planId).includes(b.moduleId)) return NextResponse.json({ error: 'This section is not included in your current plan. Choose a plan that includes it in Billing.' }, { status: 403 });
+    if (b.enabled && a.billing && !planModuleIds(a.billing.planId, a.billing.status).includes(b.moduleId)) return NextResponse.json({ error: 'This section is not included in your current plan. Choose a plan that includes it in Billing.' }, { status: 403 });
     if (typeof b.enabled !== 'boolean') return NextResponse.json({ error: 'Choose whether to enable this section.' }, { status: 400 });
     const enabled = new Set(cfg.modules);
     if (b.enabled) enabled.add(b.moduleId); else enabled.delete(b.moduleId);
+    if (b.enabled && b.moduleId === 'payroll') enabled.add('hr'); // Wages are paid to people on the staff list.
     cfg.modules = [...enabled];
     cfg.resources = [...new Set(MODULES.filter(m => enabled.has(m.id)).flatMap(m => m.resources))];
     const { error } = await sb.from('organizations').update({ config: cfg }).eq('id', a.orgId);
@@ -119,7 +120,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ org: s
   if (b.action === 'applyPack') {
     if (!['essentials', 'full', 'solo'].includes(b.pack)) return NextResponse.json({ error: 'Choose a valid section pack.' }, { status: 400 });
     const cfg: WorkspaceConfig = { ...a.config, ...(a.org.config || {}) };
-    const allowed = a.billing ? planModuleIds(a.billing.planId) : MODULES.map(m => m.id);
+    const allowed = a.billing ? planModuleIds(a.billing.planId, a.billing.status) : MODULES.map(m => m.id);
     const ids = (b.pack === 'essentials' ? STARTER_MODULE_IDS : b.pack === 'solo' ? SOLO_MODULE_IDS : MODULES.map(m => m.id)).filter(id => allowed.includes(id));
     const unavailable = (cfg.modules || []).filter(id => !allowed.includes(id));
     cfg.modules = [...new Set([...ids, ...unavailable])];

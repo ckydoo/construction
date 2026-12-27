@@ -56,12 +56,12 @@ export function parseOrgConfig(org: any): WorkspaceConfig {
   });
 }
 
-function applyPlanEntitlements(config: WorkspaceConfig, planId: PlanId): WorkspaceConfig {
+function applyPlanEntitlements(config: WorkspaceConfig, planId: PlanId, status: BillingStatus): WorkspaceConfig {
   return {
     ...config,
     plan: planLabel(planId),
-    modules: entitledModules(planId, Array.isArray(config.modules) ? config.modules : []),
-    resources: entitledResources(planId, Array.isArray(config.resources) ? config.resources : []),
+    modules: entitledModules(planId, Array.isArray(config.modules) ? config.modules : [], status),
+    resources: entitledResources(planId, Array.isArray(config.resources) ? config.resources : [], status),
     limits: entitledLimits(planId, config.limits || {}),
   };
 }
@@ -77,7 +77,7 @@ async function hydrateBilling(a: AuthCtx): Promise<AuthCtx> {
     trialEndsAt: sub?.trial_ends_at || null, currentPeriodEnd: sub?.current_period_end || null,
     graceUntil: sub?.grace_until || null,
   };
-  a.config = applyPlanEntitlements(a.config, planId);
+  a.config = applyPlanEntitlements(a.config, planId, status);
   return a;
 }
 

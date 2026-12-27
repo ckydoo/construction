@@ -3,7 +3,7 @@
 import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { canRead, isExternal,seesProfit, canCreate, canWrite } from '@/lib/catalog';
+import { canRead, isExternal, canCreate, canWrite } from '@/lib/catalog';
 import { apiGet, orgApi } from '@/lib/client';
 import { num, pct } from '@/lib/format';
 import { toBase } from '@/lib/currency';
@@ -14,6 +14,8 @@ import QuickstartCard from '@/components/QuickstartCard';
 import HomeAssistant from '@/components/HomeAssistant';
 import { useDisplayCurrency, useDisplayMoney } from '@/components/DisplayCurrencyProvider';
 import { usePlatformPublic } from '@/lib/use-platform-public';
+import { useStartAccess } from '@/components/StartAccess';
+import { homeNeeds } from '@/lib/early-requests';
 import { homeTasks, type HomeTask } from '@/lib/my-work';
 import { jobStatus } from '@/lib/job-status';
 
@@ -39,7 +41,10 @@ export default function DashboardPage(){
   const {org}=useParams<{org:string}>(); const {demo}=usePlatformPublic();
   const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta')),staleTime:30_000});
   const dashboardDataAllowed=!!meta && meta.billing?.access!==false;
-  const {data,isLoading}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview')),enabled:!meta||dashboardDataAllowed});
+  // Until `meta` arrives, go by what the server knew when it drew the page, so nothing waits in line.
+  const start=useStartAccess();
+  const needs=homeNeeds(meta?{role:meta.role,config:meta.config,allowed:dashboardDataAllowed}:start||{role:'',config:{},allowed:false});
+  const {data,isLoading}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview')),enabled:needs.overview});
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
   const mod=(id:string)=>moduleEnabled(config,id);
@@ -52,17 +57,14 @@ export default function DashboardPage(){
   const showPayables=!outside&&reads('apBills');
   const showReceipts=!outside&&reads('payments');
   const showWallets=client&&mod('wallets')&&canRead(role,'arInvoices');
-  // Ask only for what this company has switched on; anything else answers 403.
-  const showProfitability=seesProfit(role)&&mod('reports')&&on('projects')&&canRead(role,'projects');
-  const showThreeWay=!outside&&mod('procurement')&&mod('finance')&&on('purchaseOrders')&&on('apBills')&&canRead(role,'purchaseOrders')&&canRead(role,'apBills');
-  const {data:work}:any=useQuery({queryKey:['work-items',org],queryFn:()=>apiGet(orgApi(org,'work-items')),staleTime:30_000,enabled:dashboardDataAllowed&&!outside&&mod('dashboard')});
-  const {data:profitability}:any=useQuery({queryKey:['profitability',org],queryFn:()=>apiGet(orgApi(org,'profitability')),staleTime:60_000,enabled:dashboardDataAllowed&&showProfitability});
-  const {data:threeWay}:any=useQuery({queryKey:['three-way-match',org],queryFn:()=>apiGet(orgApi(org,'three-way-match')),staleTime:60_000,enabled:dashboardDataAllowed&&showThreeWay});
+  const {data:work}:any=useQuery({queryKey:['work-items',org],queryFn:()=>apiGet(orgApi(org,'work-items')),staleTime:30_000,enabled:needs.work});
+  const {data:profitability}:any=useQuery({queryKey:['profitability',org],queryFn:()=>apiGet(orgApi(org,'profitability')),staleTime:60_000,enabled:needs.profitability});
+  const {data:threeWay}:any=useQuery({queryKey:['three-way-match',org],queryFn:()=>apiGet(orgApi(org,'three-way-match')),staleTime:60_000,enabled:needs.threeWay});
   const k=data?.kpis; const base=data?.currency||'USD';
   const totalRecords=Object.entries(data?.counts||{}).filter(([k])=>on(k)).reduce((a,[,b])=>a+Number(b||0),0);
   const empty=!isLoading&&!!data&&totalRecords===0;
   if(metaError)return <div className="space-y-4"><h1 className="page-title">Home</h1><Card className="p-5"><p role="alert">Workspace access could not be loaded. Please try again.</p><Button onClick={()=>reloadMeta()}>Retry</Button></Card></div>;
-  if(!meta)return <div className="space-y-4"><h1 className="page-title">Home</h1><p className="muted">Loading workspace access…</p></div>;
+  if(!meta)return <div className="space-y-4"><h1 className="page-title">Home</h1><p role="status" className="sr-only">Loading</p>{[0,1].map(i=><Card key={i} className="space-y-3 p-5"><Skeleton className="h-4 w-1/2"/><Skeleton className="h-3 w-1/3"/></Card>)}</div>;
   if(!dashboardDataAllowed)return <div className="space-y-4"><h1 className="page-title">Home</h1><Card className="p-5 space-y-3"><h2 className="font-semibold">Your workspace is ready</h2><p className="text-sm muted">Workspace data and editing are unavailable until subscription access is active. Your data has not been deleted.</p>{['OWNER','ADMIN'].includes(meta.role)?<Link className="btn-primary btn-md" href={`/${org}/billing`}>Review subscription</Link>:<p className="text-sm muted">Ask your company Owner or Admin to review the subscription.</p>}</Card></div>;
 
   const attention=(data?.attention||[]).filter((a:any)=>a.kind!=='All clear'&&hrefVisible(a.href,config)&&(outside||!COVERED.has(a.kind)));

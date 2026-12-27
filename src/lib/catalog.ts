@@ -127,7 +127,7 @@ export function isWorkspaceSetup(value: unknown): value is WorkspaceSetup {
 }
 const ESSENTIAL_MODULES = ['dashboard','company','crm','estimating','projects','finance'];
 const ESSENTIAL_RESOURCES = ['clients','contacts','estimates','projects','tasks','arInvoices','payments'];
-const TEAM_MODULES = [...STARTER_MODULE_IDS, 'vendors','procurement','jobCosting','fieldOps'];
+const TEAM_MODULES = [...STARTER_MODULE_IDS, 'vendors','procurement','jobCosting','fieldOps','payroll'];
 
 export type OnboardingInput = {
   companyType: string;

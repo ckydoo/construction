@@ -40,7 +40,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
   const walletsOn = modOn('wallets');
   const ids = ['projects', 'clients', 'employees', 'equipment', 'rfis', 'changeOrders', 'incidents', 'certifications', 'inventory', 'timesheets', 'workOrders', 'expenses', 'arInvoices', 'apBills', 'payments', 'paymentApps', 'budgets', 'purchaseOrders', 'leads', 'tasks', 'punchLists', 'toolboxTalks', 'inspections', 'estimates', 'bids'].filter(r => visible.includes(r));
   const data: Record<string, any[]> = {};
-  await Promise.all(ids.map(async r => { data[r] = await rowsForScoped(a, scope, r); }));
+  // One round of reads: nothing below needs the records first.
+  const reading = Promise.all(ids.map(async r => { data[r] = await rowsForScoped(a, scope, r); }));
   const sb = await supabase();
   const [notifications, audit, allCounts, walletRows, txns] = await Promise.all([
     isExternal(a.role) ? Promise.resolve({ data: [] }) : sb.from('notifications').select('*').eq('organization_id', a.orgId).order('created_at', { ascending: false }).limit(12),
@@ -60,6 +61,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ org: st
       else if (scope.kind) x = x.eq('client_id', '__no_visible_wallet__');
       return x;
     }, 'id,client_id,wallet_id,project_id,kind,amount_cents,currency,reversed_at,created_at') : Promise.resolve([]),
+    reading,
   ]);
   const counts = scope.kind
     ? Object.fromEntries(ids.map(r => [r, (data[r] || []).length]))

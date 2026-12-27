@@ -81,9 +81,10 @@ export default function SettingsPage(){
   const {data:integrity,isFetching:integrityLoading}:any=useQuery({queryKey:['integrity',org],queryFn:()=>apiGet(orgApi(org,'integrity')),enabled:tab==='system'&&caps.includes('integrity')});
   const enabled=new Set(meta?.config?.modules||[]);
   const planId=meta?.billing?.enabled ? meta.billing.plan : null;
-  const allowedSections=isPlanId(planId)?new Set(planModuleIds(planId)):null;
+  const allowedSections=isPlanId(planId)?new Set(planModuleIds(planId,meta.billing.status)):null;
   const wagesOn=resourceFullyEnabled(meta?.config||{},'payRuns');
   const wagesNeedPlan=!!allowedSections&&!allowedSections.has('payroll');
+  const wagesOnTrial=isPlanId(planId)&&!wagesNeedPlan&&!planModuleIds(planId).includes('payroll');
   const wagesPlan=PLANS.find(x=>planModuleIds(x.id).includes('payroll'))?.name;
   const exampleCurrency = CURRENCY_CODES.find(c => c !== currencyForm?.base) || 'USD';
 
@@ -139,6 +140,7 @@ export default function SettingsPage(){
         </div>
         <p className="caption">Myla uses these to work out what each time sheet costs a job{wagesOn?', and to prepare hourly wages.':'.'}</p>
         {wagesNeedPlan&&<p className="rounded-md border divider bg-slate-50 p-3 text-sm dark:bg-ink-950/50">Preparing wages and payslips is not part of the {meta.config.plan} plan. It comes with the {wagesPlan} plan. {['OWNER','ADMIN'].includes(meta.role)&&<Link href={`/${org}/billing`} className="font-semibold underline">See plans</Link>}</p>}
+        {wagesOnTrial&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-md border divider bg-slate-50 p-3 text-sm dark:bg-ink-950/50"><p className="min-w-0 flex-1">Wages and payslips are included in your free trial. After the trial they come with the {wagesPlan} plan, and your wage records are kept.</p>{!wagesOn&&<Button type="button" variant="outline" size="sm" loading={busy} onClick={()=>send('toggleModule',{moduleId:'payroll',enabled:true})}>Switch on Wages</Button>}</div>}
         <Button type="submit" variant="primary" loading={busy}>Save pay settings</Button>
       </form></Card><Card><CardHead title="Company details" subtitle="Used on invoices, reports and documents"/>
       <form onSubmit={saveGeneral} className="grid gap-4 p-4 sm:grid-cols-2">

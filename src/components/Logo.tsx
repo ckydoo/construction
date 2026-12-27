@@ -4,20 +4,21 @@ type Variant = 'full' | 'lockup' | 'mark';
 
 const SRC: Record<Variant, { light: string; dark: string }> = {
   full: {
-    light: '/brand/myla-logo-full.png',
-    dark: '/brand/myla-logo-full-light.png',
+    light: '/brand/myla-logo-full.webp',
+    dark: '/brand/myla-logo-full-light.webp',
   },
   lockup: {
-    light: '/brand/myla-logo-lockup.png',
-    dark: '/brand/myla-logo-lockup-light.png',
+    light: '/brand/myla-logo-lockup.webp',
+    dark: '/brand/myla-logo-lockup-light.webp',
   },
   mark: {
-    light: '/brand/myla-mark.png',
-    dark: '/brand/myla-mark-light.png',
+    light: '/brand/myla-mark.webp',
+    dark: '/brand/myla-mark-light.webp',
   },
 };
 
-/** The user-supplied MYLA logo, in light- and dark-background variants.
+/** Small WebP copies of the PNG originals beside them, three times the largest size shown.
+ *  The user-supplied MYLA logo, in light- and dark-background variants.
  *  `autoDark` renders both and lets Tailwind's `.dark` class choose one. */
 export default function Logo({
   variant = 'lockup',

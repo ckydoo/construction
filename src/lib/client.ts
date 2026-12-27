@@ -1,6 +1,9 @@
 import { userMessage } from './user-message';
+import { takeEarly } from './early-requests';
 export async function api<T=any>(path:string, init?:RequestInit):Promise<T> {
-  const res = await fetch(path, { ...init, headers: { 'Content-Type':'application/json', ...(init?.headers||{}) } });
+  const ask = () => fetch(path, { ...init, headers: { 'Content-Type':'application/json', ...(init?.headers||{}) } });
+  const early = init ? null : takeEarly(path);
+  const res = early ? await early.catch(ask) : await ask();
   if (!res.ok) {
     const body = await res.json().catch(()=>({ error:res.statusText }));
     const raw = typeof body.error === 'string' ? body.error
