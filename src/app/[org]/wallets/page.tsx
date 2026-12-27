@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { statusLabel } from '@/lib/labels';
 import { ROLES } from '@/lib/catalog';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiSend, orgApi } from '@/lib/client';

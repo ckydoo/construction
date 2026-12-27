@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { Card, Icon, ProgressBar } from '@/components/ui';
 import { resourceFullyEnabled } from '@/lib/module-visibility';
 import { canCreate } from '@/lib/catalog';

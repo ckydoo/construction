@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import SupportDesk from '@/components/SupportDesk';
 import { Icon } from '@/components/ui';
 

@@ -1,7 +1,7 @@
 'use client';
 /* Email a quotation or invoice to the client. Nothing goes out until the person has seen the address, the message and presses Send. */
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ConfirmDialog, Drawer, Field, Icon, Skeleton } from './ui';
 import { useToast } from './Providers';

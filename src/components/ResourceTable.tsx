@@ -4,7 +4,7 @@ import { opensAsClaim } from '@/lib/job-finance';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { createPortal } from 'react-dom';
 import { RESOURCE_MAP, type ResourceDef } from '@/lib/resources';
 import { columnChoices, columnLabel, firstColumnLabel, hasTotals, isLate, listColumns, listViews, numberFirst, outstandingOf, shownStatus, type ListColumn, type ListSummary } from '@/lib/list-views';
@@ -32,7 +32,7 @@ import { allowedStatusOptions, allowedWorkflowActions, workflowRule } from '@/li
 import { useRouter } from 'next/navigation';
 import { usePlatformPublic } from '@/lib/use-platform-public';
 
-type ListData = { rows:any[]; total:number; page:number; pages:number; pageSize:number };
+type ListData = { rows:any[]; refs?:RefOptions; total:number; page:number; pages:number; pageSize:number };
 const PAGE_SIZE=25;
 const isoToday=()=>new Date().toISOString().slice(0,10);
 const refLabel=(def:ResourceDef,key:string,row:any,refs:RefOptions)=>{
@@ -113,10 +113,6 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const openNewRecord=(start?:Record<string,unknown>)=>{ setServerErrors(undefined); setStartWith(start); if(quoteStudio) router.push(`/${org}/quotes/new`); else { setEditing(null); setFormOpen(true); } };
   const openEditRecord=(row:any)=>{ setServerErrors(undefined); if(opensAsClaim(resource,row)) router.push(`/${org}/projects/${encodeURIComponent(row.projectId)}/claim?editing=${encodeURIComponent(row.id)}`); else if(quoteStudio) router.push(`/${org}/quotes/${encodeURIComponent(row.id)}/edit`); else { setEditing(row); setFormOpen(true); } };
   const refTargets=useMemo(()=>visibleRefTargets(def||({fields:[],columns:[]} as any),config).filter(r=>canRead(role,r)),[def,meta,role]);
-  const {data:refs,isLoading:refsInitLoading}=useQuery<RefOptions>({ queryKey:['refs',org,resource], queryFn:async()=>{
-    const entries=await Promise.all(refTargets.map(async r=>{ try{const d=await apiGet(orgApi(org,`records/${r}?mode=refs&limit=25`));return [r,d.options];}catch{return [r,[]];} }));
-    return Object.fromEntries(entries);
-  }, enabled:!!def&&!!meta, staleTime:60_000 });
   useEffect(()=>{const t=setTimeout(()=>{setQ(qInput);setPage(1);},280);return()=>clearTimeout(t);},[qInput]);
   useEffect(()=>{setSelected(new Set());},[resource,page,q,status,projectFilter,view]);
 
@@ -127,19 +123,17 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
   const {data:summary}=useQuery<ListSummary>({queryKey:['records',org,resource,'summary',{q,status,projectId:projectFilter}],enabled:!!def&&enabled&&(views.length>0||hasTotals(resource)),placeholderData:(p:any)=>p,
     queryFn:()=>apiGet(orgApi(org,`records/${resource}?mode=summary&${new URLSearchParams({q,status,projectId:projectFilter}).toString()}`))});
   const rows=data?.rows||[];
-  // Resolve labels for the IDs actually on screen. This keeps large linked
-  // registers accurate without loading every option into the browser.
+  // The names of linked records come with the rows. Ask only for what is missing:
+  // a job picked in the filter that no row belongs to, or a record opened from a
+  // link that is not on this page of the list.
+  const listRefs=data?.refs;
   const rowRefValues=useMemo(()=>{
-    const fields=visibleFields(def||({fields:[],columns:[]} as any),config);
     const out:Record<string,string[]>={};
-    for(const target of refTargets){
-      const keys=fields.filter(f=>f.type==='ref'&&f.ref===target).map(f=>f.key);
-      const ids=Array.from(new Set(rows.flatMap(r=>keys.map(k=>String(r[k]||'')).filter(Boolean))));
-      if(projectFilter!=='ALL'&&target==='projects') ids.push(projectFilter);
-      if(ids.length) out[target]=Array.from(new Set(ids)).slice(0,150);
-    }
+    if(detailRow&&data&&!rows.some(r=>r.id===detailRow.id)) for(const f of visibleFields(def||({fields:[],columns:[]} as any),config))
+      if(f.type==='ref'&&f.ref&&refTargets.includes(f.ref)&&detailRow[f.key]) out[f.ref]=Array.from(new Set([...(out[f.ref]||[]),String(detailRow[f.key])]));
+    if(projectFilter!=='ALL'&&refTargets.includes('projects')&&data&&!listRefs?.projects?.some(o=>o.value===projectFilter)) out.projects=Array.from(new Set([...(out.projects||[]),projectFilter]));
     return out;
-  },[def,refTargets,rows,projectFilter]);
+  },[def,refTargets,data,rows,detailRow,listRefs,projectFilter]);
   const {data:rowRefs,isLoading:rowRefsLoading}=useQuery<RefOptions>({queryKey:['rowRefs',org,resource,rowRefValues],queryFn:async()=>{
     const entries=await Promise.all(Object.entries(rowRefValues).map(async ([target,ids])=>{
       try{const d=await apiGet(orgApi(org,`records/${target}?mode=refs&ids=${encodeURIComponent(ids.join(','))}`));return [target,d.options] as const;}
@@ -151,12 +145,12 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     const out:RefOptions={};
     for(const target of refTargets){
       const map=new Map<string,string>();
-      for(const o of refs?.[target]||[]) map.set(o.value,o.label);
+      for(const o of listRefs?.[target]||[]) map.set(o.value,o.label);
       for(const o of rowRefs?.[target]||[]) map.set(o.value,o.label);
       out[target]=Array.from(map,([value,label])=>({value,label}));
     }
     return out;
-  },[refTargets,refs,rowRefs]);
+  },[refTargets,listRefs,rowRefs]);
 
   useEffect(()=>{ if(initialNew){ if(resource==='estimates') router.replace(`/${org}/quotes/new`); else { const read=takeOver<Record<string,unknown>>(resource); setStartWith(read?.value); setEditing(null); setServerErrors(undefined); setFormOpen(true); } } },[initialNew,resource,org,router]);
   useEffect(()=>{
@@ -169,7 +163,7 @@ export default function ResourceTable({org,resource,embedded=false,fixedProjectI
     else apiGet(orgApi(org,`records/${resource}/${initialOpenId}`)).then(d=>setDetailRow(d.row)).catch(()=>toast.push({tone:'error',title:'Could not open the record',description:'Please refresh and try again.'}));
   },[initialOpenId,resource,org,router]); // eslint-disable-line
 
-  const refsLoading=refsInitLoading||rowRefsLoading;
+  const refsLoading=isLoading||rowRefsLoading;
   const invalidate=()=>{ const wide=['goodsReceipts','payments','purchaseOrders'].includes(resource)?[org]:[org,resource]; /* these also update stock, orders or bills */ qc.invalidateQueries({queryKey:['record',...wide]}); qc.invalidateQueries({queryKey:['records',...wide]}); qc.invalidateQueries({queryKey:['related',org]}); qc.invalidateQueries({queryKey:['convert',org]}); qc.invalidateQueries({queryKey:['meta',org]}); };
   const createMut=useMutation({ mutationFn:(values:any)=>apiSend(orgApi(org,`records/${resource}`),'POST',values),
     onMutate:async(values:any)=>{

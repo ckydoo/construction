@@ -1,9 +1,10 @@
 import { taxVisibleFields } from '@/lib/tax-settings';
 import { NextResponse } from 'next/server';
-import { apiAuth } from '@/lib/auth';
-import { getResource } from '@/lib/resources';
+import { apiAuth, type AuthCtx } from '@/lib/auth';
+import { getResource, type Field } from '@/lib/resources';
+import { visibleFields } from '@/lib/module-visibility';
 import { readGuard, createGuard, capabilityGuard, billingGuard, saveRefused } from '@/lib/guard';
-import { buildScope, rowsForScoped } from '@/lib/access';
+import { buildScope, rowsForScoped, type Scope } from '@/lib/access';
 import { approvedByJob, contractWithVariations } from '@/lib/contract-value';
 import { listRecords, createRecord, refOptions } from '@/lib/records';
 import { validateWorkflowCreate } from '@/lib/workflow';
@@ -51,22 +52,9 @@ export async function GET(req: Request, { params }: Ctx) {
   }
   if (qp.mode === 'csv') {
     const cols = taxVisibleFields(def.fields, a.config.tax).filter(f => !f.hidden);
-    // Resolve names only through the same module, role and row-scope checks as
-    // the corresponding reference endpoint. Keep IDs as separate columns.
-    const labels: Record<string, Map<string, string>> = {};
-    for (const f of cols) {
-      if (f.type !== 'ref' || !f.ref || labels[f.ref]) continue;
-      const target = getResource(f.ref);
-      labels[f.ref] = new Map();
-      if (!target || readGuard(a.config, a.role, f.ref)) continue;
-      const keys = cols.filter(c => c.type === 'ref' && c.ref === f.ref).map(c => c.key);
-      const ids = Array.from(new Set(result.rows.flatMap(r => keys.map(k => String(r[k] || '')).filter(Boolean))));
-      for (let i = 0; i < ids.length; i += 500) {
-        for (const option of await refOptions(a.orgId, target, 500, scope, undefined, ids.slice(i, i + 500))) {
-          labels[f.ref].set(option.value, option.label);
-        }
-      }
-    }
+    // IDs stay in separate columns.
+    const labels = Object.fromEntries(Object.entries(await refLabels(a, cols, result.rows, scope))
+      .map(([ref, options]) => [ref, new Map(options.map(o => [o.value, o.label]))]));
     const header = ['Record ID', 'Record no.', ...cols.flatMap(c => c.type === 'ref' ? [c.label, `${c.label} ID`] : [c.label])].map(csvCell).join(',');
     const body = result.rows.map(r => [csvCell(r.id), csvCell(r.number || ''), ...cols.flatMap(c => {
       const value = r[c.key];
@@ -77,12 +65,29 @@ export async function GET(req: Request, { params }: Ctx) {
     })].join(',')).join('\n');
     return new NextResponse(`${header}\n${body}`, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${resource}.csv"` } });
   }
+  // The names of linked records come with the rows, so the page does not have to ask again for each kind.
+  const [refs, variations] = await Promise.all([
+    refLabels(a, visibleFields(def, a.config), result.rows, scope),
+    resource === 'projects' && result.rows.length && !readGuard(a.config, a.role, 'changeOrders') ? rowsForScoped(a, scope, 'changeOrders') : null,
+  ]);
   // The list shows the same contract value as the job page: the agreed sum and the approved variations.
-  if (resource === 'projects' && result.rows.length && !readGuard(a.config, a.role, 'changeOrders')) {
-    const approved = approvedByJob(await rowsForScoped(a, scope, 'changeOrders'));
-    return NextResponse.json({ ...result, rows: result.rows.map(r => approved.has(String(r.id)) ? { ...r, contractTotal: contractWithVariations(r, approved) } : r) });
-  }
-  return NextResponse.json(result);
+  const approved = variations && approvedByJob(variations);
+  const rows = approved ? result.rows.map(r => approved.has(String(r.id)) ? { ...r, contractTotal: contractWithVariations(r, approved) } : r) : result.rows;
+  return NextResponse.json({ ...result, rows, refs });
+}
+
+/** Names of the records these rows point at, by kind. They pass the same module, role
+ * and row checks as the reference lookup, so a name the caller may not see is left out. */
+async function refLabels(a: AuthCtx, fields: Field[], rows: Record<string, any>[], scope: Scope) {
+  const targets = Array.from(new Set(fields.filter(f => f.type === 'ref' && f.ref).map(f => f.ref!)));
+  return Object.fromEntries(await Promise.all(targets.map(async ref => {
+    const target = getResource(ref), options: { value: string; label: string }[] = [];
+    if (!target || readGuard(a.config, a.role, ref)) return [ref, options] as const;
+    const keys = fields.filter(f => f.type === 'ref' && f.ref === ref).map(f => f.key);
+    const ids = Array.from(new Set(rows.flatMap(r => keys.map(k => String(r[k] || '')).filter(Boolean))));
+    for (let i = 0; i < ids.length; i += 500) options.push(...await refOptions(a.orgId, target, 500, scope, undefined, ids.slice(i, i + 500)));
+    return [ref, options] as const;
+  })));
 }
 
 export async function POST(req: Request, { params }: Ctx) {

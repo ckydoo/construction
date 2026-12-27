@@ -3,7 +3,7 @@
  * computer, a sheet at the bottom of the screen on a phone. */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { Icon } from './ui';
 import Overlay from './Overlay';
 

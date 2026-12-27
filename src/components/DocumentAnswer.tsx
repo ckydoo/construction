@@ -2,7 +2,7 @@
 /* What Myla found in a file: the facts, what to check, and the one or two places
  * the work can go next. Nothing is saved until the person saves it there. */
 import { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, orgApi } from '@/lib/client';

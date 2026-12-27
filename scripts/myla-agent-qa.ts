@@ -23,7 +23,7 @@ let model:(b:any)=>any,sent:any[]=[];
 const provider=async(_url:any,init:any)=>{const b=JSON.parse(init.body);sent.push(b);const out=model(b);return out instanceof Response?out:Response.json({backup:!!b.backup,message:out});};
 function load(file:string,jsx=false):any{
  const code=ts.transpileModule(readFileSync(`src/${file}`,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,...(jsx?{jsx:ts.JsxEmit.ReactJSX}:{}),esModuleInterop:true}}).outputText,out:any={};
- new Function('require','exports','fetch','console',code)((n:string)=>mocks[n]||(n.startsWith('./')?need(`../src/lib/${n.slice(2)}`):n==='next/link'?{__esModule:true,default:(p:any)=>React.createElement('a',p)}:need(n)),out,provider,{error:()=>{}});return out;
+ new Function('require','exports','fetch','console',code)((n:string)=>mocks[n]||(n.startsWith('./')?need(`../src/lib/${n.slice(2)}`):n==='next/link'||n==='@/components/AppLink'?{__esModule:true,default:(p:any)=>React.createElement('a',p)}:need(n)),out,provider,{error:()=>{}});return out;
 }
 mocks['./myla-tools']=load('lib/myla-tools.ts');
 const agent=load('lib/myla-agent.ts'),{mylaToolbox}=mocks['./myla-tools'];

@@ -2,7 +2,7 @@
 /* A claim for work done. The person enters how much is done; the previous
  * claims, retention, deposit and total are worked out from the contract. */
 import { Suspense, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Icon, Skeleton } from '@/components/ui';

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { statusLabel } from '@/lib/labels';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, orgApi } from '@/lib/client';
@@ -17,7 +17,8 @@ const REPORTS = [
     {title:'All your jobs',desc:'Every job with value, cost, progress and how it is going',resource:'projects',icon:'HardHat'},
     {title:'Enquiries & chances of winning',desc:'Work you are quoting for, by stage and expected value',resource:'leads',icon:'Target'},
     {title:'Quotes & what we won',desc:'Every quote with cost, markup and whether you won it',resource:'estimates',icon:'Calculator'},
-    {title:'Contracts & extras',desc:'Signed contracts and approved variations',resource:'changeOrders',icon:'FileSignature'},
+    {title:'Contracts',desc:'What each client agreed to pay, with dates and retention',resource:'contracts',icon:'FileSignature'},
+    {title:'Variations & extras',desc:'Changes to the work, their price and whether they are approved',resource:'changeOrders',icon:'GitPullRequestArrow'},
   ]},
   { group:'Finances', items:[
     {title:'Who owes you money',desc:'Client invoices, due dates, what is paid and what is late',resource:'arInvoices',icon:'Receipt'},

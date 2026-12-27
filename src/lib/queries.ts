@@ -22,6 +22,15 @@ export async function countsByResource(orgId: string, resources: string[]): Prom
   const unique = Array.from(new Set(resources.filter(Boolean)));
   if (!unique.length) return {};
   const sb = await supabase();
+  // One read is enough for most companies. Past the row limit of a single answer, count each kind.
+  const { data, count: total, error } = await sb.from('records').select('resource', { count: 'exact' })
+    .eq('organization_id', orgId).in('resource', unique).is('deleted_at', null).limit(1000);
+  if (error) dbError(error);
+  if (data && total !== null && data.length === total) {
+    const counts: Record<string, number> = Object.fromEntries(unique.map(r => [r, 0]));
+    for (const row of data) counts[row.resource]++;
+    return counts;
+  }
   const entries = await Promise.all(unique.map(async resource => {
     const { count, error } = await sb.from('records')
       .select('id', { count: 'exact', head: true })

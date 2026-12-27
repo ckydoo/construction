@@ -2,14 +2,12 @@ import { portalDef } from '@/lib/portal';
 import { NextResponse } from 'next/server';
 import { loadJobAccess } from '@/lib/job-access';
 import { apiAuth } from '@/lib/auth';
-import { recordsClient, supabase, supabaseAdmin } from '@/lib/supabase';
+import { supabase, supabaseAdmin } from '@/lib/supabase';
 import { MODULES, ROLES, COMPANY_TYPES, COMPANY_SIZES, permissionsFor, isExternal } from '@/lib/catalog';
 import { RESOURCES } from '@/lib/resources';
 import { normaliseCompanyProfile } from '@/lib/company';
 import { visibleModuleDefs, auditResourceVisible, hrefVisible } from '@/lib/module-visibility';
-import { countsByResource } from '@/lib/queries';
-import { visibleResources, buildScope, rowAllowed, scopePortal } from '@/lib/access';
-import { fetchAll } from '@/lib/fetch';
+import { visibleResources, buildScope } from '@/lib/access';
 import { auditView, notificationView } from '@/lib/views';
 import { publicBilling } from '@/lib/billing';
 import { isSmtpConfigured } from '@/lib/email';
@@ -32,17 +30,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
   const sb = await supabase();
 
   // Staff and portal accounts see themselves in the team list; only owners and
-  // administrators see all members, all clients and workspace-wide counts.
+  // administrators see all members and all clients.
   let memberQuery = sb.from('memberships')
     .select('user_id, role, entity_id, staff_employee_id, created_at')
     .eq('organization_id', a.orgId);
   if (!full) memberQuery = memberQuery.eq('user_id', a.userId);
 
-  const [members, notifications, audit, counts, clientRecs, employeeRecs, billing] = await Promise.all([
+  const [members, notifications, audit, clientRecs, employeeRecs, billing] = await Promise.all([
     memberQuery,
     external ? Promise.resolve({ data: [] }) : sb.from('notifications').select('*').eq('organization_id', a.orgId).order('created_at', { ascending: false }).limit(30),
     external ? Promise.resolve({ data: [] }) : sb.from('audit_logs').select('*').eq('organization_id', a.orgId).order('created_at', { ascending: false }).limit(25),
-    full ? countsByResource(a.orgId, visible) : Promise.resolve({}),
     full ? sb.from('records').select('id,number,title')
       .eq('organization_id', a.orgId).eq('resource', 'clients').is('deleted_at', null)
       .order('created_at', { ascending: true }).limit(300) : Promise.resolve({ data: [] }),
@@ -62,20 +59,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
         .in('id', memberRows.map(m => m.user_id))).data || [])
     : [];
   const profileById = new Map(profileRows.map(p => [p.id, p]));
-
-  let visibleCounts: Record<string, number>;
-  if (restricted) {
-    visibleCounts = {};
-    const recs = visible.length ? await fetchAll('records', q => q
-      .eq('organization_id', a.orgId).is('deleted_at', null).in('resource', visible),
-      'id,resource,data,project_id', await recordsClient(a.orgId, scopePortal(scope))) : [];
-    for (const r of recs) {
-      const allowed = rowAllowed(scope, r.resource, { id: r.id, ...(r.data || {}), projectId: r.project_id });
-      if (allowed) visibleCounts[r.resource] = (visibleCounts[r.resource] || 0) + 1;
-    }
-  } else {
-    visibleCounts = Object.fromEntries(Object.entries(counts as Record<string, number>).filter(([k]) => visible.includes(k)));
-  }
 
   const users = memberRows.map((m: any) => {
     const p: any = profileById.get(m.user_id) || {};
@@ -114,7 +97,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ org: str
     audit: (audit.data || [])
       .filter((x: any) => (full || x.user_id === a.userId) && auditResourceVisible(x.resource, a.config))
       .map(auditView),
-    counts: visibleCounts,
     scope: { kind: scope.kind, projectIds: scope.projectIds, departments: scope.departments, staffEmployeeId: scope.entityId },
   }, { headers: { 'Cache-Control': 'no-store' } });
 }

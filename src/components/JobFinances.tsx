@@ -2,7 +2,7 @@
 /* A job's money: what it is worth, what is claimed, what each part costs, and
  * the claims and variations behind those figures. */
 import { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Card, Drawer, Field, Icon } from './ui';

@@ -1,6 +1,6 @@
 'use client';
 /* Home: Myla Assistant, what needs you today, money in and out, and your jobs. Nothing else. */
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { canRead, isExternal,seesProfit, canCreate, canWrite } from '@/lib/catalog';
@@ -39,7 +39,7 @@ export default function DashboardPage(){
   const {org}=useParams<{org:string}>(); const {demo}=usePlatformPublic();
   const {data:meta,error:metaError,refetch:reloadMeta}:any=useQuery({queryKey:['meta',org],queryFn:()=>apiGet(orgApi(org,'meta')),staleTime:30_000});
   const dashboardDataAllowed=!!meta && meta.billing?.access!==false;
-  const {data,isLoading}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview')),enabled:dashboardDataAllowed});
+  const {data,isLoading}=useQuery<OV>({queryKey:['overview',org],staleTime:0,refetchOnMount:'always',queryFn:()=>apiGet(orgApi(org,'overview')),enabled:!meta||dashboardDataAllowed});
   const config=meta?.config||{modules:[],resources:[]};
   const on=(id:string)=>resourceFullyEnabled(config,id);
   const mod=(id:string)=>moduleEnabled(config,id);

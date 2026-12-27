@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import AccountOptions from './AccountOptions';
 import Overlay from './Overlay';
 import {Icon,Button} from './ui';

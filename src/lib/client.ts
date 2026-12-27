@@ -15,6 +15,9 @@ export async function api<T=any>(path:string, init?:RequestInit):Promise<T> {
   }
   return res.json();
 }
+/** Why a save was refused, field by field, as the server put it. Empty when it gave no reason. */
+export const refusedFields = (e:any):string => e?.details && typeof e.details==='object'
+  ? Object.values(e.details).filter((v):v is string=>typeof v==='string').join(' ') : '';
 export const apiGet = <T=any>(p:string)=>api<T>(p);
 export const apiSend = <T=any>(p:string,method:string,body?:any)=>api<T>(p,{method,body:body===undefined?undefined:JSON.stringify(body)});
 export const orgApi = (org:string,suffix:string)=>`/api/${encodeURIComponent(org)}/${suffix}`;

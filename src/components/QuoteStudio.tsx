@@ -2,7 +2,7 @@
 /* A quotation on one page: who it is for, the work in sections, and the price.
  * It writes a normal estimates record, so PDFs, email and reports work unchanged. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiSend, orgApi } from '@/lib/client';

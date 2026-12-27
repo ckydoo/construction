@@ -81,7 +81,16 @@ async function hydrateBilling(a: AuthCtx): Promise<AuthCtx> {
   return a;
 }
 
-export async function getAuth(): Promise<AuthCtx | null> {
+/** The user a token says it is for. Only used to start lookups early, never to trust the caller. */
+function claimedUser(token: string | null | undefined): string | null {
+  try {
+    const sub = JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString()).sub;
+    return typeof sub === 'string' ? sub : null;
+  } catch { return null; }
+}
+
+/** `slug` picks the company when the person belongs to more than one. */
+export async function getAuth(slug?: string): Promise<AuthCtx | null> {
   // Always touch cookies, even when keys are missing: this keeps every page
   // that resolves auth dynamic (never statically prerendered as "logged out").
   await cookies();
@@ -89,20 +98,23 @@ export async function getAuth(): Promise<AuthCtx | null> {
   const sb = await supabase();
   const credential = bearerCredential((await headers()).get('authorization'));
   if (credential.present && !credential.token) return null;
-  // getUser validates the JWT with Supabase Auth; never trust decoded claims.
-  const { data: authData, error } = await sb.auth.getUser(credential.token || undefined);
-  if (error || !authData?.user) return null;
+  const token = credential.token || (await sb.auth.getSession()).data.session?.access_token;
+  const claimed = claimedUser(token);
+  if (!claimed) return null;
+  // getUser validates the JWT with Supabase Auth; never trust decoded claims. The
+  // two reads run beside it, under the caller's own row rules, and are thrown away
+  // unless the confirmed user is the one they were made for.
+  const [{ data: authData, error }, { data: profile }, { data: rows }] = await Promise.all([
+    sb.auth.getUser(credential.token || undefined),
+    sb.from('profiles').select('*').eq('id', claimed).maybeSingle(),
+    sb.from('memberships').select('organization_id, role, entity_id, organizations(*)').eq('user_id', claimed),
+  ]);
+  if (error || !authData?.user || authData.user.id !== claimed) return null;
   const u = authData.user;
   // Email verification is optional. Supabase Auth confirmation only makes
   // password sign-in work; an admin-only app_metadata flag drives the quiet
   // dashboard reminder. Legacy accounts without the flag stay verified.
   const emailVerified = u.app_metadata?.email_verified !== false;
-
-  const { data: profile } = await sb.from('profiles').select('*').eq('id', u.id).maybeSingle();
-  const { data: rows } = await sb
-    .from('memberships')
-    .select('organization_id, role, entity_id, organizations(*)')
-    .eq('user_id', u.id);
   if (!rows?.length) return null;
 
   const memberships: Membership[] = rows.map((m: any) => ({
@@ -112,8 +124,9 @@ export async function getAuth(): Promise<AuthCtx | null> {
     role: m.role,
     entityId: m.entity_id ?? null,
   }));
-  const primary = memberships[0];
-  const org = orgView(rows[0].organizations || {});
+  const at = Math.max(0, memberships.findIndex(m => !!slug && m.orgSlug === slug));
+  const primary = memberships[at];
+  const org = orgView((rows[at] as any).organizations || {});
   const ctx: AuthCtx = {
     userId: u.id,
     name: profile?.name || String(u.user_metadata?.name || u.email || 'User').split('@')[0],
@@ -126,37 +139,15 @@ export async function getAuth(): Promise<AuthCtx | null> {
   return hydrateBilling(ctx);
 }
 
-export async function requireAuth(): Promise<AuthCtx> {
-  const a = await getAuth(); if (!a) redirect('/login'); return a;
-}
-
-async function switchOrg(a: AuthCtx, m: Membership, orgRaw: any): Promise<void> {
-  if (!m || !orgRaw || m.orgId === a.orgId) return;
-  const org = orgView(orgRaw);
-  Object.assign(a, {
-    orgId: org.id, orgName: org.name, orgSlug: org.slug, role: m.role,
-    entityId: m.entityId, onboarded: org.onboarded, org, config: parseOrgConfig(org),
-  });
-  await hydrateBilling(a);
-}
-
-async function membershipRows(userId: string): Promise<any[]> {
-  const sb = await supabase();
-  const { data } = await sb.from('memberships')
-    .select('organization_id, role, entity_id, organizations(*)').eq('user_id', userId);
-  return data || [];
+export async function requireAuth(slug?: string): Promise<AuthCtx> {
+  const a = await getAuth(slug); if (!a) redirect('/login'); return a;
 }
 
 export async function requireOrg(slug: string): Promise<AuthCtx> {
-  const a = await requireAuth();
-  const m = a.memberships.find(x => x.orgSlug === slug);
-  if (!m) redirect(`/${a.orgSlug}/dashboard`);
-  if (m.orgId !== a.orgId) {
-    const row = (await membershipRows(a.userId)).find(r => r.organization_id === m.orgId);
-    if (row) await switchOrg(a, m, row.organizations);
-  }
+  const [a, platform] = await Promise.all([requireAuth(slug), getPlatformPublic()]);
+  if (a.orgSlug !== slug) redirect(`/${a.orgSlug}/dashboard`);
   if (!a.onboarded) redirect('/onboarding');
-  const maintenance = (await getPlatformPublic()).maintenance
+  const maintenance = platform.maintenance
     && !(await isPlatformAdminUser(a.userId));
   if (maintenance) redirect('/maintenance');
   return a;
@@ -164,17 +155,11 @@ export async function requireOrg(slug: string): Promise<AuthCtx> {
 
 /** For API route handlers: returns null instead of redirecting. */
 export async function apiAuth(slug?: string): Promise<AuthCtx | null> {
-  const a = await getAuth(); if (!a) return null;
-  if ((await getPlatformPublic()).maintenance && !(await isPlatformAdminUser(a.userId))) return null;
-  if (slug) {
-    const m = a.memberships.find(x => x.orgSlug === slug);
-    if (!m) return null;
-    if (m.orgId !== a.orgId) {
-      const row = (await membershipRows(a.userId)).find(r => r.organization_id === m.orgId);
-      if (!row) return null;
-      await switchOrg(a, m, row.organizations);
-    }
-  }
+  const [a, platform] = await Promise.all([getAuth(slug), getPlatformPublic()]);
+  if (!a) return null;
+  if (platform.maintenance && !(await isPlatformAdminUser(a.userId))) return null;
+  // Not a member of the company asked for: refuse, never answer for another one.
+  if (slug && a.orgSlug !== slug) return null;
   return a;
 }
 

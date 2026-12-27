@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import * as Lucide from '@/components/lucide';
 import { Button, Drawer, Badge, Card, Icon, Skeleton } from './ui';
 import { useToast } from './Providers';
