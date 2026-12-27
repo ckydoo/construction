@@ -3,7 +3,7 @@
  * where the answer appears. On a free trial, whoever manages billing sees what
  * the assistant does and where to get it. */
 import {useRef,useState} from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import {useRouter} from 'next/navigation';
 import {Card,Icon} from './ui';
 import AIHelp from './AIHelp';

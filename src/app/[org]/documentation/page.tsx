@@ -1,7 +1,7 @@
 'use client';
 /* In-product guide. Written for a busy contractor, not an IT team.
  * Every illustration is inline SVG/CSS: crisp, theme-aware and offline. */
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';

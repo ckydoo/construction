@@ -2,7 +2,7 @@
 /* One conversation with Myla: questions, the checks behind each answer, and
  * changes waiting for approval. A saved chat reopens with its records read again. */
 import {useCallback,useEffect,useRef,useState} from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {Button,Icon} from './ui';
 import AIHelp from './AIHelp';

@@ -59,6 +59,8 @@ function copyCookies(from: NextResponse, to: NextResponse): NextResponse {
 }
 
 export async function middleware(request: NextRequest) {
+  // Two on/off switches, the same for everyone and read by every page.
+  if (request.nextUrl.pathname === '/api/platform/public-config') return NextResponse.next();
   // These routes authenticate machine credentials/signatures themselves. A cron
   // Bearer secret is not a Supabase user JWT and must not be rejected as one.
   if (request.nextUrl.pathname.startsWith('/api/cron/') || request.nextUrl.pathname.startsWith('/api/webhooks/')) {
@@ -81,45 +83,69 @@ export async function middleware(request: NextRequest) {
   });
   const credential = bearerCredential(request.headers.get('authorization'));
   if (credential.present && !credential.token) return NextResponse.json({ error: 'Invalid authorization header.' }, { status: 401 });
-  const session = await client.auth.getUser(credential.token || undefined);
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  const admin = serviceKey ? createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  }) : null;
+  const segments = request.nextUrl.pathname.split('/').filter(Boolean);
+  const isApi = segments[0] === 'api';
+  const orgSlug = decodeURIComponent((isApi ? segments[1] : segments[0]) || '');
+  const rest = segments.slice(isApi ? 2 : 1);
+  const workspace = !!orgSlug && !RESERVED.has(orgSlug); // landing/marketing/auth/platform/maintenance pass through
+  const mode = billingMode();
+  const aiApi = isWorkspaceAiApi(request.nextUrl.pathname);
+  // Billing and meta stay reachable. The landing dashboard does too: its UI shows a
+  // limited-access state when billing is blocked. This does not exempt any business API.
+  const billingExempt = rest[0] === 'billing' || (isApi && rest[0] === 'meta')
+    || (!isApi && rest.length === 1 && rest[0] === 'dashboard') || request.method === 'OPTIONS';
+  const checksBilling = (mode !== 'off' || aiApi) && !billingExempt;
+
+  // Every page and API call waits for this, so lookups that do not need each
+  // other's answer run together. None of them is used until the sign-in is confirmed.
+  const signedIn = credential.present || request.cookies.getAll().some(c => /^sb-.+-auth-token/.test(c.name));
+  const findCompany = async () => admin && workspace ? admin.from('organizations').select('id').eq('slug', orgSlug).maybeSingle() : null;
+  const [session, early] = await Promise.all([
+    client.auth.getUser(credential.token || undefined),
+    signedIn ? findCompany() : null,
+  ]);
   if (credential.present && (session.error || !session.data?.user)) {
     return NextResponse.json({ error: 'Your session has expired. Please sign in again.' }, { status: 401 });
   }
+  if (!workspace) return response;
 
-  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
-  if (serviceKey) {
-    const segments0 = request.nextUrl.pathname.split('/').filter(Boolean);
-    const isApi0 = segments0[0] === 'api';
-    const slug0 = decodeURIComponent((isApi0 ? segments0[1] : segments0[0]) || '');
-    if (!slug0 || RESERVED.has(slug0)) return response; // landing/marketing/auth/platform/maintenance pass through
-    const admin = createClient(url, serviceKey, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    });
-    if (session.data?.user) {
-      const {data:company,error:companyError}=await admin.from('organizations').select('id').eq('slug',slug0).maybeSingle();
-      if(companyError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
-      if(company){
-        const {data:membership,error:membershipError}=await admin.from('memberships').select('role').eq('organization_id',company.id).eq('user_id',session.data.user.id).maybeSingle();
-        if(membershipError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
-        if(membership){
-          const {data:lifecycle,error:lifecycleError}=await admin.from('company_lifecycle').select('state').eq('organization_id',company.id).maybeSingle();
-          if(lifecycleError)return copyCookies(response,NextResponse.json({error:'Company access could not be checked.'},{status:503}));
-          if(lifecycle&&lifecycle.state!=='active'){
-            if(isApi0)return copyCookies(response,NextResponse.json({error:'This company is deactivated. An Owner or Admin can manage it from Company controls.',code:'COMPANY_DEACTIVATED'},{status:423,headers:{'Cache-Control':'no-store'}}));
-            return copyCookies(response,NextResponse.redirect(new URL(`/company/${encodeURIComponent(slug0)}`,request.url)));
-          }
-        }
+  const user = session.data?.user;
+  // The cookie name only decides when to look, never whether the checks below run.
+  const company = user ? early || await findCompany() : null;
+  const unavailable = () => copyCookies(response, NextResponse.json({ error: 'Company access could not be checked.' }, { status: 503 }));
+  let member = false, status = 'trial_required';
+  if (admin) {
+    if (company?.error) return unavailable();
+    const orgId = company?.data?.id;
+    const [membership, lifecycle, subscription, maintenance] = await Promise.all([
+      orgId ? admin.from('memberships').select('role').eq('organization_id', orgId).eq('user_id', user!.id).maybeSingle() : null,
+      orgId ? admin.from('company_lifecycle').select('state').eq('organization_id', orgId).maybeSingle() : null,
+      orgId && checksBilling ? admin.from('billing_subscriptions').select('status').eq('organization_id', orgId).maybeSingle() : null,
+      maintenanceOn(admin),
+    ]);
+    if (membership?.error) return unavailable();
+    member = !!membership?.data;
+    if (member) {
+      if (lifecycle?.error) return unavailable();
+      if (lifecycle?.data && lifecycle.data.state !== 'active') {
+        if (isApi) return copyCookies(response, NextResponse.json({ error: 'This company is deactivated. An Owner or Admin can manage it from Company controls.', code: 'COMPANY_DEACTIVATED' }, { status: 423, headers: { 'Cache-Control': 'no-store' } }));
+        return copyCookies(response, NextResponse.redirect(new URL(`/company/${encodeURIComponent(orgSlug)}`, request.url)));
       }
+      status = String(subscription?.data?.status || 'trial_required');
     }
-    if (await maintenanceOn(admin)) {
+    if (maintenance) {
       let isAdmin = false;
-      if (session.data?.user) {
+      if (user) {
         const { data } = await admin.from('platform_admins').select('user_id')
-          .eq('user_id', session.data.user.id).is('revoked_at', null).maybeSingle();
+          .eq('user_id', user.id).is('revoked_at', null).maybeSingle();
         isAdmin = !!data;
       }
       if (!isAdmin) {
-        if (isApi0) {
+        if (isApi) {
           return copyCookies(response, NextResponse.json({
             error: 'MYLA is briefly offline for planned maintenance. Please try again shortly.',
             code: 'MAINTENANCE',
@@ -130,43 +156,17 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  const mode = billingMode();
-  const aiApi=isWorkspaceAiApi(request.nextUrl.pathname);
-  if (mode === 'off'&&!aiApi) return response;
-
-  const segments = request.nextUrl.pathname.split('/').filter(Boolean);
-  const isApi = segments[0] === 'api';
-  const orgSlug = decodeURIComponent((isApi ? segments[1] : segments[0]) || '');
-  const rest = segments.slice(isApi ? 2 : 1);
-  if (!orgSlug || RESERVED.has(orgSlug)) return response;
-  const billingPath = rest[0] === 'billing';
-  const metaApi = isApi && rest[0] === 'meta';
-  // The landing dashboard remains reachable; its UI shows a limited-access
-  // state when billing is blocked. This does not exempt any business API.
-  const dashboardPage = !isApi && rest.length === 1 && rest[0] === 'dashboard';
-  if (billingPath || metaApi || dashboardPage || request.method === 'OPTIONS') return response;
-
+  if (!checksBilling) return response;
   if (mode === 'misconfigured') {
     return copyCookies(response, NextResponse.json({
       error: 'Billing is misconfigured. BILLING_ENABLED=true requires live Paynow integration ID/key or a complete DPO_LIVE_MODE=true fallback with CompanyToken/ServiceType, callback secret and push secret; no charge or lock has been applied.',
     }, { status: 503 }));
   }
-  if (!session.data?.user) return response; // route handlers return 401 themselves
-
-  if (!serviceKey) {
+  if (!user) return response; // route handlers return 401 themselves
+  if (!admin) {
     return copyCookies(response, NextResponse.json({ error: 'Billing enforcement needs SUPABASE_SERVICE_ROLE_KEY.' }, { status: 503 }));
   }
-  const admin = createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
-  const { data: orgRow } = await admin.from('organizations').select('id').eq('slug', orgSlug).maybeSingle();
-  if (!orgRow?.id) return response;
-  const { data: membership } = await admin.from('memberships').select('role')
-    .eq('organization_id', orgRow.id).eq('user_id', session.data.user.id).maybeSingle();
-  if (!membership) return response;
-  const { data: sub } = await admin.from('billing_subscriptions').select('status')
-    .eq('organization_id', orgRow.id).maybeSingle();
-  const status = String(sub?.status || 'trial_required');
+  if (!member) return response;
   const blocked = !ACCESS_STATUSES.has(status);
   const readOnly = READ_ONLY_STATUSES.has(status);
 

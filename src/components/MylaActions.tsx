@@ -3,7 +3,7 @@
  * Only the exact change on screen can be approved, and only by the person who
  * asked. Every permission is checked again on the server at each step. */
 import {useCallback,useEffect,useRef,useState} from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {apiGet,orgApi} from '@/lib/client';
 import {date,money} from '@/lib/format';

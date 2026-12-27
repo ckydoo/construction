@@ -2,10 +2,10 @@
 /* Everything waiting for this person, grouped by type. The queue is derived
  * from existing records, and every decision runs through one guarded endpoint. */
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiGet, apiSend, orgApi } from '@/lib/client';
+import { apiGet, apiSend, orgApi, refusedFields } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import { statusLabel } from '@/lib/labels';
 import type { DraftInvoice, LateInvoice } from '@/lib/late-invoices';
@@ -92,7 +92,7 @@ function MyWork() {
       if (r?.warning) toast.push({ title: `Check ${item.number || 'this record'}`, description: r.warning, tone: 'warning' });
       refresh();
     } catch (err: any) {
-      toast.push({ title: 'Could not complete that action', description: userMessage(err, 'Refresh My work and try again.'), tone: 'error' }); refetch();
+      toast.push({ title: 'Could not complete that action', description: refusedFields(err) || userMessage(err, 'Refresh My work and try again.'), tone: 'error' }); refetch();
     } finally { setBusy(''); }
   }
   async function approveBatch(b: SheetBatch) {

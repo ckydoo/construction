@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiSend, orgApi } from '@/lib/client';
+import { apiSend, orgApi, refusedFields } from '@/lib/client';
 import { userMessage } from '@/lib/user-message';
 import type { StatusStep } from '@/lib/status-step';
 import { Button, ConfirmDialog } from './ui';
@@ -19,8 +19,7 @@ export default function StatusStepButton({ org, resource, id, step, main }: { or
       if (r?.warning) toast.push({ tone: 'warning', title: 'Check this', description: r.warning });
       await qc.invalidateQueries();
     } catch (e: any) {
-      const details = e?.details && typeof e.details === 'object' ? Object.values(e.details).filter(v => typeof v === 'string').join(' ') : '';
-      toast.push({ tone: 'error', title: 'This is not ready yet', description: details || userMessage(e, 'Please try again.') });
+      toast.push({ tone: 'error', title: 'This is not ready yet', description: refusedFields(e) || userMessage(e, 'Please try again.') });
     } finally { setBusy(false); setAsking(false); }
   }
   return <><Button size="sm" variant={main ? 'primary' : 'outline'} icon={step.icon} onClick={() => setAsking(true)}>{step.label}</Button>

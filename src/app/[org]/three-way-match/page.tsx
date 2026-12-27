@@ -3,7 +3,7 @@
  * bill, with payment-blocking exceptions and unlinked documents surfaced in
  * plain language. Workspace base currency only. */
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, orgApi } from '@/lib/client';

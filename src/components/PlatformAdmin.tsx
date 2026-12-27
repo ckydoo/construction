@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import * as Lucide from '@/components/lucide';
 import Logo from './Logo';
 import { BRAND } from '@/lib/brand';

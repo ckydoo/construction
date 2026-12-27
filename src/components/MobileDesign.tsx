@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import Logo from './Logo';
 import {Icon} from './ui';
 import {BRAND} from '@/lib/brand';

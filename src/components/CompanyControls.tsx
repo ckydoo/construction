@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import {type CompanyAction} from '@/lib/company-controls-policy';
 
 type Company={id:string;slug:string;name:string;state:'active'|'deactivated'|'deleting'};

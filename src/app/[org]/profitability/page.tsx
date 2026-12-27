@@ -4,7 +4,7 @@ import { taxEnabled } from '@/lib/tax-settings';
  * what each job is worth, what it has cost, what it will cost to finish, and
  * whether billing/cash are keeping up with progress. */
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, orgApi } from '@/lib/client';

@@ -9,10 +9,11 @@ import { userMessage } from '@/lib/user-message';
 import { COMPANY_TYPES, COMPANY_SIZES, OFFERED_QUALIFIERS, isOfferedModule, ROLES, ROLE_RULES, STARTER_MODULE_IDS, SOLO_MODULE_IDS, canRead, canWrite, canDelete, canCapability, isFullAccess } from '@/lib/catalog';
 import { CURRENCY_CODES, CURRENCY_LABELS, normaliseCurrencyConfig, switchCurrencyBase, toBase } from '@/lib/currency';
 import { resourceFullyEnabled } from '@/lib/module-visibility';
-import { planModuleIds, isPlanId } from '@/lib/billing-plans';
+import { PLANS, planModuleIds, isPlanId } from '@/lib/billing-plans';
 import { usePlatformPublic } from '@/lib/use-platform-public';
 import { Card, CardHead, Button, Icon, Badge, Field, Tabs, Toggle, Skeleton, ConfirmDialog, EmptyState } from '@/components/ui';
 import { useToast } from '@/components/Providers';
+import Link from '@/components/AppLink';
 import {MobileActionTile} from '@/components/MobileDesign';
 import DeletedRecords from '@/components/DeletedRecords';
 import NotificationSettings from '@/components/NotificationSettings';
@@ -81,6 +82,9 @@ export default function SettingsPage(){
   const enabled=new Set(meta?.config?.modules||[]);
   const planId=meta?.billing?.enabled ? meta.billing.plan : null;
   const allowedSections=isPlanId(planId)?new Set(planModuleIds(planId)):null;
+  const wagesOn=resourceFullyEnabled(meta?.config||{},'payRuns');
+  const wagesNeedPlan=!!allowedSections&&!allowedSections.has('payroll');
+  const wagesPlan=PLANS.find(x=>planModuleIds(x.id).includes('payroll'))?.name;
   const exampleCurrency = CURRENCY_CODES.find(c => c !== currencyForm?.base) || 'USD';
 
   async function send(action:string,body:any={},method:'PATCH'|'POST'='PATCH'){
@@ -133,7 +137,8 @@ export default function SettingsPage(){
           <Field label="Normal hours in a week"><input className="input" type="number" min="1" max="84" step="any" required value={payForm.weekHours} onChange={e=>setPayForm(v=>({...v,weekHours:e.target.value}))}/></Field>
           <Field label="Overtime rate (times normal pay)"><input className="input" type="number" min="1" max="5" step="any" required value={payForm.overtimeRate} onChange={e=>setPayForm(v=>({...v,overtimeRate:e.target.value}))}/></Field>
         </div>
-        <p className="caption">Myla uses these to work out hourly wages and what each time sheet costs a job.</p>
+        <p className="caption">Myla uses these to work out what each time sheet costs a job{wagesOn?', and to prepare hourly wages.':'.'}</p>
+        {wagesNeedPlan&&<p className="rounded-md border divider bg-slate-50 p-3 text-sm dark:bg-ink-950/50">Preparing wages and payslips is not part of the {meta.config.plan} plan. It comes with the {wagesPlan} plan. {['OWNER','ADMIN'].includes(meta.role)&&<Link href={`/${org}/billing`} className="font-semibold underline">See plans</Link>}</p>}
         <Button type="submit" variant="primary" loading={busy}>Save pay settings</Button>
       </form></Card><Card><CardHead title="Company details" subtitle="Used on invoices, reports and documents"/>
       <form onSubmit={saveGeneral} className="grid gap-4 p-4 sm:grid-cols-2">

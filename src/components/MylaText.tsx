@@ -1,7 +1,7 @@
 /* A written answer from Myla. It understands paragraphs, lists, tables and bold
  * text only. Anything else, including a link or HTML in the text, stays as plain
  * text. The only links are to records that Myla itself looked up. */
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import type {ReactNode} from 'react';
 type Links={text:string;href:string}[];
 type Block={kind:'p';lines:string[]}|{kind:'list';ordered:boolean;items:string[]}|{kind:'table';head:string[];rows:string[][]};

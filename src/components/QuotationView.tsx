@@ -2,7 +2,7 @@
 /* One quotation, opened to read: the document as the client gets it, with the
  * builder's own figures beside it. Changing it happens in the quotation editor. */
 import { useState, type ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Card, ConfirmDialog, Icon, StatusPill } from './ui';

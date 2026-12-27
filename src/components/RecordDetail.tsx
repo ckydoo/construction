@@ -3,7 +3,7 @@ import { statusLabel } from '@/lib/labels';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Lucide from '@/components/lucide';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import type { ResourceDef } from '@/lib/resources';
 import { normaliseLines } from '@/lib/financial';
 import { visibleFields, resourceFullyEnabled, moduleEnabled, hrefVisible } from '@/lib/module-visibility';
@@ -19,6 +19,7 @@ import ConvertFlow from './ConvertFlow';
 import SendDocument, { SentHistory } from './SendDocument';
 import { emailState } from '@/lib/document-email';
 import StatusStepButton from './StatusStepButton';
+import ApprovalButtons, { approvalActions } from './ApprovalButtons';
 import { statusStep } from '@/lib/status-step';
 import { deductionOf, isPerPerson, netOf } from '@/lib/payslip';
 import LinkedNext from './LinkedNext';
@@ -217,7 +218,9 @@ export default function RecordDetail({org,def,row,open,onClose,onEdit,onDelete,r
   const downloadLink = <a href={pdfHref} download><Button size="sm" icon="FileDown">Download PDF</Button></a>;
   const step = canEdit&&data?.row&&!detailError?statusStep(def.id,data.row.status,meta?.role):null;
   const stepButton = step&&<StatusStepButton org={org} resource={def.id} id={row.id} step={step} main={!canSend}/>;
-  const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-xs muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{stepButton}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend||step?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
+  const approvals = canEdit&&data?.row&&!detailError?approvalActions(def.id,data.row.status,meta?.role):[];
+  const approvalButtons = approvals.length>0&&<ApprovalButtons org={org} resource={def.id} id={row.id} actions={approvals}/>;
+  const footer = <div className="flex items-center justify-between gap-2"><p className="truncate text-xs muted">Created {date(row?.createdAt)}</p><div className="flex flex-wrap gap-2">{sendButton}{stepButton}{approvalButtons}{convertButton}{previewButton}{downloadLink}{canRemove&&onDelete&&<Button variant="ghost" size="sm" icon="Trash2" onClick={onDelete} className="text-red-600">Delete</Button>}{canEdit&&onEdit&&<Button variant={canSend||step||approvals.length?'outline':'primary'} size="sm" icon="Pencil" onClick={onEdit}>Edit record</Button>}</div></div>;
   const inlineActions = <div className="flex flex-wrap gap-2">
     {convertButton}
     {previewButton}

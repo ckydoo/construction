@@ -1,7 +1,7 @@
 'use client';
 /* The tabs inside one menu link, e.g. Finances: client invoices, supplier bills… */
 import { useEffect, useRef } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import type { MenuArea, MenuTab } from '@/lib/workspace-menu';
 
 export const AREA_ACTIONS = 'area-actions';
