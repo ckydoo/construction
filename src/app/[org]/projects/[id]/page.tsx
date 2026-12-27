@@ -13,7 +13,7 @@ import RecordDetail from '@/components/RecordDetail';
 import JobBudgetReview from '@/components/JobBudgetReview';
 import ActionMenu, { type MenuAction } from '@/components/ActionMenu';
 import { JOB_SECTIONS, SITE_GROUPS, jobResourceVisible, visibleJobSections } from '@/lib/job-sections';
-import { jobAttention, jobHealth, type BudgetRow, type RecordSummary } from '@/lib/job-overview';
+import { draftInvoices, jobAttention, jobHealth, type BudgetRow, type RecordSummary } from '@/lib/job-overview';
 import CloseProjectDrawer from '@/components/CloseProjectDrawer';
 import { RESOURCE_MAP } from '@/lib/resources';
 import { canRead, canWrite, canDelete, isExternal } from '@/lib/catalog';
@@ -129,12 +129,15 @@ function ProjectPage(){
   const canVary=!!finance&&on('changeOrders')&&canWrite(role,'changeOrders')&&!closed;
   const claimHref=`/${org}/projects/${encodeURIComponent(id)}/claim`;
   const money=tab==='finances';
+  // The deposit is asked for before any work is claimed, so it leads until it is sent.
+  const unsentDeposit=canInvoice?draftInvoices(g.arInvoices).find((i:any)=>i.kind==='DEPOSIT'):undefined;
   const mainAction=canStart&&!money?<Button variant="primary" icon="Rocket" loading={save.isPending&&save.variables?.kind==='start'} onClick={startJob}>Start job</Button>
+    :unsentDeposit?<Link href={`/${org}/m/arInvoices?open=${encodeURIComponent(unsentDeposit.id)}`} className="btn-primary btn-md"><Icon name="Send" size={15}/>Send deposit invoice</Link>
     :canClaim?<Button variant="primary" icon="FileText" onClick={()=>router.push(claimHref)}>New claim</Button>
     :canInvoice?<Button variant="primary" icon="FileText" onClick={()=>openForm('invoice')}>Create invoice</Button>:null;
   const actions:MenuAction[]=[
     ...(canStart&&money?[{label:'Start job',icon:'Rocket',onSelect:startJob}]:[]),
-    ...(canStart&&canClaim&&!money?[{label:'New claim',icon:'FileText',href:claimHref}]:[]),
+    ...(canClaim&&(canStart&&!money||unsentDeposit)?[{label:'New claim',icon:'FileText',href:claimHref}]:[]),
     ...(canVary?[{label:'Add a variation',icon:'Plus',onSelect:()=>setVariation({})}]:[]),
     ...(canInvoice&&(canClaim||canStart&&!money)?[{label:'Create another invoice',icon:'Receipt',onSelect:()=>openForm('invoice')}]:[]),
     ...(on('arInvoices')&&canWrite(role,'arInvoices')&&finance&&finance.retention.left>finance.retention.drafted?[{label:'Release retention',icon:'Wallet',onSelect:()=>setReleasing(true)}]:[]),
@@ -167,7 +170,7 @@ function ProjectPage(){
         <div className="flex flex-wrap items-center gap-2.5"><h1 className="page-title">{p.name}</h1><StatusPill status={p.status}/>{!closed&&['AT_RISK','DELAYED'].includes(p.health)&&<Badge tone={p.health==='AT_RISK'?'amber':'red'}>{statusLabel(p.health)}</Badge>}</div>
         <p className="mt-1.5 text-sm muted">{[on('clients')&&p.clientName,p.location,p.endDate&&`due ${dayMonth(p.endDate)}`,managerName&&`managed by ${managerName}`].filter(Boolean).join(' · ')||p.number}</p></div>
         <div className="flex shrink-0 gap-2">{mainAction&&<span className={actions.length?'hidden sm:inline-flex':'inline-flex'}>{mainAction}</span>}{money&&canVary&&<span className="hidden md:inline-flex"><Button icon="Plus" onClick={()=>setVariation({})}>Add a variation</Button></span>}<ActionMenu label="More job actions" title={p.name} items={actions} testId="job-menu"/></div></div>
-      {mainAction&&actions.length>0&&<div className="mt-4 sm:hidden [&>button]:w-full">{mainAction}</div>}
+      {mainAction&&actions.length>0&&<div className="mt-4 sm:hidden [&>a]:w-full [&>button]:w-full">{mainAction}</div>}
     </div>
     <nav aria-label="Job sections" className="area-tabs flex gap-x-5 overflow-x-auto sm:gap-x-7">
       {tabs.map(x=><button key={x.id} type="button" aria-current={x.id===tab?'page':undefined} onClick={()=>go(x.id)} className={`flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 text-sm transition ${x.id===tab?'border-brand-500 font-semibold text-ink-900 dark:text-white':'border-transparent font-medium muted hover:text-ink-900 dark:hover:text-white'}`}>{x.label}</button>)}

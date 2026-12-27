@@ -14,6 +14,12 @@ export function decimal(value: bigint): string {
   return `${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
 }
 
+/** What a payment puts towards one invoice: all of it, up to what the invoice still needs. */
+export function amountForInvoice(received: string, owed: string): string {
+  try { const paid = cents(received.trim()), due = cents(owed); return due > 0n && paid > due ? decimal(due) : received.trim(); }
+  catch { return received; }
+}
+
 type Invoice = { id: string; currency: string; gross: string; allocated: string };
 type RequestedAllocation = { invoiceId: string; amount: string };
 export type AllocationPlan = { allocations: { invoiceId: string; amount: string }[]; unallocated: string };

@@ -11,7 +11,7 @@ export function receiptFormErrors(r:Record<string,any>,lines:{invoiceId:string;a
  if(!['Bank transfer','RTGS','Mobile money','Cash','Cheque','Card','Offset'].includes(r.method))errors.method='Select a payment method.';
  let assigned=0n;const seen=new Set<string>();
  lines.forEach((l,i)=>{if(!l.invoiceId)errors[`allocation-${i}-invoice`]='Select an invoice.';else if(seen.has(l.invoiceId))errors[`allocation-${i}-invoice`]='This invoice is already selected.';seen.add(l.invoiceId);const n=amount(l.amount);if(n===null)errors[`allocation-${i}-amount`]='Enter a positive invoice allocation with at most two decimal places.';else assigned+=n;});
- if(total!==null&&assigned>total)errors.allocations='Invoice allocations must not exceed the receipt amount.';
+ if(total!==null&&assigned>total)errors.allocations='The amounts for the invoices add up to more than the amount received.';
  if(lines.length>100)errors.allocations='Use no more than 100 invoice allocations.';
  return errors;
 }

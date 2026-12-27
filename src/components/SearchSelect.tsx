@@ -12,7 +12,7 @@ type Opt = { value:string; label:string };
 
 export default function SearchSelect({
   org, resource, value, onChange, placeholder='Type to search…', label,
-  disabled=false, allowClear=true, initialLabel, className='', pageSize=25, query, onCreate, createNoun,
+  disabled=false, allowClear=true, initialLabel, className='', pageSize=25, query, onCreate, createNoun, whenEmpty,
 }:{
   org:string; resource:string; value?:string|null; onChange:(v:string)=>void;
   placeholder?:string; label?:string; disabled?:boolean; allowClear?:boolean;
@@ -21,6 +21,8 @@ export default function SearchSelect({
   query?:string;
   /** Set when the person may add a missing record by typing its name. */
   onCreate?:(name:string)=>Promise<Opt>; createNoun?:string;
+  /** Shown instead of "No matches" when there is nothing at all to choose from. */
+  whenEmpty?:React.ReactNode;
 }){
   const [adding,setAdding]=useState(false), [addError,setAddError]=useState('');
   const [open,setOpen]=useState(false);
@@ -114,7 +116,7 @@ export default function SearchSelect({
       </div>
       <ul role="listbox" id={listId} aria-label={label||`Search ${resource}`}>
         {searchError&&<li role="alert" className="p-3 text-sm">Search could not be loaded. <button type="button" className="underline" onClick={()=>retrySearch()}>Retry search</button></li>}
-        {!searchError&&options.length===0&&<li className="px-3 py-3 text-[12px] muted">{isFetching?'Searching…':canCreate?'No matches.':onCreate?`No matches. Type the name to add a new ${createNoun||'record'}.`:'No matches — try a different word.'}</li>}
+        {!searchError&&options.length===0&&<li className="px-3 py-3 text-[12px] muted">{isFetching?'Searching…':whenEmpty&&!debounced&&!typed?whenEmpty:canCreate?'No matches.':onCreate?`No matches. Type the name to add a new ${createNoun||'record'}.`:'No matches — try a different word.'}</li>}
         {options.map((o,i)=><li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={o.value===value}
           onMouseDown={e=>{e.preventDefault();choose(o);}}
           onMouseEnter={()=>setActive(i)}

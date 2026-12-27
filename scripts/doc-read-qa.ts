@@ -42,7 +42,7 @@ async function main() {
 
   // Where the work goes next.
   const boq = full(mergeParts([part({ title: 'Clinic', currency: 'ZAR' })]));
-  assert.deepEqual([docQuote(boq, 'USD').currency, docQuote(boq, 'USD').markup, docQuote(boq, 'USD').name], ['ZAR', 15, 'Clinic']);
+  assert.deepEqual([docQuote(boq, 'USD').currency, docQuote(boq, 'USD').markup, docQuote(boq, 'USD').name], ['ZAR', 0, 'Clinic']);
   assert.equal(docQuote({ ...boq, kind: 'quotation' }, 'USD').markup, 0, 'our own prices already hold the profit');
   assert.deepEqual(docSource(boq), { name: 'Clinic BOQ.pdf', layout: {}, fileId: 'f1' });
   const bill = full(mergeParts([part({ kind: 'supplier_bill', from: 'Halsted', number: 'INV-1', date: '2026-12-10', currency: 'USD', subtotal: 50, tax: 7.5, total: 57.5 })]));

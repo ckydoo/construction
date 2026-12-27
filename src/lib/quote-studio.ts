@@ -102,7 +102,7 @@ export function withDefaultDates(draft: QuoteDraft): QuoteDraft {
 export function blankQuoteDraft(): QuoteDraft {
   return withDefaultDates({
     name:'', clientId:'', leadId:'', workType:'Commercial building', currency:'USD',
-    submittedDate:'', validUntil:'', status:'DRAFT', markup:15, revision:0, scope:'',
+    submittedDate:'', validUntil:'', status:'DRAFT', markup:0, revision:0, scope:'',
     items:[emptyQuoteLine('labour')],
   });
 }

@@ -1,19 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Link from '@/components/AppLink';
 import { Card, Icon, ProgressBar } from '@/components/ui';
 import { resourceFullyEnabled } from '@/lib/module-visibility';
 import { canCreate } from '@/lib/catalog';
-
-type Step = { resource: string; label: string; hint: string; href: string; cta: string };
-
-const STEPS: Step[] = [
-  { resource: 'clients',   label: 'Add your first client',        hint: 'Name, phone and where the job is — two minutes.',        href: 'm/clients?new=1',   cta: 'Add client' },
-  { resource: 'estimates', label: 'Price the job — send a quote', hint: 'List the work and amounts; MYLA totals it for you.',     href: 'm/estimates?new=1', cta: 'Create quote' },
-  { resource: 'projects',  label: 'Win it — open the job',        hint: 'Convert the accepted quote, or open the job directly.',  href: 'm/projects?new=1',  cta: 'Open job' },
-  { resource: 'arInvoices',label: 'Invoice the client',           hint: 'Turn the job or quote into an invoice.',              href: 'm/arInvoices?new=1', cta: 'Create invoice' },
-  { resource: 'payments',  label: 'Record the money in',          hint: 'Open the invoice and record the payment against it.',  href: 'm/arInvoices',  cta: 'Open invoices' },
-];
+import { apiGet, orgApi } from '@/lib/client';
+import { guideSteps, openQuotes, type OpenQuote } from '@/lib/first-job';
 
 const KEY = 'myla-quickstart-hidden';
 
@@ -25,9 +18,12 @@ export default function QuickstartCard({ org, counts, config, role }: { org: str
   const [mounted, setMounted] = useState(false);
   const [hidden, setHidden] = useState(false);
   useEffect(() => { setMounted(true); try { setHidden(localStorage.getItem(storageKey) === '1'); } catch { /* private mode */ } }, [storageKey]);
+  // Only a new company with a quotation and no job yet needs to know which quotation it is.
+  const { data: quotes } = useQuery<{ rows?: OpenQuote[] }>({ queryKey: ['records', org, 'estimates', 'first-job'], queryFn: () => apiGet(orgApi(org, 'records/estimates?pageSize=25')),
+    enabled: !!counts && Number(counts.estimates || 0) > 0 && !Number(counts.projects || 0) && canCreate(role, 'projects') });
   if (!mounted) return null;
 
-  const steps = STEPS.filter(s => canCreate(role, s.resource)).filter(s => { try { return resourceFullyEnabled(config, s.resource); } catch { return true; } });
+  const steps = guideSteps(counts || {}, openQuotes(quotes?.rows || [])).filter(s => canCreate(role, s.resource)).filter(s => { try { return resourceFullyEnabled(config, s.resource); } catch { return true; } });
   if (steps.length === 0) return null;
   const done = steps.filter(s => Number(counts?.[s.resource] || 0) > 0).length;
   const allDone = done === steps.length;
@@ -52,7 +48,7 @@ export default function QuickstartCard({ org, counts, config, role }: { org: str
       return <li key={s.resource} className={`flex items-center gap-3 px-3.5 py-2.5 ${s.resource===nextResource?'bg-brand-50/60 dark:bg-brand-500/10':''}`}>
         <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${isDone ? 'border-emerald-500 bg-emerald-500 text-white' : 'divider border text-slate-400 dark:text-slate-500'}`}>{isDone ? <Icon name="Check" size={13}/> : i + 1}</span>
         <div className="min-w-0 flex-1"><p className={`text-[13px] font-medium ${isDone ? 'muted line-through decoration-slate-300' : 'text-ink-800 dark:text-slate-100'}`}>{s.resource===nextResource&&<span className="mr-2 text-xs font-bold text-brand-700 dark:text-brand-300">Start here</span>}{s.label}</p>{!isDone && <p className="mt-0.5 text-xs leading-snug muted">{s.hint}</p>}</div>
-        {!isDone && <Link href={`/${org}/${s.href}`} className="btn-outline btn-sm inline-flex shrink-0 items-center gap-1">{s.cta}<Icon name="ArrowRight" size={13}/></Link>}
+        {!isDone && s.cta && <Link href={`/${org}/${s.href}`} className="btn-outline btn-sm inline-flex shrink-0 items-center gap-1">{s.cta}<Icon name="ArrowRight" size={13}/></Link>}
       </li>;
     })}</ol>
     <div className="border-t divider px-3.5 py-2"><p className="text-xs muted">Need more — purchase orders, time sheets, staff or stock? Switch them on any time in <Link href={`/${org}/settings`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">Settings → Sections</Link>. Your records are kept either way.</p></div>
