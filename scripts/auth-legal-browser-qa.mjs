@@ -22,8 +22,10 @@ try{
   assert.doesNotMatch(await popup.locator('body').innerText(),/draft|pending approval/i);await popup.close();
   assert.equal(await page.getByRole('textbox',{name:'Your full name'}).inputValue(),'QA User');
  }
- for(const route of ['terms','privacy']){
+ for(const [route,title] of [['terms','Terms of use'],['privacy','Privacy notice'],['refunds','Refunds and cancellation']]){
   const response=await page.goto(`${origin}/legal/${route}`);assert.equal(response.status(),200);
+  await page.getByRole('heading',{name:title,exact:true}).waitFor();
+  const text=await page.locator('main').innerText();assert.match(text,/In force from \d{1,2} \w+ \d{4}/);assert.doesNotMatch(text,/draft|pending approval|undefined/i);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.match(await page.locator('meta[name="robots"]').getAttribute('content'),/noindex/);
  }

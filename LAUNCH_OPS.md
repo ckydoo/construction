@@ -52,7 +52,7 @@ Owner checklist (attach to Gate 4):
 [ ] Weekly review calendared (owner)  [ ] First weekly review done & filed
 [ ] Retention prune scheduled          [ ] Upgrade decision (external probe/Sentry) by day-30
 
-## 2. Legal & data protection (requires qualified advice — NOT drafted as final terms)
+## 2. Legal & data protection (final text in `src/lib/legal.ts`; no lawyer review yet)
 MYLA's customers are Zimbabwe construction firms; data may include employee timesheets
 (personal data) and client financials.
 
