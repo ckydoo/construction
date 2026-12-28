@@ -4,7 +4,7 @@
 import { GRACE_DAYS, PLANS, TRIAL_DAYS } from './billing-plans';
 import { BRAND } from './brand';
 
-export const LEGAL_UPDATED = '27 December 2026';
+export const LEGAL_UPDATED = '28 December 2026';
 export type LegalDocument = { title: string; intro: string; sections: [heading: string, paragraphs: string[]][] };
 
 const contact = `Email ${BRAND.contactEmail} or call ${BRAND.contactPhone}.`;
@@ -91,7 +91,7 @@ export const LEGAL_DOCUMENTS: Record<string, LegalDocument> = {
         'We do not sell personal information or use workspace records for advertising. You can object to marketing messages at any time.',
       ]],
       ['Companies that help us run MYLA', [
-        'Supabase provides the database, sign-in and file storage. Vercel hosts the site and gives us visitor statistics for the public home page. Cloudflare provides the security check at sign-in. Brevo delivers email.',
+        'Supabase provides the database, sign-in and file storage. Vercel hosts the site and gives us visitor statistics for the public home page. Google Tag Manager runs on our public home and product pages, where it can load Google’s tools for counting visits and measuring our adverts. Google may receive your IP address, browser details and the pages you view there. It does not run on the sign-in page or inside a workspace. Cloudflare provides the security check at sign-in. Brevo delivers email.',
         'Paynow handles payments in Zimbabwe, and Dodo Payments handles card payments. They use payment information under their own privacy notices.',
         'We may also share information when the law requires it, or with a new owner if the business is sold, under the same protection.',
       ]],
@@ -115,7 +115,8 @@ export const LEGAL_DOCUMENTS: Record<string, LegalDocument> = {
         'You can also complain to the data protection authority. In Zimbabwe this is POTRAZ, the Postal and Telecommunications Regulatory Authority of Zimbabwe.',
       ]],
       ['Cookies and browser storage', [
-        'MYLA uses cookies to keep you signed in and to remember how your screen is set up. Your browser also stores choices such as theme and display currency. We do not use advertising cookies.',
+        'MYLA uses cookies to keep you signed in and to remember how your screen is set up. Your browser also stores choices such as theme and display currency. We do not use advertising cookies on the sign-in page or inside a workspace.',
+        'On our public home and product pages, Google’s tools can set cookies that count visits and show which adverts bring people to MYLA. You can block or delete these cookies in your browser, and the pages will still work.',
       ]],
       ['Children', [
         'MYLA is for businesses. People under 18 should not create a workspace.',
